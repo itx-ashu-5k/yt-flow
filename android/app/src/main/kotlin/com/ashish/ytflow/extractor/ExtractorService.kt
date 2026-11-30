@@ -4,6 +4,8 @@ import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.StreamingService
+import org.schabi.newpipe.extractor.localization.ContentCountry
+import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.search.SearchInfo
@@ -15,6 +17,7 @@ import org.schabi.newpipe.extractor.stream.StreamType
 import org.schabi.newpipe.extractor.stream.VideoStream
 import java.net.InetAddress
 import java.net.URI
+import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 
@@ -23,12 +26,19 @@ object ExtractorService {
 
     fun ensureInitialized() {
         if (initialized.compareAndSet(false, true)) {
-            NewPipe.init(YoutubeDownloaderImpl.instance)
+            val locale = Locale.getDefault()
+            val localization = Localization.fromLocale(locale)
+            val country = locale.country.takeIf { it.isNotBlank() } ?: "IN"
+            NewPipe.init(
+                YoutubeDownloaderImpl.instance,
+                localization,
+                ContentCountry(country),
+            )
         }
     }
 
     fun normalizeAndValidateUrl(raw: String): String? {
-        var trimmed = raw.trim()
+        var trimmed = raw.trim().trimEnd('.', ',', ')', ']', '"', '\'')
         if (trimmed.isEmpty()) return null
         if (trimmed.startsWith("www.", ignoreCase = true) ||
             trimmed.startsWith("youtube.com/", ignoreCase = true) ||
@@ -77,21 +87,64 @@ object ExtractorService {
         if (maybeUrl != null) {
             val linkType = ServiceList.YouTube.getLinkTypeByUrl(maybeUrl)
             return when (linkType) {
-                StreamingService.LinkType.STREAM -> extractStreamMap(maybeUrl)
-                StreamingService.LinkType.PLAYLIST -> extractPlaylistMap(maybeUrl)
+                StreamingService.LinkType.STREAM -> extractStreamWithCanonicalFallback(maybeUrl)
+                StreamingService.LinkType.PLAYLIST -> {
+                    try {
+                        extractPlaylistMap(maybeUrl)
+                    } catch (e: Exception) {
+                        val videoId = extractQueryParam(maybeUrl, "v")
+                        if (!videoId.isNullOrBlank()) {
+                            extractStreamMap("https://www.youtube.com/watch?v=$videoId")
+                        } else {
+                            throw e
+                        }
+                    }
+                }
                 StreamingService.LinkType.CHANNEL -> {
                     throw IllegalArgumentException(
                         "Channel URLs cannot be downloaded directly. Paste a video or playlist link, or search below.",
                     )
                 }
-                else -> {
-                    // Fallback: try StreamInfo for supported NewPipe services (e.g. SoundCloud/PeerTube)
-                    extractStreamMap(maybeUrl)
-                }
+                else -> extractStreamWithCanonicalFallback(maybeUrl)
             }
         }
 
         return searchYouTube(trimmed)
+    }
+
+    private fun extractStreamWithCanonicalFallback(url: String): Map<String, Any?> {
+        return try {
+            extractStreamMap(url)
+        } catch (firstErr: Exception) {
+            val videoId = try {
+                ServiceList.YouTube.streamLHFactory.getId(url)
+            } catch (_: Exception) {
+                null
+            }
+            if (!videoId.isNullOrBlank()) {
+                val canonical = "https://www.youtube.com/watch?v=$videoId"
+                if (canonical != url) {
+                    return extractStreamMap(canonical)
+                }
+            }
+            throw firstErr
+        }
+    }
+
+    private fun extractQueryParam(url: String, key: String): String? {
+        return try {
+            val query = URI(url).rawQuery ?: return null
+            query.split('&').firstNotNullOfOrNull { part ->
+                val idx = part.indexOf('=')
+                if (idx > 0 && part.substring(0, idx) == key) {
+                    part.substring(idx + 1)
+                } else {
+                    null
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun searchYouTube(query: String): Map<String, Any?> {

@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -37,6 +38,7 @@ import com.ashish.ytflow.extractor.ExtractorService
 import com.ashish.ytflow.extractor.YoutubeDownloaderImpl
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
@@ -44,8 +46,8 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 
 /**
- * Translucent mini download bottom-sheet shown directly over YouTube when sharing a link.
- * Never opens the main app window and never adds duplicate tasks to Android Recents.
+ * Full-width translucent bottom-sheet overlay shown directly over YouTube when sharing a link.
+ * Never switches away from YouTube and never adds duplicate tasks to Android Recents.
  */
 class ShareSheetActivity : Activity() {
     companion object {
@@ -53,6 +55,7 @@ class ShareSheetActivity : Activity() {
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var analyzeJob: Job? = null
     private lateinit var prefs: NativeUserPrefs
 
     private var isDark = false
@@ -61,12 +64,12 @@ class ShareSheetActivity : Activity() {
     private var borderColor = 0
     private var inkColor = 0
     private var mutedColor = 0
+    private var dangerColor = Color.parseColor("#EF4444")
 
-    private lateinit var rootContainer: LinearLayout
-    private lateinit var statusContainer: LinearLayout
+    private lateinit var loadingContainer: LinearLayout
+    private lateinit var errorContainer: LinearLayout
+    private lateinit var errorText: TextView
     private lateinit var contentContainer: LinearLayout
-    private lateinit var loadingSpinner: ProgressBar
-    private lateinit var statusText: TextView
 
     private lateinit var thumbView: ImageView
     private lateinit var titleText: TextView
@@ -77,6 +80,7 @@ class ShareSheetActivity : Activity() {
     private lateinit var summaryText: TextView
     private lateinit var downloadBtn: Button
 
+    private var currentSharedUrl = ""
     private var selectedKind = "video"
     private var analyzedKind = "video"
     private var pageUrl = ""
@@ -94,21 +98,34 @@ class ShareSheetActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = NativePrefsStore.load(this)
         setupColors()
-        setupBottomWindow()
         buildUi()
+        window?.setLayout(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+        )
+        handleIncomingIntent(intent)
+    }
 
-        val sharedUrl = extractSharedUrl(intent)
-        if (sharedUrl.isNullOrBlank()) {
-            Toast.makeText(this, "No valid link found", Toast.LENGTH_SHORT).show()
-            finish()
-            return
-        }
-        analyzeSharedLink(sharedUrl)
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
     }
 
     override fun onDestroy() {
         scope.cancel()
         super.onDestroy()
+    }
+
+    private fun handleIncomingIntent(incoming: Intent?) {
+        val sharedUrl = extractSharedUrl(incoming)
+        if (sharedUrl.isNullOrBlank()) {
+            Toast.makeText(this, "No valid YouTube link found", Toast.LENGTH_SHORT).show()
+            finish()
+            return
+        }
+        currentSharedUrl = sharedUrl
+        analyzeSharedLink(sharedUrl)
     }
 
     private fun setupColors() {
@@ -129,22 +146,6 @@ class ShareSheetActivity : Activity() {
         }
     }
 
-    private fun setupBottomWindow() {
-        window?.apply {
-            setLayout(
-                WindowManager.LayoutParams.MATCH_PARENT,
-                WindowManager.LayoutParams.WRAP_CONTENT,
-            )
-            setGravity(Gravity.BOTTOM)
-            setBackgroundDrawable(GradientDrawable().apply { setColor(Color.TRANSPARENT) })
-            attributes = attributes?.apply {
-                dimAmount = if (isDark) 0.62f else 0.52f
-                flags = flags or WindowManager.LayoutParams.FLAG_DIM_BEHIND
-            }
-        }
-        setFinishOnTouchOutside(true)
-    }
-
     private fun dp(value: Int): Int = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP,
         value.toFloat(),
@@ -152,8 +153,19 @@ class ShareSheetActivity : Activity() {
     ).toInt()
 
     private fun buildUi() {
+        val backdrop = FrameLayout(this).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            setBackgroundColor(Color.argb(if (isDark) 165 else 135, 0, 0, 0))
+            setOnClickListener { finish() }
+        }
+
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            isClickable = true
+            isFocusable = true
             background = GradientDrawable().apply {
                 setColor(bgCardColor)
                 cornerRadii = floatArrayOf(
@@ -163,9 +175,8 @@ class ShareSheetActivity : Activity() {
                 )
                 setStroke(dp(1), borderColor)
             }
-            setPadding(dp(18), dp(12), dp(18), dp(20))
+            setPadding(dp(18), dp(12), dp(18), dp(22))
         }
-        rootContainer = outer
 
         // Drag handle
         val handle = View(this).apply {
@@ -176,13 +187,13 @@ class ShareSheetActivity : Activity() {
         }
         outer.addView(
             handle,
-            LinearLayout.LayoutParams(dp(42), dp(4)).apply {
+            LinearLayout.LayoutParams(dp(44), dp(4)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 bottomMargin = dp(12)
             },
         )
 
-        // Header row
+        // Header row (always full width)
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -190,8 +201,10 @@ class ShareSheetActivity : Activity() {
         val headerTitle = TextView(this).apply {
             text = "YT Flow • Quick Download"
             setTextColor(inkColor)
-            textSize = 16f
+            textSize = 16.5f
             typeface = Typeface.DEFAULT_BOLD
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
         }
         header.addView(
             headerTitle,
@@ -201,36 +214,134 @@ class ShareSheetActivity : Activity() {
             text = "✕"
             setTextColor(mutedColor)
             textSize = 18f
-            setPadding(dp(10), dp(4), dp(6), dp(4))
+            setPadding(dp(12), dp(4), dp(4), dp(4))
             setOnClickListener { finish() }
         }
-        header.addView(closeBtn)
-        outer.addView(header)
+        header.addView(
+            closeBtn,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        outer.addView(
+            header,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
 
-        // Status / loading container
-        statusContainer = LinearLayout(this).apply {
+        // Loading container
+        loadingContainer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(22), 0, dp(22))
+            setPadding(0, dp(24), 0, dp(24))
         }
-        loadingSpinner = ProgressBar(this)
-        statusContainer.addView(
-            loadingSpinner,
+        loadingContainer.addView(
+            ProgressBar(this),
             LinearLayout.LayoutParams(dp(26), dp(26)).apply { rightMargin = dp(14) },
         )
-        statusText = TextView(this).apply {
-            text = "Analyzing shared link..."
+        val loadingLabel = TextView(this).apply {
+            text = "Fetching video & audio streams..."
             setTextColor(mutedColor)
             textSize = 14f
         }
-        statusContainer.addView(statusText)
-        outer.addView(statusContainer)
+        loadingContainer.addView(
+            loadingLabel,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        outer.addView(
+            loadingContainer,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+
+        // Error container
+        errorContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(0, dp(16), 0, dp(4))
+        }
+        errorText = TextView(this).apply {
+            setTextColor(dangerColor)
+            textSize = 13.5f
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = GradientDrawable().apply {
+                setColor(Color.argb(28, 239, 68, 68))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.argb(90, 239, 68, 68))
+            }
+        }
+        errorContainer.addView(
+            errorText,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        val errBtns = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(12), 0, 0)
+        }
+        val retryBtn = Button(this).apply {
+            text = "Retry"
+            isAllCaps = false
+            textSize = 14f
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply {
+                setColor(inkColor)
+                cornerRadius = dp(12).toFloat()
+            }
+            setTextColor(if (isDark) Color.parseColor("#08080A") else Color.WHITE)
+            setOnClickListener {
+                if (currentSharedUrl.isNotBlank()) {
+                    analyzeSharedLink(currentSharedUrl)
+                }
+            }
+        }
+        val dismissBtn = Button(this).apply {
+            text = "Close"
+            isAllCaps = false
+            textSize = 14f
+            background = GradientDrawable().apply {
+                setColor(softColor)
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), borderColor)
+            }
+            setTextColor(inkColor)
+            setOnClickListener { finish() }
+        }
+        errBtns.addView(
+            dismissBtn,
+            LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(10) },
+        )
+        errBtns.addView(
+            retryBtn,
+            LinearLayout.LayoutParams(0, dp(44), 1f),
+        )
+        errorContainer.addView(
+            errBtns,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        outer.addView(
+            errorContainer,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
 
         // Content container (hidden until loaded)
         contentContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
-            setPadding(0, dp(12), 0, 0)
+            setPadding(0, dp(14), 0, 0)
         }
 
         // Media preview row
@@ -248,7 +359,7 @@ class ShareSheetActivity : Activity() {
         }
         previewRow.addView(
             thumbView,
-            LinearLayout.LayoutParams(dp(96), dp(58)).apply { rightMargin = dp(12) },
+            LinearLayout.LayoutParams(dp(104), dp(60)).apply { rightMargin = dp(12) },
         )
         val metaCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         titleText = TextView(this).apply {
@@ -271,7 +382,13 @@ class ShareSheetActivity : Activity() {
             metaCol,
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
         )
-        contentContainer.addView(previewRow)
+        contentContainer.addView(
+            previewRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
 
         // Video / Audio toggle row
         val toggleRow = LinearLayout(this).apply {
@@ -304,7 +421,13 @@ class ShareSheetActivity : Activity() {
             audioTabBtn,
             LinearLayout.LayoutParams(0, dp(42), 1f),
         )
-        contentContainer.addView(toggleRow)
+        contentContainer.addView(
+            toggleRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
 
         // Horizontal chips scroll
         val chipsScroll = HorizontalScrollView(this).apply {
@@ -315,14 +438,26 @@ class ShareSheetActivity : Activity() {
             setPadding(0, dp(2), 0, dp(8))
         }
         chipsScroll.addView(chipsRow)
-        contentContainer.addView(chipsScroll)
+        contentContainer.addView(
+            chipsScroll,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
 
         summaryText = TextView(this).apply {
             setTextColor(mutedColor)
             textSize = 12.5f
             setPadding(0, dp(4), 0, dp(14))
         }
-        contentContainer.addView(summaryText)
+        contentContainer.addView(
+            summaryText,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
 
         downloadBtn = Button(this).apply {
             text = "Download Now"
@@ -341,16 +476,42 @@ class ShareSheetActivity : Activity() {
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)),
         )
 
-        outer.addView(contentContainer)
+        outer.addView(
+            contentContainer,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
 
         val scroll = ScrollView(this).apply {
-            addView(outer)
+            isFillViewport = false
+            addView(
+                outer,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
         }
-        setContentView(scroll)
+        backdrop.addView(
+            scroll,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM,
+            ),
+        )
+        setContentView(backdrop)
     }
 
     private fun analyzeSharedLink(url: String) {
-        scope.launch {
+        analyzeJob?.cancel()
+        loadingContainer.visibility = View.VISIBLE
+        errorContainer.visibility = View.GONE
+        contentContainer.visibility = View.GONE
+
+        analyzeJob = scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
                     ExtractorService.analyzeInput(url)
@@ -390,7 +551,7 @@ class ShareSheetActivity : Activity() {
                     showError("Could not find downloadable streams for this link.")
                 }
             } catch (e: Exception) {
-                showError(e.message ?: "Failed to analyze link")
+                showError(e.message ?: "Failed to analyze link. Check network and retry.")
             }
         }
     }
@@ -428,15 +589,17 @@ class ShareSheetActivity : Activity() {
     }
 
     private fun showContent() {
-        statusContainer.visibility = View.GONE
+        loadingContainer.visibility = View.GONE
+        errorContainer.visibility = View.GONE
         contentContainer.visibility = View.VISIBLE
         refreshOptionChips()
     }
 
     private fun showError(message: String) {
-        loadingSpinner.visibility = View.GONE
-        statusText.setTextColor(Color.parseColor("#EF4444"))
-        statusText.text = message
+        loadingContainer.visibility = View.GONE
+        contentContainer.visibility = View.GONE
+        errorContainer.visibility = View.VISIBLE
+        errorText.text = message
     }
 
     private fun refreshOptionChips() {
@@ -778,10 +941,25 @@ class ShareSheetActivity : Activity() {
 
     private fun extractSharedUrl(intent: Intent?): String? {
         if (intent == null) return null
-        if (intent.action != Intent.ACTION_SEND || intent.type != "text/plain") return null
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return null
-        val urlMatch = Regex("https?://\\S+").find(text)
-        return urlMatch?.value ?: text.trim()
+        val candidates = mutableListOf<String>()
+        intent.getStringExtra(Intent.EXTRA_TEXT)?.let { candidates.add(it) }
+        intent.getStringExtra(Intent.EXTRA_SUBJECT)?.let { candidates.add(it) }
+        intent.dataString?.let { candidates.add(it) }
+        val clip = intent.clipData
+        if (clip != null) {
+            for (i in 0 until clip.itemCount) {
+                clip.getItemAt(i).text?.toString()?.let { candidates.add(it) }
+                clip.getItemAt(i).uri?.toString()?.let { candidates.add(it) }
+            }
+        }
+        val urlRegex = Regex("https?://[^\\s\"'<>]+")
+        for (raw in candidates) {
+            val match = urlRegex.find(raw)
+            if (match != null) {
+                return match.value.trimEnd('.', ',', ')', ']', '"', '\'')
+            }
+        }
+        return candidates.firstOrNull { it.isNotBlank() }?.trim()
     }
 
     private fun formatDuration(sec: Long): String {

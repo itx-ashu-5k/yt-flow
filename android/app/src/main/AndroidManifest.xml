@@ -40,10 +40,9 @@
         <activity
             android:name=".ShareSheetActivity"
             android:exported="true"
-            android:launchMode="singleInstance"
+            android:launchMode="singleTask"
             android:taskAffinity=".share"
             android:excludeFromRecents="true"
-            android:noHistory="true"
             android:theme="@style/Theme.YtFlow.TransparentSheet"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode">
             <intent-filter>
