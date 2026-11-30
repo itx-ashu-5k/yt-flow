@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Storage destination preference for saved media files.
 enum DownloadLocationOption {

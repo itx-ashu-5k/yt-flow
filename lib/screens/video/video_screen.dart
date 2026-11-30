@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_constants.dart';
@@ -191,7 +191,7 @@ class _VideoScreenState extends ConsumerState<VideoScreen> {
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   itemCount: videoHistory.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (context, idx) {
                     final item = videoHistory[idx];
                     return DownloadItemTile(
@@ -239,7 +239,7 @@ class _VideoScreenState extends ConsumerState<VideoScreen> {
                       Image.network(
                         video.thumbnailUrl,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => Container(
+                        errorBuilder: (_, _, _) => Container(
                           color: c.softSurface,
                           child: Icon(Icons.movie_rounded, size: 42, color: c.muted),
                         ),

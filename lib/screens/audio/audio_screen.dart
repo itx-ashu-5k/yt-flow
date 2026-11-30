@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_theme.dart';
@@ -170,7 +170,7 @@ class _AudioScreenState extends ConsumerState<AudioScreen> {
                   shrinkWrap: true,
                   physics: const NeverScrollableScrollPhysics(),
                   itemCount: audioHistory.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 10),
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (context, idx) {
                     final item = audioHistory[idx];
                     return DownloadItemTile(
@@ -216,7 +216,7 @@ class _AudioScreenState extends ConsumerState<AudioScreen> {
                         ? Image.network(
                             video.thumbnailUrl,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) =>
+                            errorBuilder: (_, _, _) =>
                                 Icon(Icons.music_note_rounded, size: 32, color: c.muted),
                           )
                         : Icon(Icons.music_note_rounded, size: 32, color: c.muted),

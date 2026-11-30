@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_constants.dart';
@@ -231,7 +231,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           itemCount: analyzer.searchResults.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 10),
+          separatorBuilder: (_, _) => const SizedBox(height: 10),
           itemBuilder: (context, idx) {
             final entry = analyzer.searchResults[idx];
             return Card(
@@ -247,7 +247,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ? Image.network(
                             entry.thumbnailUrl,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) =>
+                            errorBuilder: (_, _, _) =>
                                 Icon(Icons.play_circle_outline, color: c.muted),
                           )
                         : Icon(Icons.play_circle_outline, color: c.muted),
@@ -311,7 +311,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ? Image.network(
                             video.thumbnailUrl,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) =>
+                            errorBuilder: (_, _, _) =>
                                 Icon(Icons.movie_rounded, color: c.muted),
                           )
                         : Icon(Icons.movie_rounded, color: c.muted),
@@ -573,7 +573,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: recent.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 10),
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
             itemBuilder: (context, index) {
               final item = recent[index];
               return DownloadItemTile(

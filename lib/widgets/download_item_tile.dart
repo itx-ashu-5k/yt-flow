@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/app_theme.dart';
 import '../core/utils/formatters.dart';
@@ -261,7 +261,7 @@ class _ThumbnailBox extends StatelessWidget {
               Image.network(
                 item.thumbnailUrl,
                 fit: BoxFit.cover,
-                errorBuilder: (_, __, ___) => Icon(
+                errorBuilder: (_, _, _) => Icon(
                   item.isVideo ? Icons.movie_rounded : Icons.music_note_rounded,
                   color: c.muted,
                 ),
