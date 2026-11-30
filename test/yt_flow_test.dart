@@ -184,10 +184,15 @@ void main() {
           matching: find.byType(Scrollable),
         ),
       );
-      expect(find.text('Developer Website'), findsOneWidget);
-      expect(find.text('https://itx-ashu-5k.github.io/CV/'), findsOneWidget);
+      expect(find.text('Developer Website'), findsNothing);
+      expect(find.text('https://itx-ashu-5k.github.io/CV/'), findsNothing);
       expect(find.text('About YT Flow'), findsOneWidget);
       expect(find.textContaining('Ashish'), findsOneWidget);
+
+      await tester.tap(find.text('About YT Flow'));
+      await tester.pumpAndSettle();
+      expect(find.text('Visit Developer Website'), findsOneWidget);
+      expect(find.text('https://itx-ashu-5k.github.io/CV/'), findsOneWidget);
     });
   });
 }

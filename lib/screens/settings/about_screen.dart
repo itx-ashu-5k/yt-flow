@@ -110,7 +110,7 @@ class AboutScreen extends StatelessWidget {
                       applicationName: AppConstants.appName,
                       applicationVersion: AppConstants.appVersion,
                       applicationLegalese:
-                          'Developed by ${AppConstants.developerName} • ${AppConstants.developerWebsite}',
+                          'Developed by ${AppConstants.developerName}',
                     );
                   },
                 ),

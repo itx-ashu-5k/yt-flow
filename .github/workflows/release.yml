@@ -72,9 +72,9 @@ jobs:
       - name: Stage Split APKs
         run: |
           mkdir -p release-assets
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk release-assets/YT-Flow-v1.1.0-arm64-v8a-higher-signed.apk
-          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk release-assets/YT-Flow-v1.1.0-armeabi-v7a-lower-signed.apk
-          cp build/app/outputs/flutter-apk/app-x86_64-release.apk release-assets/YT-Flow-v1.1.0-x86_64-signed.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk release-assets/YT-Flow-v1.1.1-arm64-v8a-higher-signed.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk release-assets/YT-Flow-v1.1.1-armeabi-v7a-lower-signed.apk
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk release-assets/YT-Flow-v1.1.1-x86_64-signed.apk
 
       - name: Build Universal Signed Release APK
         run: flutter build apk --release --obfuscate --split-debug-info=build/debug-info/apk-universal
@@ -84,8 +84,8 @@ jobs:
 
       - name: Stage Universal APK & Play Store AAB
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk release-assets/YT-Flow-v1.1.0-universal-signed.apk
-          cp build/app/outputs/bundle/release/app-release.aab release-assets/YT-Flow-v1.1.0-playstore.aab
+          cp build/app/outputs/flutter-apk/app-release.apk release-assets/YT-Flow-v1.1.1-universal-signed.apk
+          cp build/app/outputs/bundle/release/app-release.aab release-assets/YT-Flow-v1.1.1-playstore.aab
           ls -lh release-assets
 
       - name: Clean Up Ephemeral Signing Files
@@ -96,7 +96,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: YT-Flow-arm64-v8a-Signed-APK
-          path: release-assets/YT-Flow-v1.1.0-arm64-v8a-higher-signed.apk
+          path: release-assets/YT-Flow-v1.1.1-arm64-v8a-higher-signed.apk
 
       - name: Upload All Signed Release Artifacts
         uses: actions/upload-artifact@v4
@@ -104,14 +104,14 @@ jobs:
           name: YT-Flow-All-Release-Artifacts
           path: release-assets/*
 
-      - name: Publish to GitHub Release (v1.1.0)
+      - name: Publish to GitHub Release (v1.1.1)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view v1.1.0 >/dev/null 2>&1; then
-            gh release upload v1.1.0 release-assets/* --clobber
+          if gh release view v1.1.1 >/dev/null 2>&1; then
+            gh release upload v1.1.1 release-assets/* --clobber
           else
-            gh release create v1.1.0 release-assets/* \
-              --title "YT Flow v1.1.0" \
-              --notes "YT Flow v1.1.0: New logo, 4-tab navigation with History, translucent YouTube Share mini download sheet, singleTask Recents fix, system-theme splash, studio dark theme, and developer website link."
+            gh release create v1.1.1 release-assets/* \
+              --title "YT Flow v1.1.1" \
+              --notes "YT Flow v1.1.1: Developer website placed exclusively inside About YT Flow."
           fi

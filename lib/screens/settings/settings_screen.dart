@@ -221,28 +221,10 @@ class SettingsScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 18),
-              const _SectionLabel('Developer & Legal'),
+              const _SectionLabel('Information & Legal'),
               Card(
                 child: Column(
                   children: [
-                    ListTile(
-                      leading: const Icon(Icons.language_rounded),
-                      title: const Text('Developer Website'),
-                      subtitle: const Text(AppConstants.developerWebsite),
-                      trailing: const Icon(Icons.open_in_new_rounded, size: 19),
-                      onTap: () async {
-                        final ok = await NativeBridge.instance
-                            .openExternalUrl(AppConstants.developerWebsite);
-                        if (!ok && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Could not open browser'),
-                            ),
-                          );
-                        }
-                      },
-                    ),
-                    const Divider(),
                     ListTile(
                       leading: const Icon(Icons.privacy_tip_outlined),
                       title: const Text('Privacy Policy'),

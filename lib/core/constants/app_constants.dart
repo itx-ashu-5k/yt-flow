@@ -3,7 +3,7 @@ class AppConstants {
   AppConstants._();
 
   static const String appName = 'YT Flow';
-  static const String appVersion = '1.1.0';
+  static const String appVersion = '1.1.1';
   static const String developerName = 'Ashish';
   static const String developerWebsite = 'https://itx-ashu-5k.github.io/CV/';
   static const String appTagline = 'Lightweight Video & Audio Downloader';
