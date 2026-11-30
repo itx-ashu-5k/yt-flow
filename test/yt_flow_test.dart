@@ -9,6 +9,7 @@ import 'package:yt_flow/models/download_item.dart';
 import 'package:yt_flow/models/media_analysis.dart';
 import 'package:yt_flow/providers/downloads_provider.dart';
 import 'package:yt_flow/providers/settings_provider.dart';
+import 'package:yt_flow/screens/settings/settings_screen.dart';
 import 'package:yt_flow/screens/shell/main_shell.dart';
 
 class _FakeDownloadsNotifier extends DownloadsNotifier {
@@ -175,6 +176,15 @@ void main() {
 
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
+      expect(find.text('App Theme'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('About YT Flow'),
+        300,
+        scrollable: find.descendant(
+          of: find.byType(SettingsScreen),
+          matching: find.byType(Scrollable),
+        ),
+      );
       expect(find.text('About YT Flow'), findsOneWidget);
       expect(find.textContaining('Ashish'), findsOneWidget);
     });
