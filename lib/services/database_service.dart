@@ -18,9 +18,12 @@ class DatabaseService {
     _db = await openDatabase(
       dbPath,
       version: 1,
+      onConfigure: (db) async {
+        await db.execute('PRAGMA journal_mode=WAL;');
+      },
       onCreate: (db, version) async {
         await db.execute('''
-          CREATE TABLE downloads (
+          CREATE TABLE IF NOT EXISTS downloads (
             id TEXT PRIMARY KEY,
             title TEXT NOT NULL,
             uploader TEXT NOT NULL,
@@ -51,7 +54,7 @@ class DatabaseService {
           )
         ''');
         await db.execute(
-          'CREATE INDEX idx_downloads_created ON downloads(created_at_ms DESC)',
+          'CREATE INDEX IF NOT EXISTS idx_downloads_created ON downloads(created_at_ms DESC)',
         );
       },
     );
@@ -78,6 +81,15 @@ class DatabaseService {
     await db.delete('downloads', where: 'id = ?', whereArgs: [id]);
   }
 
+  Future<void> clearCompletedHistory() async {
+    final db = await database;
+    await db.delete(
+      'downloads',
+      where: 'status = ?',
+      whereArgs: [DownloadStatus.completed.name],
+    );
+  }
+
   Future<void> clearFinishedHistory() async {
     final db = await database;
     await db.delete(
@@ -89,10 +101,5 @@ class DatabaseService {
         DownloadStatus.cancelled.name,
       ],
     );
-  }
-
-  Future<void> clearAll() async {
-    final db = await database;
-    await db.delete('downloads');
   }
 }

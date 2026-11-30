@@ -1,24 +1,21 @@
-import 'dart:async';
-
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/media_analysis.dart';
 import '../../providers/analyzer_provider.dart';
 import '../../providers/downloads_provider.dart';
 import '../../providers/navigation_provider.dart';
 import '../../providers/settings_provider.dart';
-import '../../services/native_bridge.dart';
 import '../../widgets/playlist_sheet.dart';
-import '../audio/audio_screen.dart';
 import '../downloads/downloads_screen.dart';
+import '../history/history_screen.dart';
 import '../home/home_screen.dart';
 import '../settings/settings_screen.dart';
-import '../video/video_screen.dart';
 
-/// Root 5-tab navigation shell with clipboard detection, share intents, and lifecycle hooks.
+/// Root 4-tab navigation shell with clipboard detection and background lifecycle hooks.
 class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key});
 
@@ -28,14 +25,12 @@ class MainShell extends ConsumerStatefulWidget {
 
 class _MainShellState extends ConsumerState<MainShell>
     with WidgetsBindingObserver {
-  StreamSubscription<String>? _shareSub;
   String? _shownPlaylistUrl;
 
   static const _tabs = [
     HomeScreen(),
-    VideoScreen(),
-    AudioScreen(),
     DownloadsScreen(),
+    HistoryScreen(),
     SettingsScreen(),
   ];
 
@@ -43,29 +38,7 @@ class _MainShellState extends ConsumerState<MainShell>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _initShareAndClipboard();
-  }
-
-  Future<void> _initShareAndClipboard() async {
-    try {
-      final initialShared = await NativeBridge.instance.getInitialSharedUrl();
-      if (initialShared != null && initialShared.isNotEmpty) {
-        _handleIncomingSharedUrl(initialShared);
-      } else {
-        await _checkClipboardForUrl();
-      }
-      _shareSub = NativeBridge.instance.sharedUrlEvents().listen(
-        _handleIncomingSharedUrl,
-      );
-    } catch (_) {
-      // Ignore in widget tests where platform channel isn't mounted
-    }
-  }
-
-  void _handleIncomingSharedUrl(String url) {
-    if (!mounted) return;
-    ref.read(navigationTabProvider.notifier).selectTab(0);
-    ref.read(analyzerProvider.notifier).analyze(url);
+    _checkClipboardForUrl();
   }
 
   Future<void> _checkClipboardForUrl() async {
@@ -81,7 +54,7 @@ class _MainShellState extends ConsumerState<MainShell>
         }
       }
     } catch (_) {
-      // Ignore clipboard access denial in background
+      // Ignore clipboard access denial in background or tests
     }
   }
 
@@ -89,6 +62,7 @@ class _MainShellState extends ConsumerState<MainShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _checkClipboardForUrl();
+      ref.read(downloadsProvider.notifier).reloadFromDb();
     } else if (state == AppLifecycleState.paused) {
       final settings = ref.read(settingsProvider);
       if (!settings.backgroundDownloads) {
@@ -100,7 +74,6 @@ class _MainShellState extends ConsumerState<MainShell>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _shareSub?.cancel();
     super.dispose();
   }
 
@@ -124,6 +97,7 @@ class _MainShellState extends ConsumerState<MainShell>
 
   @override
   Widget build(BuildContext context) {
+    final c = context.ytColors;
     final tabIndex = ref.watch(navigationTabProvider);
     final downloads = ref.watch(downloadsProvider);
     final activeCount = downloads.where((d) => d.status.isActive).length;
@@ -140,46 +114,46 @@ class _MainShellState extends ConsumerState<MainShell>
           children: _tabs,
         ),
       ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: tabIndex,
-        onDestinationSelected: (idx) {
-          ref.read(navigationTabProvider.notifier).selectTab(idx);
-        },
-        destinations: [
-          const NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home_rounded),
-            label: 'Home',
-          ),
-          const NavigationDestination(
-            icon: Icon(Icons.videocam_outlined),
-            selectedIcon: Icon(Icons.videocam_rounded),
-            label: 'Video',
-          ),
-          const NavigationDestination(
-            icon: Icon(Icons.music_note_outlined),
-            selectedIcon: Icon(Icons.music_note_rounded),
-            label: 'Audio',
-          ),
-          NavigationDestination(
-            icon: Badge(
-              isLabelVisible: activeCount > 0,
-              label: Text('$activeCount'),
-              child: const Icon(Icons.download_outlined),
+      bottomNavigationBar: Container(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: c.cardBorder, width: 1)),
+        ),
+        child: NavigationBar(
+          selectedIndex: tabIndex,
+          onDestinationSelected: (idx) {
+            ref.read(navigationTabProvider.notifier).selectTab(idx);
+          },
+          destinations: [
+            const NavigationDestination(
+              icon: Icon(Icons.home_outlined),
+              selectedIcon: Icon(Icons.home_rounded),
+              label: 'Home',
             ),
-            selectedIcon: Badge(
-              isLabelVisible: activeCount > 0,
-              label: Text('$activeCount'),
-              child: const Icon(Icons.download_rounded),
+            NavigationDestination(
+              icon: Badge(
+                isLabelVisible: activeCount > 0,
+                label: Text('$activeCount'),
+                child: const Icon(Icons.download_outlined),
+              ),
+              selectedIcon: Badge(
+                isLabelVisible: activeCount > 0,
+                label: Text('$activeCount'),
+                child: const Icon(Icons.download_rounded),
+              ),
+              label: 'Downloads',
             ),
-            label: 'Downloads',
-          ),
-          const NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings_rounded),
-            label: 'Settings',
-          ),
-        ],
+            const NavigationDestination(
+              icon: Icon(Icons.history_outlined),
+              selectedIcon: Icon(Icons.history_rounded),
+              label: 'History',
+            ),
+            const NavigationDestination(
+              icon: Icon(Icons.settings_outlined),
+              selectedIcon: Icon(Icons.settings_rounded),
+              label: 'Settings',
+            ),
+          ],
+        ),
       ),
     );
   }

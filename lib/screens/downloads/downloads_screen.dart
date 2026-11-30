@@ -1,18 +1,19 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/download_item.dart';
 import '../../providers/downloads_provider.dart';
+import '../../providers/navigation_provider.dart';
 import '../../services/native_bridge.dart';
 import '../../widgets/delete_download_dialog.dart';
 import '../../widgets/download_item_tile.dart';
 import '../../widgets/empty_state.dart';
 
-enum _DownloadFilter { all, active, paused, completed, failed }
+enum _QueueFilter { all, active, paused, failed }
 
-/// Tab 4: Complete Download Manager with progress, Pause/Resume, Cancel/Retry, and Open/Share/Delete.
+/// Tab 2: Live Download Queue manager (Active, Paused, Failed with Pause/Resume/Retry).
 class DownloadsScreen extends ConsumerStatefulWidget {
   const DownloadsScreen({super.key});
 
@@ -21,7 +22,7 @@ class DownloadsScreen extends ConsumerStatefulWidget {
 }
 
 class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
-  _DownloadFilter _filter = _DownloadFilter.all;
+  _QueueFilter _filter = _QueueFilter.all;
   StorageInfo? _storageInfo;
 
   @override
@@ -41,31 +42,6 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
     }
   }
 
-  Future<void> _confirmClearHistory() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Clear Finished History'),
-        content: const Text(
-          'Remove all completed and failed records from the Downloads list? Saved media files on your phone will stay intact.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Clear History'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed == true) {
-      await ref.read(downloadsProvider.notifier).clearFinishedHistory();
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final c = context.ytColors;
@@ -75,21 +51,23 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
     final activeList = all.where((e) => e.status.isActive).toList();
     final pausedList =
         all.where((e) => e.status == DownloadStatus.paused).toList();
-    final completedList =
-        all.where((e) => e.status == DownloadStatus.completed).toList();
     final failedList =
         all.where((e) => e.status == DownloadStatus.failed).toList();
+    final queueList = all
+        .where((e) =>
+            e.status.isActive ||
+            e.status == DownloadStatus.paused ||
+            e.status == DownloadStatus.failed)
+        .toList();
+    final completedCount =
+        all.where((e) => e.status == DownloadStatus.completed).length;
 
     final filtered = switch (_filter) {
-      _DownloadFilter.all => all,
-      _DownloadFilter.active => activeList,
-      _DownloadFilter.paused => pausedList,
-      _DownloadFilter.completed => completedList,
-      _DownloadFilter.failed => failedList,
+      _QueueFilter.all => queueList,
+      _QueueFilter.active => activeList,
+      _QueueFilter.paused => pausedList,
+      _QueueFilter.failed => failedList,
     };
-
-    final totalSavedBytes =
-        completedList.fold<int>(0, (sum, item) => sum + item.totalBytes);
 
     return CustomScrollView(
       slivers: [
@@ -114,63 +92,62 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '${completedList.length} saved • ${Formatters.bytes(totalSavedBytes)} used',
+                          '${activeList.length} active • ${pausedList.length} paused • ${failedList.length} failed',
                           style: TextStyle(fontSize: 13, color: c.muted),
                         ),
                       ],
                     ),
                   ),
-                  if (completedList.isNotEmpty || failedList.isNotEmpty)
-                    IconButton.outlined(
-                      tooltip: 'Clear finished history',
-                      onPressed: _confirmClearHistory,
-                      icon: const Icon(Icons.cleaning_services_rounded, size: 19),
+                  if (completedCount > 0)
+                    OutlinedButton.icon(
+                      onPressed: () =>
+                          ref.read(navigationTabProvider.notifier).selectTab(2),
+                      style: OutlinedButton.styleFrom(
+                        minimumSize: const Size(0, 40),
+                        padding: const EdgeInsets.symmetric(horizontal: 12),
+                      ),
+                      icon: const Icon(Icons.history_rounded, size: 17),
+                      label: Text('History ($completedCount)'),
                     ),
                 ],
               ),
               const SizedBox(height: 12),
-              _StorageBanner(
-                totalSavedBytes: totalSavedBytes,
+              _QueueStatusBanner(
+                activeCount: activeList.length,
+                completedCount: completedCount,
                 freeBytes: _storageInfo?.freeBytes ?? 0,
-                completedCount: completedList.length,
               ),
               const SizedBox(height: 14),
               SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
                   children: [
-                    _FilterPill(
-                      label: 'All (${all.length})',
-                      selected: _filter == _DownloadFilter.all,
-                      onTap: () => setState(() => _filter = _DownloadFilter.all),
+                    ChoiceChip(
+                      label: Text('All (${queueList.length})'),
+                      selected: _filter == _QueueFilter.all,
+                      onSelected: (_) =>
+                          setState(() => _filter = _QueueFilter.all),
                     ),
                     const SizedBox(width: 8),
-                    _FilterPill(
-                      label: 'Active (${activeList.length})',
-                      selected: _filter == _DownloadFilter.active,
-                      onTap: () =>
-                          setState(() => _filter = _DownloadFilter.active),
+                    ChoiceChip(
+                      label: Text('Active (${activeList.length})'),
+                      selected: _filter == _QueueFilter.active,
+                      onSelected: (_) =>
+                          setState(() => _filter = _QueueFilter.active),
                     ),
                     const SizedBox(width: 8),
-                    _FilterPill(
-                      label: 'Paused (${pausedList.length})',
-                      selected: _filter == _DownloadFilter.paused,
-                      onTap: () =>
-                          setState(() => _filter = _DownloadFilter.paused),
+                    ChoiceChip(
+                      label: Text('Paused (${pausedList.length})'),
+                      selected: _filter == _QueueFilter.paused,
+                      onSelected: (_) =>
+                          setState(() => _filter = _QueueFilter.paused),
                     ),
                     const SizedBox(width: 8),
-                    _FilterPill(
-                      label: 'Completed (${completedList.length})',
-                      selected: _filter == _DownloadFilter.completed,
-                      onTap: () =>
-                          setState(() => _filter = _DownloadFilter.completed),
-                    ),
-                    const SizedBox(width: 8),
-                    _FilterPill(
-                      label: 'Failed (${failedList.length})',
-                      selected: _filter == _DownloadFilter.failed,
-                      onTap: () =>
-                          setState(() => _filter = _DownloadFilter.failed),
+                    ChoiceChip(
+                      label: Text('Failed (${failedList.length})'),
+                      selected: _filter == _QueueFilter.failed,
+                      onSelected: (_) =>
+                          setState(() => _filter = _QueueFilter.failed),
                     ),
                   ],
                 ),
@@ -178,11 +155,20 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
               const SizedBox(height: 14),
               if (filtered.isEmpty)
                 EmptyStateCard(
-                  icon: Icons.folder_open_rounded,
-                  title: 'No ${_filter.name == 'all' ? '' : '${_filter.name} '}Downloads',
-                  subtitle: _filter == _DownloadFilter.all
-                      ? 'Your active, paused, completed, and failed downloads will show up here.'
-                      : 'No items currently match this filter.',
+                  icon: Icons.downloading_rounded,
+                  title: 'Download Queue is Empty',
+                  subtitle: completedCount > 0
+                      ? 'All completed files are saved in your History tab.'
+                      : 'Active, paused, and failed downloads will appear here.',
+                  action: completedCount > 0
+                      ? OutlinedButton.icon(
+                          onPressed: () => ref
+                              .read(navigationTabProvider.notifier)
+                              .selectTab(2),
+                          icon: const Icon(Icons.history_rounded, size: 18),
+                          label: const Text('Open History'),
+                        )
+                      : null,
                 )
               else
                 ListView.separated(
@@ -197,19 +183,6 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                       onPause: () => notifier.pauseDownload(item.id),
                       onResumeOrRetry: () => notifier.resumeOrRetry(item),
                       onCancel: () => notifier.cancelDownload(item.id),
-                      onOpen: () async {
-                        final ok = await notifier.openItem(item);
-                        if (!ok && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Could not open file. It may have been moved or deleted.',
-                              ),
-                            ),
-                          );
-                        }
-                      },
-                      onShare: () => notifier.shareItem(item),
                       onDelete: () =>
                           confirmAndDeleteDownload(context, ref, item),
                     );
@@ -223,15 +196,15 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
   }
 }
 
-class _StorageBanner extends StatelessWidget {
-  final int totalSavedBytes;
-  final int freeBytes;
+class _QueueStatusBanner extends StatelessWidget {
+  final int activeCount;
   final int completedCount;
+  final int freeBytes;
 
-  const _StorageBanner({
-    required this.totalSavedBytes,
-    required this.freeBytes,
+  const _QueueStatusBanner({
+    required this.activeCount,
     required this.completedCount,
+    required this.freeBytes,
   });
 
   @override
@@ -239,7 +212,10 @@ class _StorageBanner extends StatelessWidget {
     final c = context.ytColors;
     return Card(
       color: c.heroBackground,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: c.heroBorder, width: 1),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Row(
@@ -252,7 +228,7 @@ class _StorageBanner extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: const Icon(
-                Icons.sd_storage_outlined,
+                Icons.cloud_download_outlined,
                 color: Colors.white,
               ),
             ),
@@ -262,7 +238,9 @@ class _StorageBanner extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '$completedCount Media File${completedCount == 1 ? '' : 's'} Saved',
+                    activeCount > 0
+                        ? '$activeCount Active Background Download${activeCount == 1 ? '' : 's'}'
+                        : 'Download Queue Ready',
                     style: TextStyle(
                       color: c.heroForeground,
                       fontSize: 15,
@@ -271,7 +249,7 @@ class _StorageBanner extends StatelessWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    'YT Flow Total: ${Formatters.bytes(totalSavedBytes)}${freeBytes > 0 ? ' • Device Free: ${Formatters.bytes(freeBytes)}' : ''}',
+                    'Completed: $completedCount${freeBytes > 0 ? ' • Free Space: ${Formatters.bytes(freeBytes)}' : ''}',
                     style: TextStyle(
                       color: c.heroForeground.withValues(alpha: 0.78),
                       fontSize: 12,
@@ -283,27 +261,6 @@ class _StorageBanner extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _FilterPill extends StatelessWidget {
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  const _FilterPill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      onSelected: (_) => onTap(),
     );
   }
 }

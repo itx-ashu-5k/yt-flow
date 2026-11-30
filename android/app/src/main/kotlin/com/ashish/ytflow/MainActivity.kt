@@ -3,12 +3,13 @@ package com.ashish.ytflow
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
-import android.os.Bundle
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.ashish.ytflow.download.DownloadEventBus
 import com.ashish.ytflow.download.DownloadForegroundService
+import com.ashish.ytflow.download.NativePrefsStore
 import com.ashish.ytflow.extractor.ExtractorService
 import com.ashish.ytflow.media.MediaStorageHelper
 import io.flutter.embedding.android.FlutterActivity
@@ -27,28 +28,11 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val METHOD_CHANNEL = "com.ashish.ytflow/native"
         private const val DOWNLOAD_EVENTS_CHANNEL = "com.ashish.ytflow/download_events"
-        private const val SHARE_EVENTS_CHANNEL = "com.ashish.ytflow/share_events"
         private const val REQ_PERMISSIONS = 2201
     }
 
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private var initialSharedUrl: String? = null
     private var pendingPermResult: MethodChannel.Result? = null
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        initialSharedUrl = extractSharedText(intent)
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        val shared = extractSharedText(intent)
-        if (!shared.isNullOrBlank()) {
-            initialSharedUrl = shared
-            DownloadEventBus.emitSharedUrl(shared)
-        }
-    }
 
     override fun onDestroy() {
         activityScope.cancel()
@@ -73,26 +57,10 @@ class MainActivity : FlutterActivity() {
                     DownloadEventBus.attachDownloadSink(null)
                 }
             })
-
-        EventChannel(flutterEngine.dartExecutor.binaryMessenger, SHARE_EVENTS_CHANNEL)
-            .setStreamHandler(object : EventChannel.StreamHandler {
-                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
-                    DownloadEventBus.attachShareSink(events)
-                }
-
-                override fun onCancel(arguments: Any?) {
-                    DownloadEventBus.attachShareSink(null)
-                }
-            })
     }
 
     private fun handleMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "getInitialSharedUrl" -> {
-                val url = initialSharedUrl
-                initialSharedUrl = null
-                result.success(url)
-            }
             "analyzeInput" -> {
                 val input = call.argument<String>("input") ?: ""
                 activityScope.launch {
@@ -152,19 +120,45 @@ class MainActivity : FlutterActivity() {
                 result.success(true)
             }
             "updateServicePrefs" -> {
+                val wifiOnly = call.argument<Boolean>("wifiOnly") ?: false
+                val notificationsEnabled = call.argument<Boolean>("notificationsEnabled") ?: true
+                NativePrefsStore.save(
+                    context = this,
+                    defaultVideoRes = call.argument<Int>("defaultVideoRes") ?: 720,
+                    defaultVideoFormat = call.argument<String>("defaultVideoFormat") ?: "MP4",
+                    defaultAudioFormat = call.argument<String>("defaultAudioFormat") ?: "MP3",
+                    defaultAudioBitrate = call.argument<Int>("defaultAudioBitrate") ?: 192,
+                    locationMode = call.argument<String>("locationMode") ?: "media_library",
+                    wifiOnly = wifiOnly,
+                    notificationsEnabled = notificationsEnabled,
+                )
                 val intent = Intent(this, DownloadForegroundService::class.java).apply {
                     action = DownloadForegroundService.ACTION_UPDATE_PREFS
-                    putExtra(
-                        DownloadForegroundService.EXTRA_WIFI_ONLY,
-                        call.argument<Boolean>("wifiOnly") ?: false,
-                    )
+                    putExtra(DownloadForegroundService.EXTRA_WIFI_ONLY, wifiOnly)
                     putExtra(
                         DownloadForegroundService.EXTRA_NOTIFICATIONS_ENABLED,
-                        call.argument<Boolean>("notificationsEnabled") ?: true,
+                        notificationsEnabled,
                     )
                 }
                 startService(intent)
                 result.success(true)
+            }
+            "openExternalUrl" -> {
+                val rawUrl = call.argument<String>("url") ?: ""
+                if (!rawUrl.startsWith("https://", ignoreCase = true)) {
+                    result.success(false)
+                    return
+                }
+                val ok = try {
+                    val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(rawUrl)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(viewIntent)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+                result.success(ok)
             }
             "openFile" -> {
                 val uri = call.argument<String>("uri") ?: ""
@@ -289,13 +283,5 @@ class MainActivity : FlutterActivity() {
             pendingPermResult?.success(allGranted)
             pendingPermResult = null
         }
-    }
-
-    private fun extractSharedText(intent: Intent?): String? {
-        if (intent == null) return null
-        if (intent.action != Intent.ACTION_SEND || intent.type != "text/plain") return null
-        val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return null
-        val urlMatch = Regex("https?://\\S+").find(text)
-        return urlMatch?.value ?: text.trim()
     }
 }

@@ -1,5 +1,5 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/download_item.dart';
 import '../providers/downloads_provider.dart';
@@ -31,7 +31,7 @@ Future<bool> confirmDuplicateIfAny(
       title: Text(isCompleted ? 'Already Downloaded' : 'Already in Queue'),
       content: Text(
         isCompleted
-            ? '"${existing.title}" ($qualityLabel • $format) is already in your downloads.'
+            ? '"${existing.title}" ($qualityLabel • $format) is already in your history.'
             : '"${existing.title}" ($qualityLabel • $format) is already active or paused.',
       ),
       actions: [
@@ -62,7 +62,7 @@ Future<bool> confirmDuplicateIfAny(
     return false;
   }
   if (result == 'view') {
-    ref.read(navigationTabProvider.notifier).selectTab(3);
+    ref.read(navigationTabProvider.notifier).selectTab(1);
     return false;
   }
   return result == 'again';

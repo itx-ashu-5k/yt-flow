@@ -1,64 +1,100 @@
 #!/usr/bin/env python3
-"""Generate transparent YT Flow PNG assets and Android adaptive/legacy launcher icons."""
+"""Generate crisp Light/Dark YT Flow PNG assets, adaptive launcher icons, and themed splash logos."""
 
+from collections import deque
 from pathlib import Path
 from PIL import Image
 
 
-def extract_crisp_alpha_logo(src_path: Path) -> Image.Image:
+def extract_dual_tone_icons(src_path: Path) -> tuple[Image.Image, Image.Image]:
+    """
+    Extract the inner Play+Soundwave+Download glyph from the rounded-white squircle logo.
+    Returns (light_icon, dark_icon):
+      - light_icon: #09090B ink shape with crisp #FFFFFF inner download glyph
+      - dark_icon:  #FFFFFF ink shape with crisp #09090B inner download glyph
+    """
     gray = Image.open(src_path).convert("L")
     w, h = gray.size
-    rgba = Image.new("RGBA", (w, h), (10, 10, 10, 0))
-    src_px = gray.load()
-    dst_px = rgba.load()
+    px = gray.load()
+
+    # 1. Flood-fill outer black margin from corners
+    outside = bytearray(w * h)
+    q: deque[tuple[int, int]] = deque()
+    for sx, sy in ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)):
+        if px[sx, sy] < 128:
+            outside[sy * w + sx] = 1
+            q.append((sx, sy))
+
+    while q:
+        x, y = q.popleft()
+        for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if 0 <= nx < w and 0 <= ny < h:
+                idx = ny * w + nx
+                if not outside[idx] and px[nx, ny] < 160:
+                    outside[idx] = 1
+                    q.append((nx, ny))
+
+    # 2. Flood-fill outer white squircle starting from neighbors of outer black margin
+    outer_bg = bytearray(outside)
+    wq: deque[tuple[int, int]] = deque()
+    for y in range(h):
+        for x in range(w):
+            if outside[y * w + x]:
+                for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                    if 0 <= nx < w and 0 <= ny < h:
+                        nidx = ny * w + nx
+                        if not outer_bg[nidx] and px[nx, ny] >= 180:
+                            outer_bg[nidx] = 1
+                            wq.append((nx, ny))
+
+    while wq:
+        x, y = wq.popleft()
+        for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if 0 <= nx < w and 0 <= ny < h:
+                idx = ny * w + nx
+                if not outer_bg[idx] and px[nx, ny] >= 195:
+                    outer_bg[idx] = 1
+                    wq.append((nx, ny))
+
+    light_img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    dark_img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    l_px = light_img.load()
+    d_px = dark_img.load()
 
     for y in range(h):
         for x in range(w):
-            lum = src_px[x, y]
-            if lum >= 242:
-                alpha = 0
-            elif lum <= 85:
-                alpha = 255
+            idx = y * w + x
+            if outer_bg[idx]:
+                continue
+            lum = px[x, y]
+            # Check if adjacent to outer_bg for smooth outer anti-aliasing
+            near_bg = False
+            for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                if 0 <= nx < w and 0 <= ny < h and outer_bg[ny * w + nx]:
+                    near_bg = True
+                    break
+
+            if near_bg and lum > 80:
+                alpha = max(0, min(255, int((235 - lum) * 255 / 155)))
+                l_px[x, y] = (9, 9, 11, alpha)
+                d_px[x, y] = (255, 255, 255, alpha)
+            elif lum >= 145:
+                # Enclosed white download glyph inside black triangle
+                t = min(255, max(0, int((lum - 85) * 255 / 150)))
+                # Blend smoothly from ink to cutout
+                li = int(9 + (255 - 9) * t / 255)
+                di = int(255 - (255 - 9) * t / 255)
+                l_px[x, y] = (li, li, min(255, li + 2), 255)
+                d_px[x, y] = (di, di, min(255, di + 2), 255)
             else:
-                alpha = int((242 - lum) * 255 / (242 - 85))
-            dst_px[x, y] = (10, 10, 10, alpha)
+                l_px[x, y] = (9, 9, 11, 255)
+                d_px[x, y] = (255, 255, 255, 255)
 
-    bbox = rgba.getbbox()
+    bbox = light_img.getbbox()
     if bbox:
-        rgba = rgba.crop(bbox)
-    return rgba
-
-
-def split_upper_mark(full_logo: Image.Image) -> Image.Image:
-    """Extract the upper YT+download mark separately from the 'YT Flow' wordmark."""
-    w, h = full_logo.size
-    alpha = full_logo.getchannel("A")
-    px = alpha.load()
-
-    bands: list[tuple[int, int]] = []
-    in_band = False
-    start = 0
-    for y in range(h):
-        has_ink = any(px[x, y] > 24 for x in range(w))
-        if has_ink and not in_band:
-            start = y
-            in_band = True
-        elif not has_ink and in_band:
-            bands.append((start, y - 1))
-            in_band = False
-    if in_band:
-        bands.append((start, h - 1))
-
-    # The first major ink band (height >= 25% of image) is the YT + download icon mark.
-    split_y = int(h * 0.61)
-    for b_start, b_end in bands:
-        if (b_end - b_start) >= int(h * 0.25):
-            split_y = b_end + 1
-            break
-
-    mark = full_logo.crop((0, 0, w, split_y))
-    bbox = mark.getbbox()
-    return mark.crop(bbox) if bbox else mark
+        light_img = light_img.crop(bbox)
+        dark_img = dark_img.crop(bbox)
+    return light_img, dark_img
 
 
 def fit_centered(
@@ -84,23 +120,30 @@ def main() -> None:
     src_logo = root / "assets" / "images" / "yt_flow_logo.jpg"
     res_dir = root / "android" / "app" / "src" / "main" / "res"
 
-    full_logo = extract_crisp_alpha_logo(src_logo)
-    mark_logo = split_upper_mark(full_logo)
+    light_icon, dark_icon = extract_dual_tone_icons(src_logo)
 
-    # Transparent PNGs for Flutter UI (Light/Dark tintable via BlendMode.srcIn)
-    fit_centered(full_logo, 1024, 0.86).save(
-        root / "assets" / "images" / "yt_flow_logo.png", "PNG"
+    # Light & Dark PNGs for Flutter UI (preserves inner glyph contrast!)
+    fit_centered(light_icon, 1024, 0.86).save(
+        root / "assets" / "images" / "yt_flow_logo_light.png", "PNG"
     )
-    fit_centered(mark_logo, 1024, 0.84).save(
-        root / "assets" / "images" / "yt_flow_mark.png", "PNG"
+    fit_centered(dark_icon, 1024, 0.86).save(
+        root / "assets" / "images" / "yt_flow_logo_dark.png", "PNG"
     )
 
-    # Android Splash icon (full crisp logo)
-    splash_dir = res_dir / "drawable"
-    splash_dir.mkdir(parents=True, exist_ok=True)
-    fit_centered(full_logo, 512, 0.84).save(splash_dir / "ic_splash_logo.png", "PNG")
+    # System-theme Android Splash icons (drawable vs drawable-night)
+    splash_light_dir = res_dir / "drawable"
+    splash_light_dir.mkdir(parents=True, exist_ok=True)
+    fit_centered(light_icon, 512, 0.86).save(
+        splash_light_dir / "ic_splash_logo.png", "PNG"
+    )
 
-    # Legacy launcher icons (mipmap-*) using compact YT mark
+    splash_dark_dir = res_dir / "drawable-night"
+    splash_dark_dir.mkdir(parents=True, exist_ok=True)
+    fit_centered(dark_icon, 512, 0.86).save(
+        splash_dark_dir / "ic_splash_logo.png", "PNG"
+    )
+
+    # Legacy launcher icons (mipmap-*)
     mipmap_sizes = {
         "mdpi": 48,
         "hdpi": 72,
@@ -111,7 +154,7 @@ def main() -> None:
     for density, size in mipmap_sizes.items():
         out_dir = res_dir / f"mipmap-{density}"
         out_dir.mkdir(parents=True, exist_ok=True)
-        icon_img = fit_centered(mark_logo, size, 0.72, bg_color=(255, 255, 255, 255))
+        icon_img = fit_centered(light_icon, size, 0.72, bg_color=(255, 255, 255, 255))
         icon_img.save(out_dir / "ic_launcher.png", "PNG")
         icon_img.save(out_dir / "ic_launcher_round.png", "PNG")
 
@@ -126,11 +169,11 @@ def main() -> None:
     for density, size in fg_sizes.items():
         out_dir = res_dir / f"drawable-{density}"
         out_dir.mkdir(parents=True, exist_ok=True)
-        fit_centered(mark_logo, size, 0.60).save(
+        fit_centered(light_icon, size, 0.56).save(
             out_dir / "ic_launcher_foreground.png", "PNG"
         )
 
-    print("Generated all YT Flow PNG assets and Android icons successfully.")
+    print("Generated all Light/Dark YT Flow assets and Android icons successfully.")
 
 
 if __name__ == "__main__":

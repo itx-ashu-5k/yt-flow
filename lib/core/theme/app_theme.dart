@@ -9,6 +9,7 @@ class YtFlowColors extends ThemeExtension<YtFlowColors> {
   final Color cardBorder;
   final Color heroBackground;
   final Color heroForeground;
+  final Color heroBorder;
   final Color success;
   final Color warning;
   final Color danger;
@@ -20,6 +21,7 @@ class YtFlowColors extends ThemeExtension<YtFlowColors> {
     required this.cardBorder,
     required this.heroBackground,
     required this.heroForeground,
+    required this.heroBorder,
     required this.success,
     required this.warning,
     required this.danger,
@@ -32,18 +34,20 @@ class YtFlowColors extends ThemeExtension<YtFlowColors> {
         cardBorder: Color(0xFFE4E4E7),
         heroBackground: Color(0xFF09090B),
         heroForeground: Color(0xFFFFFFFF),
+        heroBorder: Color(0xFF09090B),
         success: Color(0xFF16A34A),
         warning: Color(0xFFD97706),
         danger: Color(0xFFDC2626),
       );
 
   factory YtFlowColors.dark() => const YtFlowColors(
-        ink: Color(0xFFFAFAFA),
-        muted: Color(0xFFA1A1AA),
-        softSurface: Color(0xFF18181B),
-        cardBorder: Color(0xFF27272A),
-        heroBackground: Color(0xFF18181C),
+        ink: Color(0xFFF9FAFB),
+        muted: Color(0xFF9CA3AF),
+        softSurface: Color(0xFF1E1E25),
+        cardBorder: Color(0xFF2D2D38),
+        heroBackground: Color(0xFF1C1C24),
         heroForeground: Color(0xFFFFFFFF),
+        heroBorder: Color(0xFF3A3A48),
         success: Color(0xFF22C55E),
         warning: Color(0xFFF59E0B),
         danger: Color(0xFFEF4444),
@@ -57,6 +61,7 @@ class YtFlowColors extends ThemeExtension<YtFlowColors> {
     Color? cardBorder,
     Color? heroBackground,
     Color? heroForeground,
+    Color? heroBorder,
     Color? success,
     Color? warning,
     Color? danger,
@@ -68,6 +73,7 @@ class YtFlowColors extends ThemeExtension<YtFlowColors> {
       cardBorder: cardBorder ?? this.cardBorder,
       heroBackground: heroBackground ?? this.heroBackground,
       heroForeground: heroForeground ?? this.heroForeground,
+      heroBorder: heroBorder ?? this.heroBorder,
       success: success ?? this.success,
       warning: warning ?? this.warning,
       danger: danger ?? this.danger,
@@ -84,6 +90,7 @@ class YtFlowColors extends ThemeExtension<YtFlowColors> {
       cardBorder: Color.lerp(cardBorder, other.cardBorder, t)!,
       heroBackground: Color.lerp(heroBackground, other.heroBackground, t)!,
       heroForeground: Color.lerp(heroForeground, other.heroForeground, t)!,
+      heroBorder: Color.lerp(heroBorder, other.heroBorder, t)!,
       success: Color.lerp(success, other.success, t)!,
       warning: Color.lerp(warning, other.warning, t)!,
       danger: Color.lerp(danger, other.danger, t)!,
@@ -95,7 +102,7 @@ extension YtFlowThemeX on BuildContext {
   YtFlowColors get ytColors => Theme.of(this).extension<YtFlowColors>()!;
 }
 
-/// Minimalist Black & White Light/Dark Material 3 themes for YT Flow.
+/// Minimalist Black & White Light and Studio-Grade Dark Material 3 themes for YT Flow.
 class AppTheme {
   AppTheme._();
 
@@ -118,6 +125,7 @@ class AppTheme {
       ext: ext,
       scaffoldBg: const Color(0xFFFAFAFC),
       cardBg: Colors.white,
+      navBg: Colors.white,
     );
   }
 
@@ -125,10 +133,10 @@ class AppTheme {
     final ext = YtFlowColors.dark();
     final scheme = ColorScheme.dark(
       primary: Colors.white,
-      onPrimary: const Color(0xFF09090B),
+      onPrimary: const Color(0xFF08080A),
       secondary: const Color(0xFFE4E4E7),
-      onSecondary: const Color(0xFF09090B),
-      surface: const Color(0xFF131317),
+      onSecondary: const Color(0xFF08080A),
+      surface: const Color(0xFF141418),
       onSurface: ext.ink,
       error: ext.danger,
       onError: Colors.white,
@@ -138,8 +146,9 @@ class AppTheme {
       brightness: Brightness.dark,
       scheme: scheme,
       ext: ext,
-      scaffoldBg: const Color(0xFF09090B),
-      cardBg: const Color(0xFF131317),
+      scaffoldBg: const Color(0xFF08080A),
+      cardBg: const Color(0xFF141418),
+      navBg: const Color(0xFF101014),
     );
   }
 
@@ -149,6 +158,7 @@ class AppTheme {
     required YtFlowColors ext,
     required Color scaffoldBg,
     required Color cardBg,
+    required Color navBg,
   }) {
     final isDark = brightness == Brightness.dark;
     return ThemeData(
@@ -189,38 +199,93 @@ class AppTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: isDark ? Colors.white : const Color(0xFF09090B),
-          foregroundColor: isDark ? const Color(0xFF09090B) : Colors.white,
+          foregroundColor: isDark ? const Color(0xFF08080A) : Colors.white,
           minimumSize: const Size(0, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
           textStyle: const TextStyle(
             fontFamily: 'Inter',
-            fontSize: 15,
+            fontSize: 14.5,
             fontWeight: FontWeight.w600,
           ),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
+          backgroundColor: isDark ? ext.softSurface : Colors.transparent,
           foregroundColor: ext.ink,
           minimumSize: const Size(0, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
-          side: BorderSide(color: ext.cardBorder, width: 1.2),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          side: BorderSide(
+            color: isDark ? const Color(0xFF3A3A46) : ext.cardBorder,
+            width: 1.2,
+          ),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
           ),
           textStyle: const TextStyle(
             fontFamily: 'Inter',
-            fontSize: 15,
+            fontSize: 14.5,
             fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: ext.softSurface,
+        selectedColor: isDark ? Colors.white : const Color(0xFF09090B),
+        disabledColor: ext.softSurface.withValues(alpha: 0.45),
+        checkmarkColor: isDark ? const Color(0xFF08080A) : Colors.white,
+        side: BorderSide(color: ext.cardBorder, width: 1),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        labelStyle: TextStyle(
+          fontFamily: 'Inter',
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: ext.ink,
+        ),
+        secondaryLabelStyle: TextStyle(
+          fontFamily: 'Inter',
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          color: isDark ? const Color(0xFF08080A) : Colors.white,
+        ),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return isDark ? Colors.white : const Color(0xFF09090B);
+            }
+            return ext.softSurface;
+          }),
+          foregroundColor: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.selected)) {
+              return isDark ? const Color(0xFF08080A) : Colors.white;
+            }
+            return ext.muted;
+          }),
+          side: WidgetStatePropertyAll(
+            BorderSide(color: ext.cardBorder, width: 1),
+          ),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+          textStyle: const WidgetStatePropertyAll(
+            TextStyle(
+              fontFamily: 'Inter',
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: ext.softSurface,
+        hintStyle: TextStyle(color: ext.muted, fontSize: 14),
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
@@ -236,11 +301,12 @@ class AppTheme {
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: cardBg,
+        backgroundColor: navBg,
+        surfaceTintColor: Colors.transparent,
         elevation: 0,
         height: 70,
         indicatorColor: isDark
-            ? Colors.white.withValues(alpha: 0.14)
+            ? Colors.white.withValues(alpha: 0.16)
             : const Color(0xFF09090B).withValues(alpha: 0.10),
         iconTheme: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
@@ -253,7 +319,7 @@ class AppTheme {
           final selected = states.contains(WidgetState.selected);
           return TextStyle(
             fontFamily: 'Inter',
-            fontSize: 11.5,
+            fontSize: 12,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             color: selected ? ext.ink : ext.muted,
           );
@@ -264,7 +330,7 @@ class AppTheme {
         backgroundColor: isDark ? Colors.white : const Color(0xFF09090B),
         contentTextStyle: TextStyle(
           fontFamily: 'Inter',
-          color: isDark ? const Color(0xFF09090B) : Colors.white,
+          color: isDark ? const Color(0xFF08080A) : Colors.white,
           fontSize: 14,
           fontWeight: FontWeight.w500,
         ),

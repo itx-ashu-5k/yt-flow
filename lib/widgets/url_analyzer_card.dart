@@ -1,5 +1,5 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/app_theme.dart';
 import '../core/utils/formatters.dart';
@@ -170,27 +170,44 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
             Row(
               children: [
                 Expanded(
+                  flex: 4,
                   child: OutlinedButton.icon(
                     onPressed: widget.isLoading ? null : _pasteFromClipboard,
-                    icon: const Icon(Icons.content_paste_rounded, size: 18),
-                    label: const Text('Paste Link'),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                    ),
+                    icon: const Icon(Icons.content_paste_rounded, size: 17),
+                    label: const Text(
+                      'Paste Link',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  flex: 2,
+                  flex: 5,
                   child: FilledButton.icon(
                     onPressed: widget.isLoading
                         ? null
                         : () => widget.onAnalyze(_controller.text),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                    ),
                     icon: widget.isLoading
                         ? const SizedBox(
-                            width: 18,
-                            height: 18,
+                            width: 17,
+                            height: 17,
                             child: CircularProgressIndicator(strokeWidth: 2.2),
                           )
-                        : const Icon(Icons.auto_awesome_rounded, size: 18),
-                    label: Text(widget.isLoading ? 'Analyzing...' : 'Analyze Link'),
+                        : const Icon(Icons.auto_awesome_rounded, size: 17),
+                    label: Text(
+                      widget.isLoading ? 'Analyzing...' : 'Analyze Link',
+                      maxLines: 1,
+                      softWrap: false,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                 ),
               ],
@@ -200,9 +217,9 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: c.danger.withValues(alpha: 0.10),
+                  color: c.danger.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: c.danger.withValues(alpha: 0.30)),
+                  border: Border.all(color: c.danger.withValues(alpha: 0.35)),
                 ),
                 child: Row(
                   children: [

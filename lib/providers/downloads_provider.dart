@@ -25,38 +25,92 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
   }
 
   Future<void> _init() async {
-    final stored = await DatabaseService.instance.getAllDownloads();
-    // Any item left in "downloading/merging/encoding/queued" across an OS process kill
-    // becomes cleanly resumable as "paused".
-    final normalized = <DownloadItem>[];
-    for (final item in stored) {
-      if (item.status.isActive) {
-        final paused = item.copyWith(
-          status: DownloadStatus.paused,
-          phaseText: 'Paused (tap Resume)',
-          speedBps: 0,
-          updatedAtMs: DateTime.now().millisecondsSinceEpoch,
-        );
-        normalized.add(paused);
-        await DatabaseService.instance.upsertDownload(paused);
-      } else {
-        normalized.add(item);
-      }
-    }
-    state = normalized;
-
+    await reloadFromDb(normalizeInterrupted: true);
     _sub = NativeBridge.instance.downloadEvents().listen(_handleNativeEvent);
   }
 
+  Future<void> reloadFromDb({bool normalizeInterrupted = false}) async {
+    try {
+      final stored = await DatabaseService.instance.getAllDownloads();
+      if (!normalizeInterrupted) {
+        // Keep live speed/progress for active items already tracked in memory
+        final activeById = {
+          for (final d in state.where((e) => e.status.isActive)) d.id: d,
+        };
+        state = stored.map((row) => activeById[row.id] ?? row).toList();
+        return;
+      }
+
+      final normalized = <DownloadItem>[];
+      for (final item in stored) {
+        if (item.status.isActive) {
+          final paused = item.copyWith(
+            status: DownloadStatus.paused,
+            phaseText: 'Paused (tap Resume)',
+            speedBps: 0,
+            updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+          );
+          normalized.add(paused);
+          await DatabaseService.instance.upsertDownload(paused);
+        } else {
+          normalized.add(item);
+        }
+      }
+      state = normalized;
+    } catch (_) {
+      // Ignore in widget test environments
+    }
+  }
+
   void _handleNativeEvent(Map<dynamic, dynamic> event) {
+    final action = event['action'] as String?;
     final id = event['id'] as String?;
     if (id == null) return;
+
+    if (action == 'external_enqueue') {
+      if (state.any((e) => e.id == id)) return;
+      final now = (event['createdAtMs'] as num?)?.toInt() ??
+          DateTime.now().millisecondsSinceEpoch;
+      final newItem = DownloadItem(
+        id: id,
+        title: (event['title'] as String?) ?? 'YT Flow Media',
+        uploader: (event['uploader'] as String?) ?? 'Unknown',
+        pageUrl: (event['pageUrl'] as String?) ?? '',
+        thumbnailUrl: (event['thumbnailUrl'] as String?) ?? '',
+        mediaKind: (event['mediaKind'] as String?) ?? 'video',
+        format: (event['format'] as String?) ?? 'MP4',
+        qualityLabel: (event['qualityLabel'] as String?) ?? '720p',
+        resolution: (event['resolution'] as num?)?.toInt() ?? 0,
+        bitrateKbps: (event['bitrateKbps'] as num?)?.toInt() ?? 0,
+        videoUrl: '',
+        audioUrl: '',
+        needsMuxing: (event['needsMuxing'] as bool?) ?? false,
+        needsTranscode: (event['needsTranscode'] as bool?) ?? false,
+        videoItag: -1,
+        audioItag: -1,
+        status: DownloadStatus.queued,
+        progress: 0.0,
+        downloadedBytes: 0,
+        totalBytes: (event['totalBytes'] as num?)?.toInt() ?? 0,
+        speedBps: 0,
+        phaseText: 'Queued from Share...',
+        savedUri: '',
+        displayPath: '',
+        mimeType: (event['mimeType'] as String?) ?? 'video/mp4',
+        errorMessage: '',
+        createdAtMs: now,
+        updatedAtMs: now,
+      );
+      state = [newItem, ...state];
+      return;
+    }
 
     final idx = state.indexWhere((e) => e.id == id);
     if (idx < 0) return;
 
     final current = state[idx];
-    final status = DownloadStatus.fromString((event['status'] as String?) ?? current.status.name);
+    final status =
+        DownloadStatus.fromString((event['status'] as String?) ?? current.status.name);
 
     if (status == DownloadStatus.cancelled) {
       state = state.where((e) => e.id != id).toList();
@@ -318,13 +372,21 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     await DatabaseService.instance.deleteById(item.id);
   }
 
+  Future<void> clearCompletedHistory() async {
+    state = state.where((e) => e.status != DownloadStatus.completed).toList();
+    await DatabaseService.instance.clearCompletedHistory();
+  }
+
   Future<void> clearFinishedHistory() async {
-    state = state.where((e) => e.status.isActive || e.status == DownloadStatus.paused).toList();
+    state = state
+        .where((e) => e.status.isActive || e.status == DownloadStatus.paused)
+        .toList();
     await DatabaseService.instance.clearFinishedHistory();
   }
 
   Future<void> deleteAllCompletedFiles() async {
-    final completed = state.where((e) => e.status == DownloadStatus.completed).toList();
+    final completed =
+        state.where((e) => e.status == DownloadStatus.completed).toList();
     for (final item in completed) {
       if (item.savedUri.isNotEmpty) {
         await NativeBridge.instance.deleteFile(item.savedUri);

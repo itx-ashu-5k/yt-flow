@@ -1,5 +1,5 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
@@ -12,7 +12,7 @@ import 'about_screen.dart';
 import 'privacy_policy_screen.dart';
 import 'storage_management_screen.dart';
 
-/// Tab 5: Full Settings screen covering Theme, Defaults, Network, Storage, and About YT Flow.
+/// Tab 4: Full Settings screen covering Theme, Defaults, Network, Storage, and Developer Info.
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
@@ -221,10 +221,28 @@ class SettingsScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 18),
-              const _SectionLabel('Information & Legal'),
+              const _SectionLabel('Developer & Legal'),
               Card(
                 child: Column(
                   children: [
+                    ListTile(
+                      leading: const Icon(Icons.language_rounded),
+                      title: const Text('Developer Website'),
+                      subtitle: const Text(AppConstants.developerWebsite),
+                      trailing: const Icon(Icons.open_in_new_rounded, size: 19),
+                      onTap: () async {
+                        final ok = await NativeBridge.instance
+                            .openExternalUrl(AppConstants.developerWebsite);
+                        if (!ok && context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Could not open browser'),
+                            ),
+                          );
+                        }
+                      },
+                    ),
+                    const Divider(),
                     ListTile(
                       leading: const Icon(Icons.privacy_tip_outlined),
                       title: const Text('Privacy Policy'),

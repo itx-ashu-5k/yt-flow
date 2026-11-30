@@ -29,7 +29,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
     final themeIdx = (_prefs.getInt(_kThemeMode) ?? ThemeMode.system.index)
         .clamp(0, ThemeMode.values.length - 1);
 
-    return AppSettings(
+    final loaded = AppSettings(
       themeMode: ThemeMode.values[themeIdx],
       defaultVideoResolution: _prefs.getInt(_kDefaultVideoRes) ?? 720,
       defaultVideoFormat: _prefs.getString(_kDefaultVideoFmt) ?? 'MP4',
@@ -41,6 +41,8 @@ class SettingsNotifier extends Notifier<AppSettings> {
       notificationsEnabled: _prefs.getBool(_kNotifications) ?? true,
       autoDetectClipboard: _prefs.getBool(_kClipboardDetect) ?? true,
     );
+    Future.microtask(() => _syncServicePrefs(loaded));
+    return loaded;
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
@@ -51,32 +53,37 @@ class SettingsNotifier extends Notifier<AppSettings> {
   Future<void> setDefaultVideoResolution(int resolution) async {
     state = state.copyWith(defaultVideoResolution: resolution);
     await _prefs.setInt(_kDefaultVideoRes, resolution);
+    await _syncServicePrefs(state);
   }
 
   Future<void> setDefaultVideoFormat(String format) async {
     state = state.copyWith(defaultVideoFormat: format);
     await _prefs.setString(_kDefaultVideoFmt, format);
+    await _syncServicePrefs(state);
   }
 
   Future<void> setDefaultAudioFormat(String format) async {
     state = state.copyWith(defaultAudioFormat: format);
     await _prefs.setString(_kDefaultAudioFmt, format);
+    await _syncServicePrefs(state);
   }
 
   Future<void> setDefaultAudioBitrateKbps(int kbps) async {
     state = state.copyWith(defaultAudioBitrateKbps: kbps);
     await _prefs.setInt(_kDefaultAudioBitrate, kbps);
+    await _syncServicePrefs(state);
   }
 
   Future<void> setDownloadLocation(DownloadLocationOption option) async {
     state = state.copyWith(downloadLocation: option);
     await _prefs.setString(_kLocation, option.key);
+    await _syncServicePrefs(state);
   }
 
   Future<void> setWifiOnly(bool value) async {
     state = state.copyWith(wifiOnly: value);
     await _prefs.setBool(_kWifiOnly, value);
-    await _syncServicePrefs();
+    await _syncServicePrefs(state);
   }
 
   Future<void> setBackgroundDownloads(bool value) async {
@@ -87,7 +94,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
   Future<void> setNotificationsEnabled(bool value) async {
     state = state.copyWith(notificationsEnabled: value);
     await _prefs.setBool(_kNotifications, value);
-    await _syncServicePrefs();
+    await _syncServicePrefs(state);
   }
 
   Future<void> setAutoDetectClipboard(bool value) async {
@@ -95,14 +102,19 @@ class SettingsNotifier extends Notifier<AppSettings> {
     await _prefs.setBool(_kClipboardDetect, value);
   }
 
-  Future<void> _syncServicePrefs() async {
+  Future<void> _syncServicePrefs(AppSettings s) async {
     try {
       await NativeBridge.instance.updateServicePrefs(
-        wifiOnly: state.wifiOnly,
-        notificationsEnabled: state.notificationsEnabled,
+        defaultVideoRes: s.defaultVideoResolution,
+        defaultVideoFormat: s.defaultVideoFormat,
+        defaultAudioFormat: s.defaultAudioFormat,
+        defaultAudioBitrate: s.defaultAudioBitrateKbps,
+        locationMode: s.downloadLocation.key,
+        wifiOnly: s.wifiOnly,
+        notificationsEnabled: s.notificationsEnabled,
       );
     } catch (_) {
-      // Ignore in widget tests or when service is idle
+      // Ignore in widget tests
     }
   }
 }

@@ -9,10 +9,9 @@ object DownloadEventBus {
     @Volatile
     private var downloadSink: EventChannel.EventSink? = null
 
-    @Volatile
-    private var shareSink: EventChannel.EventSink? = null
-
     private val pendingEvents = ArrayDeque<Map<String, Any?>>()
+
+    fun hasActiveDownloadSink(): Boolean = downloadSink != null
 
     fun attachDownloadSink(sink: EventChannel.EventSink?) {
         downloadSink = sink
@@ -43,16 +42,6 @@ object DownloadEventBus {
         }
         mainHandler.post {
             downloadSink?.success(event)
-        }
-    }
-
-    fun attachShareSink(sink: EventChannel.EventSink?) {
-        shareSink = sink
-    }
-
-    fun emitSharedUrl(url: String) {
-        mainHandler.post {
-            shareSink?.success(url)
         }
     }
 }

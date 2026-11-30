@@ -141,7 +141,7 @@ void main() {
   });
 
   group('UI Navigation & Branding', () {
-    testWidgets('renders all 5 tabs and switches smoothly', (tester) async {
+    testWidgets('renders 4 tabs (Home, Downloads, History, Settings) and developer website', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
 
@@ -158,20 +158,18 @@ void main() {
 
       expect(find.text('YT Flow'), findsOneWidget);
       expect(find.text('Home'), findsOneWidget);
-      expect(find.text('Video'), findsOneWidget);
-      expect(find.text('Audio'), findsOneWidget);
       expect(find.text('Downloads'), findsOneWidget);
+      expect(find.text('History'), findsOneWidget);
       expect(find.text('Settings'), findsOneWidget);
-
-      await tester.tap(find.text('Video'));
-      await tester.pumpAndSettle();
-      expect(find.text('Video Downloader'), findsOneWidget);
-
-      await tester.tap(find.text('Audio'));
-      await tester.pumpAndSettle();
-      expect(find.text('Audio & Song Downloader'), findsOneWidget);
+      expect(find.text('Video'), findsNothing);
+      expect(find.text('Audio'), findsNothing);
+      expect(find.text('Quick Download Settings'), findsNothing);
 
       await tester.tap(find.text('Downloads'));
+      await tester.pumpAndSettle();
+      expect(find.text('Download Queue Ready'), findsOneWidget);
+
+      await tester.tap(find.text('History'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Media Files Saved'), findsOneWidget);
 
@@ -186,6 +184,8 @@ void main() {
           matching: find.byType(Scrollable),
         ),
       );
+      expect(find.text('Developer Website'), findsOneWidget);
+      expect(find.text('https://itx-ashu-5k.github.io/CV/'), findsOneWidget);
       expect(find.text('About YT Flow'), findsOneWidget);
       expect(find.textContaining('Ashish'), findsOneWidget);
     });

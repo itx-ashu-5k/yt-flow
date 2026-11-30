@@ -19,25 +19,12 @@ class NativeBridge {
   static const MethodChannel _channel = MethodChannel('com.ashish.ytflow/native');
   static const EventChannel _downloadEvents =
       EventChannel('com.ashish.ytflow/download_events');
-  static const EventChannel _shareEvents =
-      EventChannel('com.ashish.ytflow/share_events');
 
   Stream<Map<dynamic, dynamic>> downloadEvents() {
     return _downloadEvents
         .receiveBroadcastStream()
         .where((event) => event is Map)
         .cast<Map<dynamic, dynamic>>();
-  }
-
-  Stream<String> sharedUrlEvents() {
-    return _shareEvents
-        .receiveBroadcastStream()
-        .where((event) => event is String && event.isNotEmpty)
-        .cast<String>();
-  }
-
-  Future<String?> getInitialSharedUrl() async {
-    return _channel.invokeMethod<String>('getInitialSharedUrl');
   }
 
   Future<Map<dynamic, dynamic>> analyzeInput(String input) async {
@@ -73,13 +60,28 @@ class NativeBridge {
   }
 
   Future<void> updateServicePrefs({
+    required int defaultVideoRes,
+    required String defaultVideoFormat,
+    required String defaultAudioFormat,
+    required int defaultAudioBitrate,
+    required String locationMode,
     required bool wifiOnly,
     required bool notificationsEnabled,
   }) async {
     await _channel.invokeMethod<bool>('updateServicePrefs', {
+      'defaultVideoRes': defaultVideoRes,
+      'defaultVideoFormat': defaultVideoFormat,
+      'defaultAudioFormat': defaultAudioFormat,
+      'defaultAudioBitrate': defaultAudioBitrate,
+      'locationMode': locationMode,
       'wifiOnly': wifiOnly,
       'notificationsEnabled': notificationsEnabled,
     });
+  }
+
+  Future<bool> openExternalUrl(String url) async {
+    return await _channel.invokeMethod<bool>('openExternalUrl', {'url': url}) ??
+        false;
   }
 
   Future<bool> openFile(String uri, String mimeType) async {

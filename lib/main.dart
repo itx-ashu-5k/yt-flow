@@ -1,11 +1,11 @@
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/constants/app_constants.dart';
 import 'core/theme/app_theme.dart';
 import 'providers/settings_provider.dart';
-import 'screens/splash/splash_screen.dart';
+import 'screens/shell/main_shell.dart';
 import 'services/database_service.dart';
 
 Future<void> main() async {
@@ -23,7 +23,7 @@ Future<void> main() async {
   );
 }
 
-/// Root application widget configuring YT Flow themes and entry screen.
+/// Root application widget configuring YT Flow Light/Dark themes and MainShell entry.
 class YtFlowApp extends ConsumerWidget {
   final Widget? homeOverride;
 
@@ -39,7 +39,7 @@ class YtFlowApp extends ConsumerWidget {
       themeMode: settings.themeMode,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
-      home: homeOverride ?? const SplashScreen(),
+      home: homeOverride ?? const MainShell(),
     );
   }
 }

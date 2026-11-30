@@ -61,7 +61,7 @@ class _PlaylistBatchSheetState extends ConsumerState<PlaylistBatchSheet> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Queued $count playlist item(s) for download')),
     );
-    ref.read(navigationTabProvider.notifier).selectTab(3);
+    ref.read(navigationTabProvider.notifier).selectTab(1);
   }
 
   @override

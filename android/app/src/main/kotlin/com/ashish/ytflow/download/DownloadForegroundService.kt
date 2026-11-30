@@ -623,6 +623,20 @@ class DownloadForegroundService : Service() {
         displayPath: String,
         fileSize: Long,
     ) {
+        val mime = outputMime(spec)
+        if (!DownloadEventBus.hasActiveDownloadSink()) {
+            ShareDbHelper.getInstance(this).updateTaskStatus(
+                id = spec.id,
+                status = "completed",
+                progress = 1.0,
+                downloadedBytes = fileSize,
+                totalBytes = fileSize,
+                phaseText = "Completed",
+                savedUri = savedUri,
+                displayPath = displayPath,
+                mimeType = mime,
+            )
+        }
         DownloadEventBus.emitDownloadEvent(
             mapOf(
                 "id" to spec.id,
@@ -634,7 +648,7 @@ class DownloadForegroundService : Service() {
                 "phaseText" to "Completed",
                 "savedUri" to savedUri,
                 "displayPath" to displayPath,
-                "mimeType" to outputMime(spec),
+                "mimeType" to mime,
             ),
         )
         postAlertNotification(spec.title, "Saved to $displayPath", isError = false)
@@ -649,6 +663,18 @@ class DownloadForegroundService : Service() {
         speedBps: Long,
         phaseText: String,
     ) {
+        if (!DownloadEventBus.hasActiveDownloadSink() &&
+            (status == "paused" || status == "failed" || status == "cancelled")
+        ) {
+            ShareDbHelper.getInstance(this).updateTaskStatus(
+                id = id,
+                status = status,
+                progress = progress,
+                downloadedBytes = downloadedBytes,
+                totalBytes = totalBytes,
+                phaseText = phaseText,
+            )
+        }
         DownloadEventBus.emitDownloadEvent(
             mapOf(
                 "id" to id,
@@ -691,7 +717,9 @@ class DownloadForegroundService : Service() {
         contentText: String,
     ): Notification {
         val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val openPending = PendingIntent.getActivity(
             this,
@@ -741,7 +769,9 @@ class DownloadForegroundService : Service() {
     private fun postAlertNotification(title: String, message: String, isError: Boolean) {
         if (!globalNotificationsEnabled || !hasNotificationPermission()) return
         val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
         val pending = PendingIntent.getActivity(
             this,
