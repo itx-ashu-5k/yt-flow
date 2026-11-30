@@ -106,7 +106,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final c = context.ytColors;
     final analyzer = ref.watch(analyzerProvider);
     final settings = ref.watch(settingsProvider);
     final downloads = ref.watch(downloadsProvider);
