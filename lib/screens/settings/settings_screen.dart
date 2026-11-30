@@ -1,0 +1,482 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/constants/app_constants.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/utils/formatters.dart';
+import '../../models/app_settings.dart';
+import '../../providers/downloads_provider.dart';
+import '../../providers/settings_provider.dart';
+import '../../services/native_bridge.dart';
+import 'about_screen.dart';
+import 'privacy_policy_screen.dart';
+import 'storage_management_screen.dart';
+
+/// Tab 5: Full Settings screen covering Theme, Defaults, Network, Storage, and About YT Flow.
+class SettingsScreen extends ConsumerWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.ytColors;
+    final settings = ref.watch(settingsProvider);
+    final notifier = ref.read(settingsProvider.notifier);
+
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+          sliver: SliverList(
+            delegate: SliverChildListDelegate([
+              Text(
+                'Settings',
+                style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  color: c.ink,
+                  letterSpacing: -0.5,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Appearance, download defaults, network & storage',
+                style: TextStyle(fontSize: 13, color: c.muted),
+              ),
+              const SizedBox(height: 18),
+              const _SectionLabel('Appearance'),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'App Theme',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                          color: c.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: SegmentedButton<ThemeMode>(
+                          segments: const [
+                            ButtonSegment(
+                              value: ThemeMode.light,
+                              icon: Icon(Icons.light_mode_outlined, size: 17),
+                              label: Text('Light'),
+                            ),
+                            ButtonSegment(
+                              value: ThemeMode.dark,
+                              icon: Icon(Icons.dark_mode_outlined, size: 17),
+                              label: Text('Dark'),
+                            ),
+                            ButtonSegment(
+                              value: ThemeMode.system,
+                              icon: Icon(Icons.brightness_auto_outlined, size: 17),
+                              label: Text('System'),
+                            ),
+                          ],
+                          selected: {settings.themeMode},
+                          onSelectionChanged: (s) =>
+                              notifier.setThemeMode(s.first),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              const _SectionLabel('Download Defaults'),
+              Card(
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.high_quality_outlined),
+                      title: const Text('Default Video Quality'),
+                      subtitle: Text(
+                        Formatters.resolutionLabel(settings.defaultVideoResolution),
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => _pickVideoQuality(context, ref, settings),
+                    ),
+                    const Divider(),
+                    ListTile(
+                      leading: const Icon(Icons.movie_outlined),
+                      title: const Text('Default Video Format'),
+                      subtitle: Text(settings.defaultVideoFormat),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => _pickVideoFormat(context, ref, settings),
+                    ),
+                    const Divider(),
+                    ListTile(
+                      leading: const Icon(Icons.audiotrack_outlined),
+                      title: const Text('Default Audio Format & Bitrate'),
+                      subtitle: Text(
+                        settings.defaultAudioFormat == 'MP3'
+                            ? 'MP3 • ${settings.defaultAudioBitrateKbps} kbps'
+                            : settings.defaultAudioFormat,
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => _pickAudioDefaults(context, ref, settings),
+                    ),
+                    const Divider(),
+                    ListTile(
+                      leading: const Icon(Icons.folder_outlined),
+                      title: const Text('Download Location'),
+                      subtitle: Text(settings.downloadLocation.label),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => _pickDownloadLocation(context, ref, settings),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              const _SectionLabel('Network & Background'),
+              Card(
+                child: Column(
+                  children: [
+                    SwitchListTile(
+                      secondary: const Icon(Icons.wifi_rounded),
+                      title: const Text('Wi-Fi Only Downloads'),
+                      subtitle: const Text(
+                        'Pause downloads automatically on mobile data',
+                      ),
+                      value: settings.wifiOnly,
+                      onChanged: (v) => notifier.setWifiOnly(v),
+                    ),
+                    const Divider(),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.sync_rounded),
+                      title: const Text('Background Downloads'),
+                      subtitle: const Text(
+                        'Keep downloads running when YT Flow is minimized',
+                      ),
+                      value: settings.backgroundDownloads,
+                      onChanged: (v) => notifier.setBackgroundDownloads(v),
+                    ),
+                    const Divider(),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.notifications_outlined),
+                      title: const Text('Download Notifications'),
+                      subtitle: const Text(
+                        'Show live progress & completion alerts',
+                      ),
+                      value: settings.notificationsEnabled,
+                      onChanged: (v) async {
+                        if (v) {
+                          await NativeBridge.instance.requestPermissions();
+                        }
+                        await notifier.setNotificationsEnabled(v);
+                      },
+                    ),
+                    const Divider(),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.content_paste_search_rounded),
+                      title: const Text('Clipboard Link Detection'),
+                      subtitle: const Text(
+                        'Prompt when a YouTube link is copied',
+                      ),
+                      value: settings.autoDetectClipboard,
+                      onChanged: (v) => notifier.setAutoDetectClipboard(v),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              const _SectionLabel('Storage & History'),
+              Card(
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.sd_storage_outlined),
+                      title: const Text('Storage Management'),
+                      subtitle: const Text(
+                        'Inspect media usage & clear temporary cache',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const StorageManagementScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    const Divider(),
+                    ListTile(
+                      leading: Icon(Icons.history_toggle_off_rounded, color: c.danger),
+                      title: Text(
+                        'Clear Download History',
+                        style: TextStyle(color: c.danger),
+                      ),
+                      subtitle: const Text(
+                        'Remove completed & failed entries from history',
+                      ),
+                      onTap: () => _confirmClearHistory(context, ref),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              const _SectionLabel('Information & Legal'),
+              Card(
+                child: Column(
+                  children: [
+                    ListTile(
+                      leading: const Icon(Icons.privacy_tip_outlined),
+                      title: const Text('Privacy Policy'),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const PrivacyPolicyScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    const Divider(),
+                    ListTile(
+                      leading: const Icon(Icons.info_outline_rounded),
+                      title: const Text('About YT Flow'),
+                      subtitle: const Text(
+                        'Version ${AppConstants.appVersion} • Developer: ${AppConstants.developerName}',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const AboutScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _pickVideoQuality(
+    BuildContext context,
+    WidgetRef ref,
+    AppSettings settings,
+  ) async {
+    final chosen = await showDialog<int>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Default Video Quality'),
+        children: AppConstants.standardVideoResolutions.map((res) {
+          final selected = settings.defaultVideoResolution == res;
+          return ListTile(
+            title: Text(Formatters.resolutionLabel(res)),
+            trailing: Icon(
+              selected
+                  ? Icons.check_circle_rounded
+                  : Icons.radio_button_unchecked_rounded,
+            ),
+            onTap: () => Navigator.of(ctx).pop(res),
+          );
+        }).toList(),
+      ),
+    );
+    if (chosen != null) {
+      await ref.read(settingsProvider.notifier).setDefaultVideoResolution(chosen);
+    }
+  }
+
+  Future<void> _pickVideoFormat(
+    BuildContext context,
+    WidgetRef ref,
+    AppSettings settings,
+  ) async {
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Default Video Format'),
+        children: ['MP4', 'WebM'].map((fmt) {
+          final selected = settings.defaultVideoFormat == fmt;
+          return ListTile(
+            title: Text(fmt),
+            subtitle: Text(
+              fmt == 'MP4'
+                  ? 'Preferred for 144p–1080p compatibility'
+                  : 'Used for 1440p/4K VP9 streams',
+            ),
+            trailing: Icon(
+              selected
+                  ? Icons.check_circle_rounded
+                  : Icons.radio_button_unchecked_rounded,
+            ),
+            onTap: () => Navigator.of(ctx).pop(fmt),
+          );
+        }).toList(),
+      ),
+    );
+    if (chosen != null) {
+      await ref.read(settingsProvider.notifier).setDefaultVideoFormat(chosen);
+    }
+  }
+
+  Future<void> _pickAudioDefaults(
+    BuildContext context,
+    WidgetRef ref,
+    AppSettings settings,
+  ) async {
+    String fmt = settings.defaultAudioFormat;
+    int kbps = settings.defaultAudioBitrateKbps;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('Default Audio Settings'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Format', style: TextStyle(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: ['MP3', 'M4A', 'OPUS'].map((f) {
+                  return ChoiceChip(
+                    label: Text(f),
+                    selected: fmt == f,
+                    onSelected: (_) => setLocal(() => fmt = f),
+                  );
+                }).toList(),
+              ),
+              if (fmt == 'MP3') ...[
+                const SizedBox(height: 14),
+                const Text(
+                  'MP3 Bitrate',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: AppConstants.mp3BitratesKbps.map((b) {
+                    return ChoiceChip(
+                      label: Text('$b kbps'),
+                      selected: kbps == b,
+                      onSelected: (_) => setLocal(() => kbps = b),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmed == true) {
+      final n = ref.read(settingsProvider.notifier);
+      await n.setDefaultAudioFormat(fmt);
+      await n.setDefaultAudioBitrateKbps(kbps);
+    }
+  }
+
+  Future<void> _pickDownloadLocation(
+    BuildContext context,
+    WidgetRef ref,
+    AppSettings settings,
+  ) async {
+    final chosen = await showDialog<DownloadLocationOption>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Download Location'),
+        children: DownloadLocationOption.values.map((opt) {
+          final selected = settings.downloadLocation == opt;
+          return ListTile(
+            title: Text(opt.label),
+            subtitle: Text(opt.subtitle),
+            trailing: Icon(
+              selected
+                  ? Icons.check_circle_rounded
+                  : Icons.radio_button_unchecked_rounded,
+            ),
+            onTap: () => Navigator.of(ctx).pop(opt),
+          );
+        }).toList(),
+      ),
+    );
+    if (chosen != null) {
+      await ref.read(settingsProvider.notifier).setDownloadLocation(chosen);
+    }
+  }
+
+  Future<void> _confirmClearHistory(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Clear Download History'),
+        content: const Text(
+          'Clear completed and failed items from YT Flow history? Downloaded media files on your storage will not be deleted.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Clear'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await ref.read(downloadsProvider.notifier).clearFinishedHistory();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Download history cleared')),
+        );
+      }
+    }
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  final String text;
+
+  const _SectionLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ytColors;
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, bottom: 8),
+      child: Text(
+        text.toUpperCase(),
+        style: TextStyle(
+          fontSize: 11.5,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.8,
+          color: c.muted,
+        ),
+      ),
+    );
+  }
+}

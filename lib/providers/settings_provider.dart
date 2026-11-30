@@ -1,0 +1,112 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../models/app_settings.dart';
+import '../services/native_bridge.dart';
+
+final sharedPreferencesProvider = Provider<SharedPreferences>((ref) {
+  throw UnimplementedError('SharedPreferences must be overridden in main()');
+});
+
+/// Manages persistent user preferences for YT Flow.
+class SettingsNotifier extends Notifier<AppSettings> {
+  static const _kThemeMode = 'ytf_theme_mode';
+  static const _kDefaultVideoRes = 'ytf_default_video_res';
+  static const _kDefaultVideoFmt = 'ytf_default_video_fmt';
+  static const _kDefaultAudioFmt = 'ytf_default_audio_fmt';
+  static const _kDefaultAudioBitrate = 'ytf_default_audio_bitrate';
+  static const _kLocation = 'ytf_download_location';
+  static const _kWifiOnly = 'ytf_wifi_only';
+  static const _kBackground = 'ytf_background_downloads';
+  static const _kNotifications = 'ytf_notifications_enabled';
+  static const _kClipboardDetect = 'ytf_auto_detect_clipboard';
+
+  SharedPreferences get _prefs => ref.read(sharedPreferencesProvider);
+
+  @override
+  AppSettings build() {
+    final themeIdx = (_prefs.getInt(_kThemeMode) ?? ThemeMode.system.index)
+        .clamp(0, ThemeMode.values.length - 1);
+
+    return AppSettings(
+      themeMode: ThemeMode.values[themeIdx],
+      defaultVideoResolution: _prefs.getInt(_kDefaultVideoRes) ?? 720,
+      defaultVideoFormat: _prefs.getString(_kDefaultVideoFmt) ?? 'MP4',
+      defaultAudioFormat: _prefs.getString(_kDefaultAudioFmt) ?? 'MP3',
+      defaultAudioBitrateKbps: _prefs.getInt(_kDefaultAudioBitrate) ?? 192,
+      downloadLocation: DownloadLocationOption.fromKey(_prefs.getString(_kLocation)),
+      wifiOnly: _prefs.getBool(_kWifiOnly) ?? false,
+      backgroundDownloads: _prefs.getBool(_kBackground) ?? true,
+      notificationsEnabled: _prefs.getBool(_kNotifications) ?? true,
+      autoDetectClipboard: _prefs.getBool(_kClipboardDetect) ?? true,
+    );
+  }
+
+  Future<void> setThemeMode(ThemeMode mode) async {
+    state = state.copyWith(themeMode: mode);
+    await _prefs.setInt(_kThemeMode, mode.index);
+  }
+
+  Future<void> setDefaultVideoResolution(int resolution) async {
+    state = state.copyWith(defaultVideoResolution: resolution);
+    await _prefs.setInt(_kDefaultVideoRes, resolution);
+  }
+
+  Future<void> setDefaultVideoFormat(String format) async {
+    state = state.copyWith(defaultVideoFormat: format);
+    await _prefs.setString(_kDefaultVideoFmt, format);
+  }
+
+  Future<void> setDefaultAudioFormat(String format) async {
+    state = state.copyWith(defaultAudioFormat: format);
+    await _prefs.setString(_kDefaultAudioFmt, format);
+  }
+
+  Future<void> setDefaultAudioBitrateKbps(int kbps) async {
+    state = state.copyWith(defaultAudioBitrateKbps: kbps);
+    await _prefs.setInt(_kDefaultAudioBitrate, kbps);
+  }
+
+  Future<void> setDownloadLocation(DownloadLocationOption option) async {
+    state = state.copyWith(downloadLocation: option);
+    await _prefs.setString(_kLocation, option.key);
+  }
+
+  Future<void> setWifiOnly(bool value) async {
+    state = state.copyWith(wifiOnly: value);
+    await _prefs.setBool(_kWifiOnly, value);
+    await _syncServicePrefs();
+  }
+
+  Future<void> setBackgroundDownloads(bool value) async {
+    state = state.copyWith(backgroundDownloads: value);
+    await _prefs.setBool(_kBackground, value);
+  }
+
+  Future<void> setNotificationsEnabled(bool value) async {
+    state = state.copyWith(notificationsEnabled: value);
+    await _prefs.setBool(_kNotifications, value);
+    await _syncServicePrefs();
+  }
+
+  Future<void> setAutoDetectClipboard(bool value) async {
+    state = state.copyWith(autoDetectClipboard: value);
+    await _prefs.setBool(_kClipboardDetect, value);
+  }
+
+  Future<void> _syncServicePrefs() async {
+    try {
+      await NativeBridge.instance.updateServicePrefs(
+        wifiOnly: state.wifiOnly,
+        notificationsEnabled: state.notificationsEnabled,
+      );
+    } catch (_) {
+      // Ignore in widget tests or when service is idle
+    }
+  }
+}
+
+final settingsProvider = NotifierProvider<SettingsNotifier, AppSettings>(
+  SettingsNotifier.new,
+);

@@ -1,0 +1,75 @@
+import 'package:flutter/material.dart';
+
+/// Storage destination preference for saved media files.
+enum DownloadLocationOption {
+  mediaLibrary('media_library', 'Movies & Music Folders', 'Visible directly in Gallery & Music apps'),
+  downloads('downloads', 'Downloads / YT Flow', 'Saved inside standard Downloads directory'),
+  appPrivate('app_private', 'App Private Folder', 'Isolated inside YT Flow internal folder');
+
+  final String key;
+  final String label;
+  final String subtitle;
+
+  const DownloadLocationOption(this.key, this.label, this.subtitle);
+
+  static DownloadLocationOption fromKey(String? key) {
+    return DownloadLocationOption.values.firstWhere(
+      (e) => e.key == key,
+      orElse: () => DownloadLocationOption.mediaLibrary,
+    );
+  }
+}
+
+/// Persistent user configuration for YT Flow.
+@immutable
+class AppSettings {
+  final ThemeMode themeMode;
+  final int defaultVideoResolution;
+  final String defaultVideoFormat;
+  final String defaultAudioFormat;
+  final int defaultAudioBitrateKbps;
+  final DownloadLocationOption downloadLocation;
+  final bool wifiOnly;
+  final bool backgroundDownloads;
+  final bool notificationsEnabled;
+  final bool autoDetectClipboard;
+
+  const AppSettings({
+    this.themeMode = ThemeMode.system,
+    this.defaultVideoResolution = 720,
+    this.defaultVideoFormat = 'MP4',
+    this.defaultAudioFormat = 'MP3',
+    this.defaultAudioBitrateKbps = 192,
+    this.downloadLocation = DownloadLocationOption.mediaLibrary,
+    this.wifiOnly = false,
+    this.backgroundDownloads = true,
+    this.notificationsEnabled = true,
+    this.autoDetectClipboard = true,
+  });
+
+  AppSettings copyWith({
+    ThemeMode? themeMode,
+    int? defaultVideoResolution,
+    String? defaultVideoFormat,
+    String? defaultAudioFormat,
+    int? defaultAudioBitrateKbps,
+    DownloadLocationOption? downloadLocation,
+    bool? wifiOnly,
+    bool? backgroundDownloads,
+    bool? notificationsEnabled,
+    bool? autoDetectClipboard,
+  }) {
+    return AppSettings(
+      themeMode: themeMode ?? this.themeMode,
+      defaultVideoResolution: defaultVideoResolution ?? this.defaultVideoResolution,
+      defaultVideoFormat: defaultVideoFormat ?? this.defaultVideoFormat,
+      defaultAudioFormat: defaultAudioFormat ?? this.defaultAudioFormat,
+      defaultAudioBitrateKbps: defaultAudioBitrateKbps ?? this.defaultAudioBitrateKbps,
+      downloadLocation: downloadLocation ?? this.downloadLocation,
+      wifiOnly: wifiOnly ?? this.wifiOnly,
+      backgroundDownloads: backgroundDownloads ?? this.backgroundDownloads,
+      notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
+      autoDetectClipboard: autoDetectClipboard ?? this.autoDetectClipboard,
+    );
+  }
+}

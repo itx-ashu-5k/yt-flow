@@ -1,0 +1,71 @@
+import 'package:intl/intl.dart';
+
+/// Human-friendly byte, duration, speed, and URL helpers.
+class Formatters {
+  Formatters._();
+
+  static String bytes(int? value, {bool estimated = false}) {
+    if (value == null || value <= 0) return 'Unknown size';
+    final prefix = estimated ? '~' : '';
+    if (value < 1024) return '$prefix$value B';
+    if (value < 1024 * 1024) {
+      return '$prefix${(value / 1024).toStringAsFixed(1)} KB';
+    }
+    if (value < 1024 * 1024 * 1024) {
+      return '$prefix${(value / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    return '$prefix${(value / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
+  }
+
+  static String speed(int bytesPerSec) {
+    if (bytesPerSec <= 0) return '';
+    if (bytesPerSec < 1024) return '$bytesPerSec B/s';
+    if (bytesPerSec < 1024 * 1024) {
+      return '${(bytesPerSec / 1024).toStringAsFixed(0)} KB/s';
+    }
+    return '${(bytesPerSec / (1024 * 1024)).toStringAsFixed(1)} MB/s';
+  }
+
+  static String duration(int totalSeconds) {
+    if (totalSeconds <= 0) return '0:00';
+    final hours = totalSeconds ~/ 3600;
+    final minutes = (totalSeconds % 3600) ~/ 60;
+    final seconds = totalSeconds % 60;
+    if (hours > 0) {
+      return '$hours:${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
+    }
+    return '$minutes:${seconds.toString().padLeft(2, '0')}';
+  }
+
+  static String date(int epochMs) {
+    if (epochMs <= 0) return '';
+    final dt = DateTime.fromMillisecondsSinceEpoch(epochMs);
+    return DateFormat('dd MMM, hh:mm a').format(dt);
+  }
+
+  static String views(int count) {
+    if (count <= 0) return '';
+    if (count >= 1000000000) {
+      return '${(count / 1000000000).toStringAsFixed(1)}B views';
+    }
+    if (count >= 1000000) {
+      return '${(count / 1000000).toStringAsFixed(1)}M views';
+    }
+    if (count >= 1000) {
+      return '${(count / 1000).toStringAsFixed(1)}K views';
+    }
+    return '$count views';
+  }
+
+  static bool looksLikeYouTubeUrl(String text) {
+    final trimmed = text.trim().toLowerCase();
+    return trimmed.contains('youtube.com/') ||
+        trimmed.contains('youtu.be/') ||
+        trimmed.contains('music.youtube.com/');
+  }
+
+  static String resolutionLabel(int height) {
+    if (height >= 2160) return '4K';
+    return '${height}p';
+  }
+}

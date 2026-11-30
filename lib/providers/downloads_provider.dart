@@ -1,0 +1,382 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
+
+import '../models/download_item.dart';
+import '../models/media_analysis.dart';
+import '../services/database_service.dart';
+import '../services/native_bridge.dart';
+import 'settings_provider.dart';
+
+/// Manages persistent download queue, live foreground service events, and file operations.
+class DownloadsNotifier extends Notifier<List<DownloadItem>> {
+  static const _uuid = Uuid();
+  StreamSubscription<Map<dynamic, dynamic>>? _sub;
+  final Map<String, int> _lastDbWriteMs = {};
+
+  @override
+  List<DownloadItem> build() {
+    ref.onDispose(() {
+      _sub?.cancel();
+    });
+    _init();
+    return const [];
+  }
+
+  Future<void> _init() async {
+    final stored = await DatabaseService.instance.getAllDownloads();
+    // Any item left in "downloading/merging/encoding/queued" across an OS process kill
+    // becomes cleanly resumable as "paused".
+    final normalized = <DownloadItem>[];
+    for (final item in stored) {
+      if (item.status.isActive) {
+        final paused = item.copyWith(
+          status: DownloadStatus.paused,
+          phaseText: 'Paused (tap Resume)',
+          speedBps: 0,
+          updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+        );
+        normalized.add(paused);
+        await DatabaseService.instance.upsertDownload(paused);
+      } else {
+        normalized.add(item);
+      }
+    }
+    state = normalized;
+
+    _sub = NativeBridge.instance.downloadEvents().listen(_handleNativeEvent);
+  }
+
+  void _handleNativeEvent(Map<dynamic, dynamic> event) {
+    final id = event['id'] as String?;
+    if (id == null) return;
+
+    final idx = state.indexWhere((e) => e.id == id);
+    if (idx < 0) return;
+
+    final current = state[idx];
+    final status = DownloadStatus.fromString((event['status'] as String?) ?? current.status.name);
+
+    if (status == DownloadStatus.cancelled) {
+      state = state.where((e) => e.id != id).toList();
+      DatabaseService.instance.deleteById(id);
+      _lastDbWriteMs.remove(id);
+      return;
+    }
+
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final progress = (event['progress'] as num?)?.toDouble() ?? current.progress;
+    final downloadedBytes =
+        (event['downloadedBytes'] as num?)?.toInt() ?? current.downloadedBytes;
+    final totalBytes = (event['totalBytes'] as num?)?.toInt() ?? current.totalBytes;
+    final speedBps = (event['speedBps'] as num?)?.toInt() ?? 0;
+    final phaseText = (event['phaseText'] as String?) ?? current.phaseText;
+    final savedUri = (event['savedUri'] as String?) ?? current.savedUri;
+    final displayPath = (event['displayPath'] as String?) ?? current.displayPath;
+    final mimeType = (event['mimeType'] as String?) ?? current.mimeType;
+
+    final updated = current.copyWith(
+      status: status,
+      progress: status == DownloadStatus.completed ? 1.0 : progress,
+      downloadedBytes: downloadedBytes,
+      totalBytes: totalBytes,
+      speedBps: speedBps,
+      phaseText: phaseText,
+      savedUri: savedUri,
+      displayPath: displayPath,
+      mimeType: mimeType,
+      errorMessage: status == DownloadStatus.failed ? phaseText : '',
+      updatedAtMs: now,
+    );
+
+    final nextList = [...state];
+    nextList[idx] = updated;
+    state = nextList;
+
+    final lastPersist = _lastDbWriteMs[id] ?? 0;
+    final statusChanged = current.status != status;
+    if (statusChanged || !status.isActive || (now - lastPersist) >= 1800) {
+      _lastDbWriteMs[id] = now;
+      DatabaseService.instance.upsertDownload(updated);
+    }
+  }
+
+  /// Checks whether the exact same URL + mediaKind + quality + format already exists.
+  DownloadItem? findDuplicate({
+    required String pageUrl,
+    required String mediaKind,
+    required String qualityLabel,
+    required String format,
+  }) {
+    final sig = '${pageUrl.trim()}|$mediaKind|$qualityLabel|${format.toUpperCase()}';
+    for (final item in state) {
+      if (item.duplicateSignature == sig &&
+          (item.status.isActive ||
+              item.status == DownloadStatus.paused ||
+              item.status == DownloadStatus.completed)) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  Future<DownloadItem> enqueueVideo(
+    AnalyzedVideo video,
+    VideoStreamOption option,
+  ) async {
+    await NativeBridge.instance.requestPermissions();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final item = DownloadItem(
+      id: _uuid.v4(),
+      title: video.title,
+      uploader: video.uploader,
+      pageUrl: video.url,
+      thumbnailUrl: video.thumbnailUrl,
+      mediaKind: 'video',
+      format: option.format,
+      qualityLabel: option.qualityLabel,
+      resolution: option.resolution,
+      bitrateKbps: 0,
+      videoUrl: option.videoUrl,
+      audioUrl: option.audioUrl,
+      needsMuxing: option.needsMuxing,
+      needsTranscode: false,
+      videoItag: option.videoItag,
+      audioItag: option.audioItag,
+      status: DownloadStatus.queued,
+      progress: 0.0,
+      downloadedBytes: 0,
+      totalBytes: option.estimatedBytes,
+      speedBps: 0,
+      phaseText: 'Queued...',
+      savedUri: '',
+      displayPath: '',
+      mimeType: option.format.toUpperCase() == 'WEBM' ? 'video/webm' : 'video/mp4',
+      errorMessage: '',
+      createdAtMs: now,
+      updatedAtMs: now,
+    );
+
+    await _persistAndDispatch(item, isResume: false);
+    return item;
+  }
+
+  Future<DownloadItem> enqueueAudio(
+    AnalyzedVideo video,
+    AudioStreamOption option,
+  ) async {
+    await NativeBridge.instance.requestPermissions();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final mime = switch (option.format.toUpperCase()) {
+      'MP3' => 'audio/mpeg',
+      'M4A' => 'audio/mp4',
+      _ => 'audio/webm',
+    };
+    final item = DownloadItem(
+      id: _uuid.v4(),
+      title: video.title,
+      uploader: video.uploader,
+      pageUrl: video.url,
+      thumbnailUrl: video.thumbnailUrl,
+      mediaKind: 'audio',
+      format: option.format,
+      qualityLabel: option.qualityLabel,
+      resolution: 0,
+      bitrateKbps: option.bitrateKbps,
+      videoUrl: '',
+      audioUrl: option.audioUrl,
+      needsMuxing: false,
+      needsTranscode: option.needsTranscode,
+      videoItag: -1,
+      audioItag: option.audioItag,
+      status: DownloadStatus.queued,
+      progress: 0.0,
+      downloadedBytes: 0,
+      totalBytes: option.estimatedBytes,
+      speedBps: 0,
+      phaseText: 'Queued...',
+      savedUri: '',
+      displayPath: '',
+      mimeType: mime,
+      errorMessage: '',
+      createdAtMs: now,
+      updatedAtMs: now,
+    );
+
+    await _persistAndDispatch(item, isResume: false);
+    return item;
+  }
+
+  Future<int> enqueuePlaylistBatch({
+    required List<MediaListEntry> items,
+    required String mediaKind,
+    required int targetResolution,
+    required String videoFormat,
+    required String audioFormat,
+    required int audioBitrateKbps,
+  }) async {
+    await NativeBridge.instance.requestPermissions();
+    var queuedCount = 0;
+    for (final entry in items) {
+      final qualityLabel = mediaKind == 'video'
+          ? (targetResolution >= 2160 ? '4K (2160p)' : '${targetResolution}p')
+          : '$audioBitrateKbps kbps';
+      final fmt = mediaKind == 'video' ? videoFormat : audioFormat;
+      if (findDuplicate(
+            pageUrl: entry.url,
+            mediaKind: mediaKind,
+            qualityLabel: qualityLabel,
+            format: fmt,
+          ) !=
+          null) {
+        continue;
+      }
+
+      final now = DateTime.now().millisecondsSinceEpoch + queuedCount;
+      final item = DownloadItem(
+        id: _uuid.v4(),
+        title: entry.title,
+        uploader: entry.uploader,
+        pageUrl: entry.url,
+        thumbnailUrl: entry.thumbnailUrl,
+        mediaKind: mediaKind,
+        format: fmt,
+        qualityLabel: qualityLabel,
+        resolution: mediaKind == 'video' ? targetResolution : 0,
+        bitrateKbps: mediaKind == 'audio' ? audioBitrateKbps : 0,
+        videoUrl: '',
+        audioUrl: '',
+        needsMuxing: mediaKind == 'video',
+        needsTranscode: mediaKind == 'audio' && fmt.toUpperCase() == 'MP3',
+        videoItag: -1,
+        audioItag: -1,
+        status: DownloadStatus.queued,
+        progress: 0.0,
+        downloadedBytes: 0,
+        totalBytes: 0,
+        speedBps: 0,
+        phaseText: 'Queued from playlist...',
+        savedUri: '',
+        displayPath: '',
+        mimeType: mediaKind == 'video'
+            ? (fmt.toUpperCase() == 'WEBM' ? 'video/webm' : 'video/mp4')
+            : (fmt.toUpperCase() == 'MP3'
+                ? 'audio/mpeg'
+                : (fmt.toUpperCase() == 'M4A' ? 'audio/mp4' : 'audio/webm')),
+        errorMessage: '',
+        createdAtMs: now,
+        updatedAtMs: now,
+      );
+      await _persistAndDispatch(item, isResume: false);
+      queuedCount++;
+    }
+    return queuedCount;
+  }
+
+  Future<void> pauseDownload(String id) async {
+    await NativeBridge.instance.pauseDownload(id);
+  }
+
+  Future<void> pauseAllActive() async {
+    for (final item in state.where((e) => e.status.isActive)) {
+      await NativeBridge.instance.pauseDownload(item.id);
+    }
+  }
+
+  Future<void> resumeOrRetry(DownloadItem item) async {
+    final refreshed = item.copyWith(
+      status: DownloadStatus.queued,
+      phaseText: 'Resuming...',
+      errorMessage: '',
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    await _persistAndDispatch(refreshed, isResume: true);
+  }
+
+  Future<void> cancelDownload(String id) async {
+    await NativeBridge.instance.cancelDownload(id);
+    state = state.where((e) => e.id != id).toList();
+    await DatabaseService.instance.deleteById(id);
+  }
+
+  Future<bool> openItem(DownloadItem item) async {
+    if (item.savedUri.isEmpty) return false;
+    return NativeBridge.instance.openFile(item.savedUri, item.mimeType);
+  }
+
+  Future<bool> shareItem(DownloadItem item) async {
+    if (item.savedUri.isEmpty) return false;
+    return NativeBridge.instance.shareFile(item.savedUri, item.mimeType, item.title);
+  }
+
+  Future<void> deleteItem(DownloadItem item, {required bool deleteFromDevice}) async {
+    if (deleteFromDevice && item.savedUri.isNotEmpty) {
+      await NativeBridge.instance.deleteFile(item.savedUri);
+    }
+    state = state.where((e) => e.id != item.id).toList();
+    await DatabaseService.instance.deleteById(item.id);
+  }
+
+  Future<void> clearFinishedHistory() async {
+    state = state.where((e) => e.status.isActive || e.status == DownloadStatus.paused).toList();
+    await DatabaseService.instance.clearFinishedHistory();
+  }
+
+  Future<void> deleteAllCompletedFiles() async {
+    final completed = state.where((e) => e.status == DownloadStatus.completed).toList();
+    for (final item in completed) {
+      if (item.savedUri.isNotEmpty) {
+        await NativeBridge.instance.deleteFile(item.savedUri);
+      }
+      await DatabaseService.instance.deleteById(item.id);
+    }
+    state = state.where((e) => e.status != DownloadStatus.completed).toList();
+  }
+
+  Future<void> _persistAndDispatch(DownloadItem item, {required bool isResume}) async {
+    final idx = state.indexWhere((e) => e.id == item.id);
+    if (idx >= 0) {
+      final copy = [...state];
+      copy[idx] = item;
+      state = copy;
+    } else {
+      state = [item, ...state];
+    }
+    await DatabaseService.instance.upsertDownload(item);
+
+    final settings = ref.read(settingsProvider);
+    final payload = <String, dynamic>{
+      'id': item.id,
+      'title': item.title,
+      'uploader': item.uploader,
+      'pageUrl': item.pageUrl,
+      'thumbnailUrl': item.thumbnailUrl,
+      'mediaKind': item.mediaKind,
+      'format': item.format,
+      'qualityLabel': item.qualityLabel,
+      'resolution': item.resolution,
+      'bitrateKbps': item.bitrateKbps,
+      'videoUrl': item.videoUrl,
+      'audioUrl': item.audioUrl,
+      'needsMuxing': item.needsMuxing,
+      'needsTranscode': item.needsTranscode,
+      'videoItag': item.videoItag,
+      'audioItag': item.audioItag,
+      'expectedBytes': item.totalBytes,
+      'locationMode': settings.downloadLocation.key,
+      'wifiOnly': settings.wifiOnly,
+      'notificationsEnabled': settings.notificationsEnabled,
+    };
+
+    if (isResume) {
+      await NativeBridge.instance.resumeDownload(payload);
+    } else {
+      await NativeBridge.instance.enqueueDownload(payload);
+    }
+  }
+}
+
+final downloadsProvider = NotifierProvider<DownloadsNotifier, List<DownloadItem>>(
+  DownloadsNotifier.new,
+);

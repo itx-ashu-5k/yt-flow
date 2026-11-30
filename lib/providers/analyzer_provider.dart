@@ -1,0 +1,151 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../models/media_analysis.dart';
+import '../services/native_bridge.dart';
+
+/// State for URL analysis, playlist extraction, and in-app search.
+class AnalyzerState {
+  final bool isLoading;
+  final String inputText;
+  final AnalyzedVideo? activeVideo;
+  final AnalyzedPlaylist? activePlaylist;
+  final List<MediaListEntry> searchResults;
+  final String? searchQuery;
+  final String? errorMessage;
+  final String? clipboardCandidate;
+  final String? dismissedClipboardUrl;
+
+  const AnalyzerState({
+    this.isLoading = false,
+    this.inputText = '',
+    this.activeVideo,
+    this.activePlaylist,
+    this.searchResults = const [],
+    this.searchQuery,
+    this.errorMessage,
+    this.clipboardCandidate,
+    this.dismissedClipboardUrl,
+  });
+
+  AnalyzerState copyWith({
+    bool? isLoading,
+    String? inputText,
+    AnalyzedVideo? activeVideo,
+    bool clearVideo = false,
+    AnalyzedPlaylist? activePlaylist,
+    bool clearPlaylist = false,
+    List<MediaListEntry>? searchResults,
+    String? searchQuery,
+    bool clearSearch = false,
+    String? errorMessage,
+    bool clearError = false,
+    String? clipboardCandidate,
+    bool clearClipboardCandidate = false,
+    String? dismissedClipboardUrl,
+  }) {
+    return AnalyzerState(
+      isLoading: isLoading ?? this.isLoading,
+      inputText: inputText ?? this.inputText,
+      activeVideo: clearVideo ? null : (activeVideo ?? this.activeVideo),
+      activePlaylist: clearPlaylist ? null : (activePlaylist ?? this.activePlaylist),
+      searchResults: clearSearch ? const [] : (searchResults ?? this.searchResults),
+      searchQuery: clearSearch ? null : (searchQuery ?? this.searchQuery),
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+      clipboardCandidate: clearClipboardCandidate
+          ? null
+          : (clipboardCandidate ?? this.clipboardCandidate),
+      dismissedClipboardUrl: dismissedClipboardUrl ?? this.dismissedClipboardUrl,
+    );
+  }
+}
+
+class AnalyzerNotifier extends Notifier<AnalyzerState> {
+  @override
+  AnalyzerState build() => const AnalyzerState();
+
+  void setInputText(String text) {
+    state = state.copyWith(inputText: text, clearError: true);
+  }
+
+  void setClipboardCandidate(String? url) {
+    if (url == null || url.isEmpty || url == state.dismissedClipboardUrl) {
+      return;
+    }
+    state = state.copyWith(clipboardCandidate: url);
+  }
+
+  void dismissClipboardCandidate() {
+    state = state.copyWith(
+      dismissedClipboardUrl: state.clipboardCandidate,
+      clearClipboardCandidate: true,
+    );
+  }
+
+  void clearPlaylist() {
+    state = state.copyWith(clearPlaylist: true);
+  }
+
+  Future<void> analyze(String rawInput) async {
+    final trimmed = rawInput.trim();
+    if (trimmed.isEmpty) {
+      state = state.copyWith(errorMessage: 'Paste a YouTube link or enter a search query.');
+      return;
+    }
+
+    state = state.copyWith(
+      isLoading: true,
+      inputText: trimmed,
+      clearError: true,
+      clearPlaylist: true,
+      clearClipboardCandidate: true,
+    );
+
+    try {
+      final result = await NativeBridge.instance.analyzeInput(trimmed);
+      final kind = result['kind'] as String?;
+
+      if (kind == 'video') {
+        final video = AnalyzedVideo.fromMap(result);
+        state = state.copyWith(
+          isLoading: false,
+          activeVideo: video,
+          clearSearch: true,
+          clearPlaylist: true,
+        );
+      } else if (kind == 'playlist') {
+        final playlist = AnalyzedPlaylist.fromMap(result);
+        state = state.copyWith(
+          isLoading: false,
+          activePlaylist: playlist,
+          clearSearch: true,
+        );
+      } else if (kind == 'search') {
+        final rawList = (result['results'] as List?) ?? const [];
+        final entries = rawList
+            .whereType<Map<dynamic, dynamic>>()
+            .map(MediaListEntry.fromMap)
+            .toList();
+        state = state.copyWith(
+          isLoading: false,
+          searchResults: entries,
+          searchQuery: (result['query'] as String?) ?? trimmed,
+        );
+      } else {
+        state = state.copyWith(
+          isLoading: false,
+          errorMessage: 'No downloadable streams found for this input.',
+        );
+      }
+    } catch (e) {
+      final msg = e.toString().replaceFirst('PlatformException(', '').split(',').last.trim();
+      state = state.copyWith(
+        isLoading: false,
+        errorMessage: msg.isEmpty ? 'Failed to analyze input. Check connection and try again.' : msg,
+      );
+    }
+  }
+}
+
+final analyzerProvider = NotifierProvider<AnalyzerNotifier, AnalyzerState>(
+  AnalyzerNotifier.new,
+);

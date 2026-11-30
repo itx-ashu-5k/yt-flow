@@ -1,0 +1,183 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:yt_flow/core/utils/formatters.dart';
+import 'package:yt_flow/main.dart';
+import 'package:yt_flow/models/app_settings.dart';
+import 'package:yt_flow/models/download_item.dart';
+import 'package:yt_flow/models/media_analysis.dart';
+import 'package:yt_flow/providers/downloads_provider.dart';
+import 'package:yt_flow/providers/settings_provider.dart';
+import 'package:yt_flow/screens/shell/main_shell.dart';
+
+class _FakeDownloadsNotifier extends DownloadsNotifier {
+  @override
+  List<DownloadItem> build() => const [];
+}
+
+void main() {
+  group('Formatters', () {
+    test('formats byte units cleanly', () {
+      expect(Formatters.bytes(0), 'Unknown size');
+      expect(Formatters.bytes(512), '512 B');
+      expect(Formatters.bytes(1536), '1.5 KB');
+      expect(Formatters.bytes(5 * 1024 * 1024, estimated: true), '~5.0 MB');
+    });
+
+    test('formats durations and resolutions', () {
+      expect(Formatters.duration(65), '1:05');
+      expect(Formatters.duration(3661), '1:01:01');
+      expect(Formatters.resolutionLabel(1080), '1080p');
+      expect(Formatters.resolutionLabel(2160), '4K');
+    });
+
+    test('detects YouTube links', () {
+      expect(
+        Formatters.looksLikeYouTubeUrl('https://youtu.be/dQw4w9WgXcQ'),
+        isTrue,
+      );
+      expect(
+        Formatters.looksLikeYouTubeUrl('https://www.youtube.com/watch?v=abc'),
+        isTrue,
+      );
+      expect(Formatters.looksLikeYouTubeUrl('lofi chill beats'), isFalse);
+    });
+  });
+
+  group('Models', () {
+    test('DownloadItem DB serialization roundtrip', () {
+      const item = DownloadItem(
+        id: 'task-1',
+        title: 'Sample Track',
+        uploader: 'Ashish',
+        pageUrl: 'https://youtu.be/test',
+        thumbnailUrl: 'https://i.ytimg.com/vi/test/hqdefault.jpg',
+        mediaKind: 'audio',
+        format: 'MP3',
+        qualityLabel: '192 kbps',
+        resolution: 0,
+        bitrateKbps: 192,
+        videoUrl: '',
+        audioUrl: 'https://example.com/audio',
+        needsMuxing: false,
+        needsTranscode: true,
+        videoItag: -1,
+        audioItag: 140,
+        status: DownloadStatus.completed,
+        progress: 1.0,
+        downloadedBytes: 4096,
+        totalBytes: 4096,
+        speedBps: 0,
+        phaseText: 'Completed',
+        savedUri: 'content://media/external/audio/1',
+        displayPath: 'Music/YT Flow/Sample.mp3',
+        mimeType: 'audio/mpeg',
+        errorMessage: '',
+        createdAtMs: 1700000000000,
+        updatedAtMs: 1700000005000,
+      );
+
+      final map = item.toDbMap();
+      final decoded = DownloadItem.fromDbMap(map);
+      expect(decoded.id, item.id);
+      expect(decoded.format, 'MP3');
+      expect(decoded.status, DownloadStatus.completed);
+      expect(decoded.duplicateSignature, item.duplicateSignature);
+    });
+
+    test('AnalyzedVideo parses video and audio stream maps', () {
+      final parsed = AnalyzedVideo.fromMap({
+        'id': 'v1',
+        'title': 'Demo Video',
+        'url': 'https://youtube.com/watch?v=v1',
+        'uploader': 'Creator',
+        'durationSeconds': 125,
+        'thumbnailUrl': 'https://i.ytimg.com/vi/v1/hqdefault.jpg',
+        'viewCount': 5400,
+        'videoOptions': [
+          {
+            'resolution': 1080,
+            'qualityLabel': '1080p',
+            'format': 'MP4',
+            'codec': 'avc1',
+            'fps': 60,
+            'bitrateBps': 2500000,
+            'estimatedBytes': 25000000,
+            'isEstimatedSize': false,
+            'needsMuxing': true,
+            'videoUrl': 'https://example.com/v',
+            'audioUrl': 'https://example.com/a',
+            'videoItag': 299,
+            'audioItag': 140,
+          },
+        ],
+        'audioOptions': [
+          {
+            'format': 'MP3',
+            'bitrateKbps': 320,
+            'qualityLabel': '320 kbps',
+            'codec': 'mp3',
+            'estimatedBytes': 5000000,
+            'isEstimatedSize': true,
+            'needsTranscode': true,
+            'audioUrl': 'https://example.com/a',
+            'audioItag': 140,
+            'sourceMime': 'audio/mp4',
+          },
+        ],
+      });
+
+      expect(parsed.videoOptions.single.resolution, 1080);
+      expect(parsed.videoOptions.single.format, 'MP4');
+      expect(parsed.audioOptions.single.bitrateKbps, 320);
+      expect(
+        DownloadLocationOption.fromKey('downloads'),
+        DownloadLocationOption.downloads,
+      );
+    });
+  });
+
+  group('UI Navigation & Branding', () {
+    testWidgets('renders all 5 tabs and switches smoothly', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            downloadsProvider.overrideWith(_FakeDownloadsNotifier.new),
+          ],
+          child: const YtFlowApp(homeOverride: MainShell()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('YT Flow'), findsOneWidget);
+      expect(find.text('Home'), findsOneWidget);
+      expect(find.text('Video'), findsOneWidget);
+      expect(find.text('Audio'), findsOneWidget);
+      expect(find.text('Downloads'), findsOneWidget);
+      expect(find.text('Settings'), findsOneWidget);
+
+      await tester.tap(find.text('Video'));
+      await tester.pumpAndSettle();
+      expect(find.text('Video Downloader'), findsOneWidget);
+
+      await tester.tap(find.text('Audio'));
+      await tester.pumpAndSettle();
+      expect(find.text('Audio & Song Downloader'), findsOneWidget);
+
+      await tester.tap(find.text('Downloads'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Media Files Saved'), findsOneWidget);
+
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('About YT Flow'), findsOneWidget);
+      expect(find.textContaining('Ashish'), findsOneWidget);
+    });
+  });
+}

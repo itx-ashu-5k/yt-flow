@@ -1,0 +1,117 @@
+name: Build YT Flow Signed Releases
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Python & Generate Brand Icons
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate PNG Logos & Adaptive Launcher Icons
+        run: |
+          python3 -m pip install --quiet pillow
+          python3 tool/generate_icons.py
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '21'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Get Dependencies
+        run: flutter pub get
+
+      - name: Static Analysis
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run Unit & Widget Tests
+        run: flutter test
+
+      - name: Configure Release Signing from Secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ] || [ -z "$STORE_PASSWORD" ]; then
+            echo "Missing signing secrets!"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          chmod 600 android/app/upload-keystore.jks
+          cat <<EOF > android/key.properties
+          storePassword=${STORE_PASSWORD}
+          keyPassword=${KEY_PASSWORD}
+          keyAlias=${KEY_ALIAS}
+          storeFile=${{ github.workspace }}/android/app/upload-keystore.jks
+          EOF
+          chmod 600 android/key.properties
+
+      - name: Build Split APKs (Higher arm64-v8a, Lower armeabi-v7a, x86_64)
+        run: flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/debug-info/apk-split
+
+      - name: Stage Split APKs
+        run: |
+          mkdir -p release-assets
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk release-assets/YT-Flow-v1.0.0-arm64-v8a-higher-signed.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk release-assets/YT-Flow-v1.0.0-armeabi-v7a-lower-signed.apk
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk release-assets/YT-Flow-v1.0.0-x86_64-signed.apk
+
+      - name: Build Universal Signed Release APK
+        run: flutter build apk --release --obfuscate --split-debug-info=build/debug-info/apk-universal
+
+      - name: Build Signed Release App Bundle (.aab)
+        run: flutter build appbundle --release --obfuscate --split-debug-info=build/debug-info/aab
+
+      - name: Stage Universal APK & Play Store AAB
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk release-assets/YT-Flow-v1.0.0-universal-signed.apk
+          cp build/app/outputs/bundle/release/app-release.aab release-assets/YT-Flow-v1.0.0-playstore.aab
+          ls -lh release-assets
+
+      - name: Clean Up Ephemeral Signing Files
+        if: always()
+        run: rm -f android/app/upload-keystore.jks android/key.properties
+
+      - name: Upload Phone-Compatible APK Artifact (arm64-v8a)
+        uses: actions/upload-artifact@v4
+        with:
+          name: YT-Flow-arm64-v8a-Signed-APK
+          path: release-assets/YT-Flow-v1.0.0-arm64-v8a-higher-signed.apk
+
+      - name: Upload All Signed Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: YT-Flow-All-Release-Artifacts
+          path: release-assets/*
+
+      - name: Publish to GitHub Release (v1.0.0)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 release-assets/* --clobber
+          else
+            gh release create v1.0.0 release-assets/* \
+              --title "YT Flow v1.0.0" \
+              --notes "Signed release assets for YT Flow v1.0.0: Universal APK, Higher-device (arm64-v8a) APK, Lower-device (armeabi-v7a) APK, x86_64 APK, and Play Store AAB."
+          fi

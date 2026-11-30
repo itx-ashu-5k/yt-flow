@@ -1,0 +1,125 @@
+import 'package:flutter/services.dart';
+
+/// Storage summary returned by native Android layer.
+class StorageInfo {
+  final int tempCacheBytes;
+  final int freeBytes;
+
+  const StorageInfo({
+    required this.tempCacheBytes,
+    required this.freeBytes,
+  });
+}
+
+/// Bridge to YT Flow's Kotlin NewPipeExtractor, MediaMuxer, LAME MP3, and Service engine.
+class NativeBridge {
+  NativeBridge._();
+  static final NativeBridge instance = NativeBridge._();
+
+  static const MethodChannel _channel = MethodChannel('com.ashish.ytflow/native');
+  static const EventChannel _downloadEvents =
+      EventChannel('com.ashish.ytflow/download_events');
+  static const EventChannel _shareEvents =
+      EventChannel('com.ashish.ytflow/share_events');
+
+  Stream<Map<dynamic, dynamic>> downloadEvents() {
+    return _downloadEvents
+        .receiveBroadcastStream()
+        .where((event) => event is Map)
+        .cast<Map<dynamic, dynamic>>();
+  }
+
+  Stream<String> sharedUrlEvents() {
+    return _shareEvents
+        .receiveBroadcastStream()
+        .where((event) => event is String && event.isNotEmpty)
+        .cast<String>();
+  }
+
+  Future<String?> getInitialSharedUrl() async {
+    return _channel.invokeMethod<String>('getInitialSharedUrl');
+  }
+
+  Future<Map<dynamic, dynamic>> analyzeInput(String input) async {
+    final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'analyzeInput',
+      {'input': input},
+    );
+    return result ?? const {};
+  }
+
+  Future<Map<dynamic, dynamic>> searchYouTube(String query) async {
+    final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'searchYouTube',
+      {'query': query},
+    );
+    return result ?? const {};
+  }
+
+  Future<void> enqueueDownload(Map<String, dynamic> payload) async {
+    await _channel.invokeMethod<bool>('enqueueDownload', payload);
+  }
+
+  Future<void> pauseDownload(String id) async {
+    await _channel.invokeMethod<bool>('pauseDownload', {'id': id});
+  }
+
+  Future<void> resumeDownload(Map<String, dynamic> payload) async {
+    await _channel.invokeMethod<bool>('resumeDownload', payload);
+  }
+
+  Future<void> cancelDownload(String id) async {
+    await _channel.invokeMethod<bool>('cancelDownload', {'id': id});
+  }
+
+  Future<void> updateServicePrefs({
+    required bool wifiOnly,
+    required bool notificationsEnabled,
+  }) async {
+    await _channel.invokeMethod<bool>('updateServicePrefs', {
+      'wifiOnly': wifiOnly,
+      'notificationsEnabled': notificationsEnabled,
+    });
+  }
+
+  Future<bool> openFile(String uri, String mimeType) async {
+    return await _channel.invokeMethod<bool>('openFile', {
+          'uri': uri,
+          'mimeType': mimeType,
+        }) ??
+        false;
+  }
+
+  Future<bool> shareFile(String uri, String mimeType, String title) async {
+    return await _channel.invokeMethod<bool>('shareFile', {
+          'uri': uri,
+          'mimeType': mimeType,
+          'title': title,
+        }) ??
+        false;
+  }
+
+  Future<bool> deleteFile(String uri) async {
+    return await _channel.invokeMethod<bool>('deleteFile', {'uri': uri}) ?? false;
+  }
+
+  Future<bool> fileExists(String uri) async {
+    return await _channel.invokeMethod<bool>('fileExists', {'uri': uri}) ?? false;
+  }
+
+  Future<StorageInfo> getStorageInfo() async {
+    final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('getStorageInfo');
+    return StorageInfo(
+      tempCacheBytes: (res?['tempCacheBytes'] as num?)?.toInt() ?? 0,
+      freeBytes: (res?['freeBytes'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Future<int> clearTempCache() async {
+    return (await _channel.invokeMethod<num>('clearTempCache'))?.toInt() ?? 0;
+  }
+
+  Future<bool> requestPermissions() async {
+    return await _channel.invokeMethod<bool>('requestPermissions') ?? true;
+  }
+}

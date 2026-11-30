@@ -1,0 +1,873 @@
+package com.ashish.ytflow.download
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.ashish.ytflow.MainActivity
+import com.ashish.ytflow.R
+import com.ashish.ytflow.audio.Mp3Transcoder
+import com.ashish.ytflow.extractor.ExtractorService
+import com.ashish.ytflow.extractor.YoutubeDownloaderImpl
+import com.ashish.ytflow.media.MediaMuxerHelper
+import com.ashish.ytflow.media.MediaStorageHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import okhttp3.Request
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+
+data class DownloadTaskSpec(
+    val id: String,
+    val title: String,
+    val uploader: String,
+    val pageUrl: String,
+    val thumbnailUrl: String,
+    val mediaKind: String, // "video" or "audio"
+    val format: String, // "MP4", "WebM", "MP3", "M4A", "OPUS"
+    val qualityLabel: String,
+    val resolution: Int,
+    val bitrateKbps: Int,
+    var videoUrl: String,
+    var audioUrl: String,
+    val needsMuxing: Boolean,
+    val needsTranscode: Boolean,
+    val videoItag: Int,
+    val audioItag: Int,
+    val expectedBytes: Long,
+    val locationMode: String,
+    val wifiOnly: Boolean,
+    val notificationsEnabled: Boolean,
+)
+
+class DownloadForegroundService : Service() {
+
+    companion object {
+        const val ACTION_ENQUEUE = "com.ashish.ytflow.action.ENQUEUE"
+        const val ACTION_PAUSE = "com.ashish.ytflow.action.PAUSE"
+        const val ACTION_RESUME = "com.ashish.ytflow.action.RESUME"
+        const val ACTION_CANCEL = "com.ashish.ytflow.action.CANCEL"
+        const val ACTION_UPDATE_PREFS = "com.ashish.ytflow.action.UPDATE_PREFS"
+
+        const val EXTRA_ID = "id"
+        const val EXTRA_TITLE = "title"
+        const val EXTRA_UPLOADER = "uploader"
+        const val EXTRA_PAGE_URL = "pageUrl"
+        const val EXTRA_THUMBNAIL_URL = "thumbnailUrl"
+        const val EXTRA_MEDIA_KIND = "mediaKind"
+        const val EXTRA_FORMAT = "format"
+        const val EXTRA_QUALITY_LABEL = "qualityLabel"
+        const val EXTRA_RESOLUTION = "resolution"
+        const val EXTRA_BITRATE_KBPS = "bitrateKbps"
+        const val EXTRA_VIDEO_URL = "videoUrl"
+        const val EXTRA_AUDIO_URL = "audioUrl"
+        const val EXTRA_NEEDS_MUXING = "needsMuxing"
+        const val EXTRA_NEEDS_TRANSCODE = "needsTranscode"
+        const val EXTRA_VIDEO_ITAG = "videoItag"
+        const val EXTRA_AUDIO_ITAG = "audioItag"
+        const val EXTRA_EXPECTED_BYTES = "expectedBytes"
+        const val EXTRA_LOCATION_MODE = "locationMode"
+        const val EXTRA_WIFI_ONLY = "wifiOnly"
+        const val EXTRA_NOTIFICATIONS_ENABLED = "notificationsEnabled"
+
+        private const val CHANNEL_PROGRESS = "yt_flow_progress"
+        private const val CHANNEL_ALERTS = "yt_flow_alerts"
+        private const val FG_NOTIFICATION_ID = 4101
+    }
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val queueSemaphore = Semaphore(2)
+    private val tasks = ConcurrentHashMap<String, DownloadTaskSpec>()
+    private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val pauseFlags = ConcurrentHashMap<String, AtomicBoolean>()
+    private val cancelFlags = ConcurrentHashMap<String, AtomicBoolean>()
+
+    @Volatile
+    private var globalWifiOnly = false
+
+    @Volatile
+    private var globalNotificationsEnabled = true
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannels()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent == null) return START_NOT_STICKY
+
+        when (intent.action) {
+            ACTION_ENQUEUE -> {
+                val spec = parseSpec(intent) ?: return START_NOT_STICKY
+                globalWifiOnly = spec.wifiOnly
+                globalNotificationsEnabled = spec.notificationsEnabled
+                tasks[spec.id] = spec
+                pauseFlags[spec.id] = AtomicBoolean(false)
+                cancelFlags[spec.id] = AtomicBoolean(false)
+                ensureForeground(spec.title, 0, "Queued...")
+                startTaskJob(spec)
+            }
+            ACTION_PAUSE -> {
+                val id = intent.getStringExtra(EXTRA_ID) ?: return START_NOT_STICKY
+                pauseFlags.getOrPut(id) { AtomicBoolean(false) }.set(true)
+            }
+            ACTION_RESUME -> {
+                val spec = parseSpec(intent)
+                val existing = spec?.also { tasks[it.id] = it } ?: tasks[intent.getStringExtra(EXTRA_ID)]
+                if (existing != null) {
+                    globalWifiOnly = intent.getBooleanExtra(EXTRA_WIFI_ONLY, globalWifiOnly)
+                    globalNotificationsEnabled = intent.getBooleanExtra(
+                        EXTRA_NOTIFICATIONS_ENABLED,
+                        globalNotificationsEnabled,
+                    )
+                    pauseFlags.getOrPut(existing.id) { AtomicBoolean(false) }.set(false)
+                    cancelFlags.getOrPut(existing.id) { AtomicBoolean(false) }.set(false)
+                    ensureForeground(existing.title, 0, "Resuming...")
+                    startTaskJob(existing)
+                }
+            }
+            ACTION_CANCEL -> {
+                val id = intent.getStringExtra(EXTRA_ID) ?: return START_NOT_STICKY
+                cancelFlags.getOrPut(id) { AtomicBoolean(false) }.set(true)
+                if (activeJobs[id]?.isActive != true) {
+                    cleanupTaskFiles(id)
+                    tasks.remove(id)
+                    emitStatus(id, "cancelled", 0.0, 0L, 0L, 0L, "Cancelled")
+                    checkStopSelf()
+                }
+            }
+            ACTION_UPDATE_PREFS -> {
+                globalWifiOnly = intent.getBooleanExtra(EXTRA_WIFI_ONLY, globalWifiOnly)
+                globalNotificationsEnabled = intent.getBooleanExtra(
+                    EXTRA_NOTIFICATIONS_ENABLED,
+                    globalNotificationsEnabled,
+                )
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
+    private fun startTaskJob(spec: DownloadTaskSpec) {
+        if (activeJobs[spec.id]?.isActive == true) return
+        val job = serviceScope.launch {
+            queueSemaphore.withPermit {
+                runTask(spec)
+            }
+            activeJobs.remove(spec.id)
+            checkStopSelf()
+        }
+        activeJobs[spec.id] = job
+    }
+
+    private fun runTask(spec: DownloadTaskSpec) {
+        val id = spec.id
+        val isPaused = { pauseFlags[id]?.get() == true }
+        val isCancelled = { cancelFlags[id]?.get() == true }
+
+        try {
+            if (isCancelled()) {
+                cleanupTaskFiles(id)
+                emitStatus(id, "cancelled", 0.0, 0L, spec.expectedBytes, 0L, "Cancelled")
+                return
+            }
+
+            if (globalWifiOnly && !isOnWifiOrUnmetered()) {
+                emitStatus(
+                    id,
+                    "paused",
+                    0.0,
+                    getExistingPartBytes(id),
+                    spec.expectedBytes,
+                    0L,
+                    "Waiting for Wi-Fi connection",
+                )
+                return
+            }
+
+            val partsDir = File(cacheDir, "ytflow_parts").apply { mkdirs() }
+            val videoPart = File(partsDir, "${id}_v.part")
+            val audioPart = File(partsDir, "${id}_a.part")
+            val mergedTemp = File(partsDir, "${id}_out.${outputExtension(spec)}")
+
+            // Refresh URLs if empty (e.g., queued from playlist item!)
+            if ((spec.mediaKind == "video" && spec.videoUrl.isBlank()) ||
+                (spec.mediaKind == "audio" && spec.audioUrl.isBlank())
+            ) {
+                emitStatus(id, "downloading", 0.0, 0L, spec.expectedBytes, 0L, "Resolving media streams...")
+                refreshTaskUrls(spec)
+            }
+
+            if (spec.mediaKind == "video") {
+                if (spec.needsMuxing) {
+                    val vWeight = 0.72
+                    val aWeight = 0.18
+                    val mWeight = 0.10
+
+                    val vDownloaded = downloadWithResume(
+                        spec = spec,
+                        isVideoStream = true,
+                        destFile = videoPart,
+                        isPaused = isPaused,
+                        isCancelled = isCancelled,
+                    ) { dl, total, speed ->
+                        val frac = if (total > 0) dl.toDouble() / total else 0.0
+                        val overall = (frac * vWeight).coerceIn(0.0, vWeight)
+                        emitProgressAndNotify(
+                            spec,
+                            "downloading",
+                            overall,
+                            dl + audioPart.lengthIfExists(),
+                            maxOf(spec.expectedBytes, total + audioPart.lengthIfExists()),
+                            speed,
+                            "Downloading video...",
+                        )
+                    }
+                    if (!vDownloaded) return
+
+                    val aDownloaded = downloadWithResume(
+                        spec = spec,
+                        isVideoStream = false,
+                        destFile = audioPart,
+                        isPaused = isPaused,
+                        isCancelled = isCancelled,
+                    ) { dl, total, speed ->
+                        val frac = if (total > 0) dl.toDouble() / total else 0.0
+                        val overall = (vWeight + frac * aWeight).coerceIn(vWeight, vWeight + aWeight)
+                        emitProgressAndNotify(
+                            spec,
+                            "downloading",
+                            overall,
+                            videoPart.lengthIfExists() + dl,
+                            maxOf(spec.expectedBytes, videoPart.lengthIfExists() + total),
+                            speed,
+                            "Downloading audio track...",
+                        )
+                    }
+                    if (!aDownloaded) return
+
+                    emitProgressAndNotify(
+                        spec,
+                        "merging",
+                        0.90,
+                        videoPart.lengthIfExists() + audioPart.lengthIfExists(),
+                        videoPart.lengthIfExists() + audioPart.lengthIfExists(),
+                        0L,
+                        "Merging ${spec.format}...",
+                    )
+
+                    MediaMuxerHelper.muxVideoAndAudio(
+                        videoFile = videoPart,
+                        audioFile = audioPart,
+                        outputFile = mergedTemp,
+                        isWebM = spec.format.equals("WebM", ignoreCase = true),
+                        isCancelled = { isCancelled() || isPaused() },
+                    ) { muxFrac ->
+                        val overall = (0.90 + muxFrac * mWeight).coerceIn(0.90, 0.99)
+                        emitProgressAndNotify(
+                            spec,
+                            "merging",
+                            overall,
+                            mergedTemp.lengthIfExists(),
+                            maxOf(spec.expectedBytes, videoPart.lengthIfExists() + audioPart.lengthIfExists()),
+                            0L,
+                            "Merging ${spec.format}...",
+                        )
+                    }
+
+                    val saved = MediaStorageHelper.saveCompletedFile(
+                        context = this,
+                        sourceFile = mergedTemp,
+                        title = spec.title,
+                        extension = outputExtension(spec),
+                        mimeType = outputMime(spec),
+                        isVideo = true,
+                        locationMode = spec.locationMode,
+                    )
+                    cleanupTaskFiles(id)
+                    emitCompleted(spec, saved.uriString, saved.displayPath, saved.fileSize)
+                } else {
+                    val ok = downloadWithResume(
+                        spec = spec,
+                        isVideoStream = true,
+                        destFile = videoPart,
+                        isPaused = isPaused,
+                        isCancelled = isCancelled,
+                    ) { dl, total, speed ->
+                        val frac = if (total > 0) dl.toDouble() / total else 0.0
+                        emitProgressAndNotify(
+                            spec,
+                            "downloading",
+                            frac.coerceIn(0.0, 0.98),
+                            dl,
+                            maxOf(spec.expectedBytes, total),
+                            speed,
+                            "Downloading ${spec.qualityLabel}...",
+                        )
+                    }
+                    if (!ok) return
+
+                    val saved = MediaStorageHelper.saveCompletedFile(
+                        context = this,
+                        sourceFile = videoPart,
+                        title = spec.title,
+                        extension = outputExtension(spec),
+                        mimeType = outputMime(spec),
+                        isVideo = true,
+                        locationMode = spec.locationMode,
+                    )
+                    cleanupTaskFiles(id)
+                    emitCompleted(spec, saved.uriString, saved.displayPath, saved.fileSize)
+                }
+            } else {
+                // Audio download
+                val dlWeight = if (spec.needsTranscode) 0.70 else 0.98
+                val ok = downloadWithResume(
+                    spec = spec,
+                    isVideoStream = false,
+                    destFile = audioPart,
+                    isPaused = isPaused,
+                    isCancelled = isCancelled,
+                ) { dl, total, speed ->
+                    val frac = if (total > 0) dl.toDouble() / total else 0.0
+                    emitProgressAndNotify(
+                        spec,
+                        "downloading",
+                        (frac * dlWeight).coerceIn(0.0, dlWeight),
+                        dl,
+                        maxOf(spec.expectedBytes, total),
+                        speed,
+                        "Downloading audio...",
+                    )
+                }
+                if (!ok) return
+
+                val finalSourceFile: File
+                if (spec.needsTranscode) {
+                    emitProgressAndNotify(
+                        spec,
+                        "encoding",
+                        0.72,
+                        audioPart.lengthIfExists(),
+                        maxOf(spec.expectedBytes, audioPart.lengthIfExists()),
+                        0L,
+                        "Encoding ${spec.bitrateKbps} kbps MP3...",
+                    )
+                    val artBytes = YoutubeDownloaderImpl.instance.fetchThumbnailBytes(spec.thumbnailUrl)
+                    Mp3Transcoder.transcodeToMp3(
+                        inputFile = audioPart,
+                        outputFile = mergedTemp,
+                        bitrateKbps = spec.bitrateKbps.coerceIn(64, 320),
+                        title = spec.title,
+                        artist = spec.uploader,
+                        artworkBytes = artBytes,
+                        isCancelled = { isCancelled() || isPaused() },
+                    ) { encFrac ->
+                        val overall = (0.72 + encFrac * 0.27).coerceIn(0.72, 0.99)
+                        emitProgressAndNotify(
+                            spec,
+                            "encoding",
+                            overall,
+                            mergedTemp.lengthIfExists(),
+                            maxOf(spec.expectedBytes, mergedTemp.lengthIfExists()),
+                            0L,
+                            "Encoding ${spec.bitrateKbps} kbps MP3...",
+                        )
+                    }
+                    finalSourceFile = mergedTemp
+                } else {
+                    finalSourceFile = audioPart
+                }
+
+                val saved = MediaStorageHelper.saveCompletedFile(
+                    context = this,
+                    sourceFile = finalSourceFile,
+                    title = spec.title,
+                    extension = outputExtension(spec),
+                    mimeType = outputMime(spec),
+                    isVideo = false,
+                    locationMode = spec.locationMode,
+                )
+                cleanupTaskFiles(id)
+                emitCompleted(spec, saved.uriString, saved.displayPath, saved.fileSize)
+            }
+        } catch (e: InterruptedException) {
+            if (isCancelled()) {
+                cleanupTaskFiles(id)
+                emitStatus(id, "cancelled", 0.0, 0L, spec.expectedBytes, 0L, "Cancelled")
+            } else if (isPaused()) {
+                emitStatus(
+                    id,
+                    "paused",
+                    0.0,
+                    getExistingPartBytes(id),
+                    spec.expectedBytes,
+                    0L,
+                    "Paused",
+                )
+            }
+        } catch (e: Exception) {
+            val msg = e.message?.takeIf { it.isNotBlank() } ?: "Download failed"
+            emitStatus(
+                id,
+                "failed",
+                0.0,
+                getExistingPartBytes(id),
+                spec.expectedBytes,
+                0L,
+                msg,
+            )
+            postAlertNotification(spec.title, "Download failed: $msg", isError = true)
+        } finally {
+            if (isCancelled() || !isPaused()) {
+                // Keep spec in map only if paused so notification Resume works cleanly
+                if (!isPaused()) {
+                    tasks.remove(id)
+                }
+            }
+        }
+    }
+
+    private fun downloadWithResume(
+        spec: DownloadTaskSpec,
+        isVideoStream: Boolean,
+        destFile: File,
+        isPaused: () -> Boolean,
+        isCancelled: () -> Boolean,
+        onProgress: (downloaded: Long, total: Long, speedBps: Long) -> Unit,
+    ): Boolean {
+        var attempt = 0
+        while (attempt < 2) {
+            attempt++
+            val url = if (isVideoStream) spec.videoUrl else spec.audioUrl
+            if (url.isBlank()) {
+                refreshTaskUrls(spec)
+            }
+            val currentUrl = if (isVideoStream) spec.videoUrl else spec.audioUrl
+            if (currentUrl.isBlank()) {
+                throw IOException("Stream URL unavailable")
+            }
+
+            var existingBytes = if (destFile.exists()) destFile.length() else 0L
+            val reqBuilder = Request.Builder()
+                .url(currentUrl)
+                .header(
+                    "User-Agent",
+                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0",
+                )
+            if (existingBytes > 0L) {
+                reqBuilder.header("Range", "bytes=$existingBytes-")
+            }
+
+            YoutubeDownloaderImpl.instance.mediaClient.newCall(reqBuilder.build()).execute().use { resp ->
+                if ((resp.code == 403 || resp.code == 410) && attempt == 1) {
+                    refreshTaskUrls(spec)
+                    return@use
+                }
+                if (resp.code == 416) {
+                    // Range already satisfied (file already fully downloaded!)
+                    onProgress(existingBytes, existingBytes, 0L)
+                    return true
+                }
+                if (!resp.isSuccessful) {
+                    throw IOException("Server returned HTTP ${resp.code}")
+                }
+
+                val isPartial = resp.code == 206
+                if (!isPartial && existingBytes > 0L) {
+                    existingBytes = 0L
+                }
+
+                val body = resp.body ?: throw IOException("Empty media response")
+                val contentLen = body.contentLength()
+                val totalBytes = if (contentLen > 0L) existingBytes + contentLen else spec.expectedBytes
+
+                var downloaded = existingBytes
+                var windowBytes = 0L
+                var windowStart = System.currentTimeMillis()
+                var lastEmit = 0L
+
+                FileOutputStream(destFile, isPartial).use { fos ->
+                    body.byteStream().use { input ->
+                        val buf = ByteArray(32 * 1024)
+                        while (true) {
+                            if (isCancelled()) {
+                                throw InterruptedException("Cancelled")
+                            }
+                            if (isPaused()) {
+                                fos.flush()
+                                val savedSoFar = getExistingPartBytes(spec.id)
+                                val combinedTotal = maxOf(spec.expectedBytes, totalBytes)
+                                emitStatus(
+                                    spec.id,
+                                    "paused",
+                                    if (combinedTotal > 0) (savedSoFar.toDouble() / combinedTotal).coerceIn(0.0, 0.99) else 0.0,
+                                    savedSoFar,
+                                    combinedTotal,
+                                    0L,
+                                    "Paused",
+                                )
+                                return false
+                            }
+                            if (globalWifiOnly && !isOnWifiOrUnmetered()) {
+                                fos.flush()
+                                val savedSoFar = getExistingPartBytes(spec.id)
+                                val combinedTotal = maxOf(spec.expectedBytes, totalBytes)
+                                emitStatus(
+                                    spec.id,
+                                    "paused",
+                                    if (combinedTotal > 0) (savedSoFar.toDouble() / combinedTotal).coerceIn(0.0, 0.99) else 0.0,
+                                    savedSoFar,
+                                    combinedTotal,
+                                    0L,
+                                    "Waiting for Wi-Fi connection",
+                                )
+                                return false
+                            }
+
+                            val read = input.read(buf)
+                            if (read < 0) break
+                            fos.write(buf, 0, read)
+                            downloaded += read
+                            windowBytes += read
+
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmit >= 400L) {
+                                val elapsedMs = (now - windowStart).coerceAtLeast(1L)
+                                val speed = (windowBytes * 1000L) / elapsedMs
+                                onProgress(downloaded, totalBytes, speed)
+                                lastEmit = now
+                                if (elapsedMs >= 1500L) {
+                                    windowBytes = 0L
+                                    windowStart = now
+                                }
+                            }
+                        }
+                        fos.flush()
+                    }
+                }
+                onProgress(downloaded, maxOf(downloaded, totalBytes), 0L)
+                return true
+            }
+        }
+        throw IOException("Failed to download after refreshing stream URL")
+    }
+
+    private fun refreshTaskUrls(spec: DownloadTaskSpec) {
+        val (freshVideo, freshAudio) = ExtractorService.resolveFreshStreams(
+            pageUrl = spec.pageUrl,
+            targetHeight = spec.resolution,
+            targetFormat = spec.format,
+            isAudioOnly = spec.mediaKind == "audio",
+            preferredVideoItag = spec.videoItag,
+            preferredAudioItag = spec.audioItag,
+        )
+        if (!freshVideo.isNullOrBlank()) spec.videoUrl = freshVideo
+        if (!freshAudio.isNullOrBlank()) spec.audioUrl = freshAudio
+    }
+
+    private fun emitProgressAndNotify(
+        spec: DownloadTaskSpec,
+        status: String,
+        progress: Double,
+        downloadedBytes: Long,
+        totalBytes: Long,
+        speedBps: Long,
+        phaseText: String,
+    ) {
+        emitStatus(
+            spec.id,
+            status,
+            progress,
+            downloadedBytes,
+            totalBytes,
+            speedBps,
+            phaseText,
+        )
+        val pct = (progress * 100).toInt().coerceIn(0, 100)
+        if (globalNotificationsEnabled) {
+            updateForegroundNotification(spec, pct, phaseText)
+        }
+    }
+
+    private fun emitCompleted(
+        spec: DownloadTaskSpec,
+        savedUri: String,
+        displayPath: String,
+        fileSize: Long,
+    ) {
+        DownloadEventBus.emitDownloadEvent(
+            mapOf(
+                "id" to spec.id,
+                "status" to "completed",
+                "progress" to 1.0,
+                "downloadedBytes" to fileSize,
+                "totalBytes" to fileSize,
+                "speedBps" to 0L,
+                "phaseText" to "Completed",
+                "savedUri" to savedUri,
+                "displayPath" to displayPath,
+                "mimeType" to outputMime(spec),
+            ),
+        )
+        postAlertNotification(spec.title, "Saved to $displayPath", isError = false)
+    }
+
+    private fun emitStatus(
+        id: String,
+        status: String,
+        progress: Double,
+        downloadedBytes: Long,
+        totalBytes: Long,
+        speedBps: Long,
+        phaseText: String,
+    ) {
+        DownloadEventBus.emitDownloadEvent(
+            mapOf(
+                "id" to id,
+                "status" to status,
+                "progress" to progress,
+                "downloadedBytes" to downloadedBytes,
+                "totalBytes" to totalBytes,
+                "speedBps" to speedBps,
+                "phaseText" to phaseText,
+            ),
+        )
+    }
+
+    private fun ensureForeground(title: String, pct: Int, text: String) {
+        val notif = buildProgressNotification(null, title, pct, text)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            startForeground(
+                FG_NOTIFICATION_ID,
+                notif,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+            )
+        } else {
+            startForeground(FG_NOTIFICATION_ID, notif)
+        }
+    }
+
+    private fun updateForegroundNotification(spec: DownloadTaskSpec, pct: Int, phaseText: String) {
+        if (!hasNotificationPermission()) return
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify(
+            FG_NOTIFICATION_ID,
+            buildProgressNotification(spec, spec.title, pct, "$phaseText • $pct%"),
+        )
+    }
+
+    private fun buildProgressNotification(
+        spec: DownloadTaskSpec?,
+        title: String,
+        pct: Int,
+        contentText: String,
+    ): Notification {
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openPending = PendingIntent.getActivity(
+            this,
+            0,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+
+        val builder = NotificationCompat.Builder(this, CHANNEL_PROGRESS)
+            .setSmallIcon(R.drawable.ic_stat_ytflow)
+            .setContentTitle(title)
+            .setContentText(contentText)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openPending)
+            .setProgress(100, pct, pct == 0)
+
+        if (spec != null) {
+            val pauseIntent = Intent(this, DownloadForegroundService::class.java).apply {
+                action = ACTION_PAUSE
+                putExtra(EXTRA_ID, spec.id)
+            }
+            val pausePending = PendingIntent.getService(
+                this,
+                spec.id.hashCode(),
+                pauseIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            builder.addAction(0, "Pause", pausePending)
+
+            val cancelIntent = Intent(this, DownloadForegroundService::class.java).apply {
+                action = ACTION_CANCEL
+                putExtra(EXTRA_ID, spec.id)
+            }
+            val cancelPending = PendingIntent.getService(
+                this,
+                spec.id.hashCode() + 1,
+                cancelIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            builder.addAction(0, "Cancel", cancelPending)
+        }
+
+        return builder.build()
+    }
+
+    private fun postAlertNotification(title: String, message: String, isError: Boolean) {
+        if (!globalNotificationsEnabled || !hasNotificationPermission()) return
+        val openIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pending = PendingIntent.getActivity(
+            this,
+            title.hashCode(),
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val notif = NotificationCompat.Builder(this, CHANNEL_ALERTS)
+            .setSmallIcon(R.drawable.ic_stat_ytflow)
+            .setContentTitle(if (isError) "YT Flow • Error" else "YT Flow • Downloaded")
+            .setContentText("$title — $message")
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .build()
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.notify((System.currentTimeMillis() and 0x7FFFFFFF).toInt(), notif)
+    }
+
+    private fun hasNotificationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun createNotificationChannels() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val progress = NotificationChannel(
+            CHANNEL_PROGRESS,
+            "Active Downloads",
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply {
+            description = "Shows progress for ongoing YT Flow downloads"
+            setShowBadge(false)
+        }
+        val alerts = NotificationChannel(
+            CHANNEL_ALERTS,
+            "Download Alerts",
+            NotificationManager.IMPORTANCE_DEFAULT,
+        ).apply {
+            description = "Notifies when downloads finish or fail"
+        }
+        nm.createNotificationChannel(progress)
+        nm.createNotificationChannel(alerts)
+    }
+
+    private fun checkStopSelf() {
+        if (activeJobs.isEmpty()) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
+    private fun cleanupTaskFiles(id: String) {
+        val partsDir = File(cacheDir, "ytflow_parts")
+        if (!partsDir.exists()) return
+        File(partsDir, "${id}_v.part").delete()
+        File(partsDir, "${id}_a.part").delete()
+        File(partsDir, "${id}_out.mp4").delete()
+        File(partsDir, "${id}_out.webm").delete()
+        File(partsDir, "${id}_out.mp3").delete()
+    }
+
+    private fun getExistingPartBytes(id: String): Long {
+        val partsDir = File(cacheDir, "ytflow_parts")
+        return File(partsDir, "${id}_v.part").lengthIfExists() +
+            File(partsDir, "${id}_a.part").lengthIfExists()
+    }
+
+    private fun isOnWifiOrUnmetered(): Boolean {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(network) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) ||
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    }
+
+    private fun outputExtension(spec: DownloadTaskSpec): String {
+        return when (spec.format.uppercase()) {
+            "MP4" -> "mp4"
+            "WEBM" -> "webm"
+            "MP3" -> "mp3"
+            "M4A" -> "m4a"
+            "OPUS" -> "webm"
+            else -> if (spec.mediaKind == "video") "mp4" else "mp3"
+        }
+    }
+
+    private fun outputMime(spec: DownloadTaskSpec): String {
+        return when (spec.format.uppercase()) {
+            "MP4" -> "video/mp4"
+            "WEBM" -> if (spec.mediaKind == "video") "video/webm" else "audio/webm"
+            "MP3" -> "audio/mpeg"
+            "M4A" -> "audio/mp4"
+            "OPUS" -> "audio/webm"
+            else -> if (spec.mediaKind == "video") "video/mp4" else "audio/mpeg"
+        }
+    }
+
+    private fun parseSpec(intent: Intent): DownloadTaskSpec? {
+        val id = intent.getStringExtra(EXTRA_ID) ?: return null
+        return DownloadTaskSpec(
+            id = id,
+            title = intent.getStringExtra(EXTRA_TITLE) ?: "YT Flow Media",
+            uploader = intent.getStringExtra(EXTRA_UPLOADER) ?: "Unknown",
+            pageUrl = intent.getStringExtra(EXTRA_PAGE_URL) ?: "",
+            thumbnailUrl = intent.getStringExtra(EXTRA_THUMBNAIL_URL) ?: "",
+            mediaKind = intent.getStringExtra(EXTRA_MEDIA_KIND) ?: "video",
+            format = intent.getStringExtra(EXTRA_FORMAT) ?: "MP4",
+            qualityLabel = intent.getStringExtra(EXTRA_QUALITY_LABEL) ?: "720p",
+            resolution = intent.getIntExtra(EXTRA_RESOLUTION, 0),
+            bitrateKbps = intent.getIntExtra(EXTRA_BITRATE_KBPS, 192),
+            videoUrl = intent.getStringExtra(EXTRA_VIDEO_URL) ?: "",
+            audioUrl = intent.getStringExtra(EXTRA_AUDIO_URL) ?: "",
+            needsMuxing = intent.getBooleanExtra(EXTRA_NEEDS_MUXING, false),
+            needsTranscode = intent.getBooleanExtra(EXTRA_NEEDS_TRANSCODE, false),
+            videoItag = intent.getIntExtra(EXTRA_VIDEO_ITAG, -1),
+            audioItag = intent.getIntExtra(EXTRA_AUDIO_ITAG, -1),
+            expectedBytes = intent.getLongExtra(EXTRA_EXPECTED_BYTES, 0L),
+            locationMode = intent.getStringExtra(EXTRA_LOCATION_MODE) ?: "media_library",
+            wifiOnly = intent.getBooleanExtra(EXTRA_WIFI_ONLY, false),
+            notificationsEnabled = intent.getBooleanExtra(EXTRA_NOTIFICATIONS_ENABLED, true),
+        )
+    }
+
+    private fun File.lengthIfExists(): Long = if (exists()) length() else 0L
+}

@@ -1,0 +1,56 @@
+# Signing & secrets (never commit!)
+*.jks
+*.keystore
+*.p12
+key.properties
+android/key.properties
+.env
+.env.*
+**/google-services.json
+**/GoogleService-Info.plist
+.antigem/
+
+# Miscellaneous
+*.class
+*.log
+*.pyc
+*.swp
+.DS_Store
+.atom/
+.build/
+.buildlog/
+.history
+.svn/
+.swiftpm/
+migrate_working_dir/
+
+# IntelliJ related
+*.iml
+*.ipr
+*.iws
+.idea/
+
+# Flutter/Dart/Pub related
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+
+# Symbolication & obfuscation maps
+app.*.symbols
+app.*.map.json
+
+# Android local outputs
+/android/app/debug
+/android/app/profile
+/android/app/release
+/android/local.properties
+/android/app/.cxx/
+
+# Widget Preview related
+.widget_preview/

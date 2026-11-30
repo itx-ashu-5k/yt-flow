@@ -1,0 +1,254 @@
+package com.ashish.ytflow.media
+
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.media.MediaScannerConnection
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.os.StatFs
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+
+data class SavedMediaResult(
+    val uriString: String,
+    val displayPath: String,
+    val fileSize: Long,
+)
+
+object MediaStorageHelper {
+    private const val APP_FOLDER = "YT Flow"
+
+    fun sanitizeFileName(raw: String, maxLen: Int = 80): String {
+        val cleaned = raw
+            .replace(Regex("[\\\\/:*?\"<>|\\x00-\\x1F]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .trim('.')
+        val base = if (cleaned.isEmpty()) "yt_flow_media" else cleaned
+        return if (base.length > maxLen) base.substring(0, maxLen).trim() else base
+    }
+
+    fun saveCompletedFile(
+        context: Context,
+        sourceFile: File,
+        title: String,
+        extension: String,
+        mimeType: String,
+        isVideo: Boolean,
+        locationMode: String,
+    ): SavedMediaResult {
+        val cleanTitle = sanitizeFileName(title)
+        val uniqueSuffix = (System.currentTimeMillis() % 100000).toString()
+        val fileName = "$cleanTitle ($uniqueSuffix).$extension"
+
+        if (locationMode == "app_private") {
+            val subDir = if (isVideo) "videos" else "audio"
+            val destDir = File(context.getExternalFilesDir(null) ?: context.filesDir, "YTFlow/$subDir")
+            destDir.mkdirs()
+            val destFile = File(destDir, fileName)
+            sourceFile.inputStream().use { input ->
+                FileOutputStream(destFile).use { output ->
+                    input.copyTo(output, bufferSize = 64 * 1024)
+                }
+            }
+            return SavedMediaResult(
+                uriString = destFile.absolutePath,
+                displayPath = destFile.absolutePath,
+                fileSize = destFile.length(),
+            )
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val resolver = context.contentResolver
+            val (collection, relPath) = when {
+                locationMode == "downloads" -> Pair(
+                    MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                    "${Environment.DIRECTORY_DOWNLOADS}/$APP_FOLDER",
+                )
+                isVideo -> Pair(
+                    MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                    "${Environment.DIRECTORY_MOVIES}/$APP_FOLDER",
+                )
+                else -> Pair(
+                    MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                    "${Environment.DIRECTORY_MUSIC}/$APP_FOLDER",
+                )
+            }
+
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+
+            val itemUri = resolver.insert(collection, values)
+                ?: throw IllegalStateException("Could not create MediaStore entry")
+
+            try {
+                resolver.openOutputStream(itemUri)?.use { out ->
+                    FileInputStream(sourceFile).use { input ->
+                        input.copyTo(out, bufferSize = 64 * 1024)
+                    }
+                } ?: throw IllegalStateException("Could not open MediaStore output stream")
+
+                val doneValues = ContentValues().apply {
+                    put(MediaStore.MediaColumns.IS_PENDING, 0)
+                }
+                resolver.update(itemUri, doneValues, null, null)
+
+                return SavedMediaResult(
+                    uriString = itemUri.toString(),
+                    displayPath = "$relPath/$fileName",
+                    fileSize = sourceFile.length(),
+                )
+            } catch (e: Exception) {
+                try {
+                    resolver.delete(itemUri, null, null)
+                } catch (_: Exception) {
+                }
+                throw e
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            val baseDir = when {
+                locationMode == "downloads" -> Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_DOWNLOADS,
+                )
+                isVideo -> Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_MOVIES,
+                )
+                else -> Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_MUSIC,
+                )
+            }
+            val destDir = File(baseDir, APP_FOLDER)
+            destDir.mkdirs()
+            val destFile = File(destDir, fileName)
+            sourceFile.inputStream().use { input ->
+                FileOutputStream(destFile).use { output ->
+                    input.copyTo(output, bufferSize = 64 * 1024)
+                }
+            }
+            MediaScannerConnection.scanFile(
+                context,
+                arrayOf(destFile.absolutePath),
+                arrayOf(mimeType),
+                null,
+            )
+            return SavedMediaResult(
+                uriString = destFile.absolutePath,
+                displayPath = destFile.absolutePath,
+                fileSize = destFile.length(),
+            )
+        }
+    }
+
+    fun resolveUri(context: Context, uriOrPath: String): Uri? {
+        return if (uriOrPath.startsWith("content://")) {
+            Uri.parse(uriOrPath)
+        } else {
+            val file = File(uriOrPath)
+            if (!file.exists()) return null
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        }
+    }
+
+    fun openFile(context: Context, uriOrPath: String, mimeType: String): Boolean {
+        val uri = resolveUri(context, uriOrPath) ?: return false
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(Intent.createChooser(intent, "Open with").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun shareFile(context: Context, uriOrPath: String, mimeType: String, title: String): Boolean {
+        val uri = resolveUri(context, uriOrPath) ?: return false
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        return try {
+            context.startActivity(Intent.createChooser(intent, "Share media").apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun deleteFile(context: Context, uriOrPath: String): Boolean {
+        return try {
+            if (uriOrPath.startsWith("content://")) {
+                val deleted = context.contentResolver.delete(Uri.parse(uriOrPath), null, null)
+                deleted > 0
+            } else {
+                val file = File(uriOrPath)
+                if (file.exists()) file.delete() else true
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun fileExists(context: Context, uriOrPath: String): Boolean {
+        if (uriOrPath.isBlank()) return false
+        return try {
+            if (uriOrPath.startsWith("content://")) {
+                context.contentResolver.query(
+                    Uri.parse(uriOrPath),
+                    arrayOf(MediaStore.MediaColumns._ID),
+                    null,
+                    null,
+                    null,
+                )?.use { cursor ->
+                    cursor.moveToFirst()
+                } ?: false
+            } else {
+                File(uriOrPath).exists()
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun getTempCacheBytes(context: Context): Long {
+        val partsDir = File(context.cacheDir, "ytflow_parts")
+        if (!partsDir.exists()) return 0L
+        return partsDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+
+    fun clearTempCache(context: Context): Long {
+        val partsDir = File(context.cacheDir, "ytflow_parts")
+        if (!partsDir.exists()) return 0L
+        val cleared = getTempCacheBytes(context)
+        partsDir.deleteRecursively()
+        return cleared
+    }
+
+    fun getFreeStorageBytes(context: Context): Long {
+        return try {
+            val target = context.getExternalFilesDir(null) ?: context.filesDir
+            val stat = StatFs(target.absolutePath)
+            stat.availableBytes
+        } catch (_: Exception) {
+            0L
+        }
+    }
+}

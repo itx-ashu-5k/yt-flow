@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <files-path name="ytflow_files" path="." />
+    <cache-path name="ytflow_cache" path="." />
+    <external-path name="ytflow_external" path="." />
+    <external-files-path name="ytflow_ext_files" path="." />
+</paths>

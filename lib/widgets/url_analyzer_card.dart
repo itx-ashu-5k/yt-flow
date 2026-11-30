@@ -1,0 +1,226 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../core/theme/app_theme.dart';
+import '../core/utils/formatters.dart';
+
+/// Shared URL & YouTube search bar with Paste Link and Analyze Link actions.
+class UrlAnalyzerCard extends StatefulWidget {
+  final String initialText;
+  final bool isLoading;
+  final String? errorText;
+  final String? clipboardCandidate;
+  final ValueChanged<String> onAnalyze;
+  final VoidCallback? onDismissClipboard;
+
+  const UrlAnalyzerCard({
+    super.key,
+    required this.initialText,
+    required this.isLoading,
+    required this.onAnalyze,
+    this.errorText,
+    this.clipboardCandidate,
+    this.onDismissClipboard,
+  });
+
+  @override
+  State<UrlAnalyzerCard> createState() => _UrlAnalyzerCardState();
+}
+
+class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialText);
+  }
+
+  @override
+  void didUpdateWidget(covariant UrlAnalyzerCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialText != oldWidget.initialText &&
+        widget.initialText != _controller.text) {
+      _controller.text = widget.initialText;
+      _controller.selection = TextSelection.collapsed(
+        offset: _controller.text.length,
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pasteFromClipboard() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text?.trim() ?? '';
+    if (text.isEmpty) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Clipboard is empty')),
+      );
+      return;
+    }
+    _controller.text = text;
+    _controller.selection = TextSelection.collapsed(offset: text.length);
+    setState(() {});
+    if (Formatters.looksLikeYouTubeUrl(text)) {
+      widget.onAnalyze(text);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ytColors;
+    final clipUrl = widget.clipboardCandidate;
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (clipUrl != null && clipUrl.isNotEmpty) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: c.softSurface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: c.cardBorder),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.content_paste_go_rounded, size: 18, color: c.ink),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: InkWell(
+                        onTap: () {
+                          _controller.text = clipUrl;
+                          widget.onAnalyze(clipUrl);
+                        },
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Link detected in clipboard',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: c.ink,
+                              ),
+                            ),
+                            Text(
+                              clipUrl,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 11.5, color: c.muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () {
+                        _controller.text = clipUrl;
+                        widget.onAnalyze(clipUrl);
+                      },
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(0, 32),
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                      ),
+                      child: const Text('Analyze'),
+                    ),
+                    if (widget.onDismissClipboard != null)
+                      IconButton(
+                        onPressed: widget.onDismissClipboard,
+                        icon: Icon(Icons.close_rounded, size: 17, color: c.muted),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            TextField(
+              controller: _controller,
+              enabled: !widget.isLoading,
+              textInputAction: TextInputAction.search,
+              onSubmitted: widget.onAnalyze,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                hintText: 'Paste YouTube link or search songs/videos...',
+                prefixIcon: Icon(Icons.link_rounded, color: c.muted),
+                suffixIcon: _controller.text.isNotEmpty
+                    ? IconButton(
+                        onPressed: widget.isLoading
+                            ? null
+                            : () {
+                                _controller.clear();
+                                setState(() {});
+                              },
+                        icon: Icon(Icons.close_rounded, color: c.muted),
+                      )
+                    : null,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: widget.isLoading ? null : _pasteFromClipboard,
+                    icon: const Icon(Icons.content_paste_rounded, size: 18),
+                    label: const Text('Paste Link'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 2,
+                  child: FilledButton.icon(
+                    onPressed: widget.isLoading
+                        ? null
+                        : () => widget.onAnalyze(_controller.text),
+                    icon: widget.isLoading
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2.2),
+                          )
+                        : const Icon(Icons.auto_awesome_rounded, size: 18),
+                    label: Text(widget.isLoading ? 'Analyzing...' : 'Analyze Link'),
+                  ),
+                ),
+              ],
+            ),
+            if (widget.errorText != null && widget.errorText!.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: c.danger.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: c.danger.withValues(alpha: 0.30)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.error_outline_rounded, size: 18, color: c.danger),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        widget.errorText!,
+                        style: TextStyle(fontSize: 12.5, color: c.danger),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
