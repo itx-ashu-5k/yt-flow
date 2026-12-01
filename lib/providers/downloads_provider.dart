@@ -14,6 +14,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
   static const _uuid = Uuid();
   StreamSubscription<Map<dynamic, dynamic>>? _sub;
   final Map<String, int> _lastDbWriteMs = {};
+  final Map<String, String> _audioTrackKeys = {};
 
   @override
   List<DownloadItem> build() {
@@ -177,31 +178,58 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
 
   Future<DownloadItem> enqueueVideo(
     AnalyzedVideo video,
-    VideoStreamOption option,
-  ) async {
+    VideoStreamOption option, {
+    AudioTrackOption? audioTrack,
+  }) async {
     await NativeBridge.instance.requestPermissions();
     final now = DateTime.now().millisecondsSinceEpoch;
+    final hasCustomTrack = audioTrack != null && video.audioTracks.length > 1;
+    final trackTag =
+        (hasCustomTrack && !audioTrack.isOriginal) ? ' • ${audioTrack.label}' : '';
+
+    var chosenAudioUrl = option.audioUrl;
+    var chosenAudioItag = option.audioItag;
+    var totalBytes = option.estimatedBytes;
+
+    if (hasCustomTrack && option.needsMuxing) {
+      final tUrl = audioTrack.audioUrlForContainer(option.format);
+      if (tUrl.isNotEmpty) {
+        chosenAudioUrl = tUrl;
+        final tItag = audioTrack.audioItagForContainer(option.format);
+        if (tItag > 0) chosenAudioItag = tItag;
+        final aBytes = audioTrack.bytesForVideoContainer(option.format);
+        if (option.videoSizeBytes > 0 && aBytes > 0) {
+          totalBytes = option.videoSizeBytes + aBytes;
+        }
+      }
+    }
+
+    final id = _uuid.v4();
+    if (hasCustomTrack) {
+      _audioTrackKeys[id] = audioTrack.trackKey;
+    }
+
     final item = DownloadItem(
-      id: _uuid.v4(),
+      id: id,
       title: video.title,
       uploader: video.uploader,
       pageUrl: video.url,
       thumbnailUrl: video.thumbnailUrl,
       mediaKind: 'video',
       format: option.format,
-      qualityLabel: option.qualityLabel,
+      qualityLabel: '${option.qualityLabel}$trackTag',
       resolution: option.resolution,
       bitrateKbps: 0,
       videoUrl: option.videoUrl,
-      audioUrl: option.audioUrl,
+      audioUrl: chosenAudioUrl,
       needsMuxing: option.needsMuxing,
       needsTranscode: false,
       videoItag: option.videoItag,
-      audioItag: option.audioItag,
+      audioItag: chosenAudioItag,
       status: DownloadStatus.queued,
       progress: 0.0,
       downloadedBytes: 0,
-      totalBytes: option.estimatedBytes,
+      totalBytes: totalBytes,
       speedBps: 0,
       phaseText: 'Queued...',
       savedUri: '',
@@ -218,32 +246,58 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
 
   Future<DownloadItem> enqueueAudio(
     AnalyzedVideo video,
-    AudioStreamOption option,
-  ) async {
+    AudioStreamOption option, {
+    AudioTrackOption? audioTrack,
+  }) async {
     await NativeBridge.instance.requestPermissions();
     final now = DateTime.now().millisecondsSinceEpoch;
+    final hasCustomTrack = audioTrack != null && video.audioTracks.length > 1;
+    final trackTag =
+        (hasCustomTrack && !audioTrack.isOriginal) ? ' • ${audioTrack.label}' : '';
+
+    var chosenAudioUrl = option.audioUrl;
+    var chosenAudioItag = option.audioItag;
+    if (hasCustomTrack) {
+      final isMp3 = option.format.toUpperCase() == 'MP3';
+      final tUrl = isMp3
+          ? audioTrack.bestAudioUrl
+          : audioTrack.audioUrlForContainer(option.format);
+      if (tUrl.isNotEmpty) {
+        chosenAudioUrl = tUrl;
+        final tItag = isMp3
+            ? audioTrack.bestAudioItag
+            : audioTrack.audioItagForContainer(option.format);
+        if (tItag > 0) chosenAudioItag = tItag;
+      }
+    }
+
+    final id = _uuid.v4();
+    if (hasCustomTrack) {
+      _audioTrackKeys[id] = audioTrack.trackKey;
+    }
+
     final mime = switch (option.format.toUpperCase()) {
       'MP3' => 'audio/mpeg',
       'M4A' => 'audio/mp4',
       _ => 'audio/webm',
     };
     final item = DownloadItem(
-      id: _uuid.v4(),
+      id: id,
       title: video.title,
       uploader: video.uploader,
       pageUrl: video.url,
       thumbnailUrl: video.thumbnailUrl,
       mediaKind: 'audio',
       format: option.format,
-      qualityLabel: option.qualityLabel,
+      qualityLabel: '${option.qualityLabel}$trackTag',
       resolution: 0,
       bitrateKbps: option.bitrateKbps,
       videoUrl: '',
-      audioUrl: option.audioUrl,
+      audioUrl: chosenAudioUrl,
       needsMuxing: false,
       needsTranscode: option.needsTranscode,
       videoItag: -1,
-      audioItag: option.audioItag,
+      audioItag: chosenAudioItag,
       status: DownloadStatus.queued,
       progress: 0.0,
       downloadedBytes: 0,
@@ -429,6 +483,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
       'locationMode': settings.downloadLocation.key,
       'wifiOnly': settings.wifiOnly,
       'notificationsEnabled': settings.notificationsEnabled,
+      'audioTrackKey': _audioTrackKeys[item.id] ?? '',
     };
 
     if (isResume) {

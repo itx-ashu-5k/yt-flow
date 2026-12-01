@@ -113,6 +113,7 @@ void main() {
             'audioUrl': 'https://example.com/a',
             'videoItag': 299,
             'audioItag': 140,
+            'videoSizeBytes': 22000000,
           },
         ],
         'audioOptions': [
@@ -129,11 +130,51 @@ void main() {
             'sourceMime': 'audio/mp4',
           },
         ],
+        'audioTracks': [
+          {
+            'trackKey': 'en|true|false|false',
+            'trackId': 'en.4',
+            'label': 'English (Original)',
+            'languageCode': 'en',
+            'isOriginal': true,
+            'isAutoDubbed': false,
+            'm4aAudioUrl': 'https://example.com/en.m4a',
+            'm4aAudioItag': 140,
+            'm4aBytes': 3000000,
+            'opusAudioUrl': 'https://example.com/en.webm',
+            'opusAudioItag': 251,
+            'opusBytes': 2800000,
+            'bestAudioUrl': 'https://example.com/en.m4a',
+            'bestAudioItag': 140,
+            'bestBytes': 3000000,
+          },
+          {
+            'trackKey': 'hi|false|false|false',
+            'trackId': 'hi.4',
+            'label': 'Hindi',
+            'languageCode': 'hi',
+            'isOriginal': false,
+            'isAutoDubbed': false,
+            'm4aAudioUrl': 'https://example.com/hi.m4a',
+            'm4aAudioItag': 140,
+            'm4aBytes': 3100000,
+            'opusAudioUrl': 'https://example.com/hi.webm',
+            'opusAudioItag': 251,
+            'opusBytes': 2900000,
+            'bestAudioUrl': 'https://example.com/hi.m4a',
+            'bestAudioItag': 140,
+            'bestBytes': 3100000,
+          },
+        ],
       });
 
       expect(parsed.videoOptions.single.resolution, 1080);
       expect(parsed.videoOptions.single.format, 'MP4');
       expect(parsed.audioOptions.single.bitrateKbps, 320);
+      expect(parsed.audioTracks.length, 2);
+      expect(parsed.defaultAudioTrack?.languageCode, 'en');
+      expect(parsed.audioTracks[1].audioUrlForContainer('MP4'), 'https://example.com/hi.m4a');
+      expect(parsed.audioTracks[1].audioUrlForContainer('WebM'), 'https://example.com/hi.webm');
       expect(
         DownloadLocationOption.fromKey('downloads'),
         DownloadLocationOption.downloads,
@@ -149,7 +190,7 @@ void main() {
         'versionCode': 7,
         'changelog': 'New improvements',
         'apkUrl':
-            'https://github.com/itx-ashu-5k/yt-flow-releases/releases/download/v1.4.0/app.apk',
+            'https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.4.0/app.apk',
         'canInstallPackages': true,
       });
 

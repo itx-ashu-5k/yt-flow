@@ -59,6 +59,7 @@ data class DownloadTaskSpec(
     val locationMode: String,
     val wifiOnly: Boolean,
     val notificationsEnabled: Boolean,
+    val audioTrackKey: String = "",
 )
 
 class DownloadForegroundService : Service() {
@@ -90,6 +91,7 @@ class DownloadForegroundService : Service() {
         const val EXTRA_LOCATION_MODE = "locationMode"
         const val EXTRA_WIFI_ONLY = "wifiOnly"
         const val EXTRA_NOTIFICATIONS_ENABLED = "notificationsEnabled"
+        const val EXTRA_AUDIO_TRACK_KEY = "audioTrackKey"
 
         private const val CHANNEL_PROGRESS = "yt_flow_progress"
         private const val CHANNEL_ALERTS = "yt_flow_alerts"
@@ -125,6 +127,7 @@ class DownloadForegroundService : Service() {
                 val spec = parseSpec(intent) ?: return START_NOT_STICKY
                 globalWifiOnly = spec.wifiOnly
                 globalNotificationsEnabled = spec.notificationsEnabled
+                NativePrefsStore.saveTaskAudioTrack(this, spec.id, spec.audioTrackKey)
                 tasks[spec.id] = spec
                 pauseFlags[spec.id] = AtomicBoolean(false)
                 cancelFlags[spec.id] = AtomicBoolean(false)
@@ -602,6 +605,7 @@ class DownloadForegroundService : Service() {
             isAudioOnly = spec.mediaKind == "audio",
             preferredVideoItag = spec.videoItag,
             preferredAudioItag = spec.audioItag,
+            preferredAudioTrackKey = spec.audioTrackKey,
         )
         if (!freshVideo.isNullOrBlank()) spec.videoUrl = freshVideo
         if (!freshAudio.isNullOrBlank()) spec.audioUrl = freshAudio
@@ -842,6 +846,7 @@ class DownloadForegroundService : Service() {
 
     private fun cleanupTaskFiles(id: String) {
         refreshTimestamps.remove(id)
+        NativePrefsStore.clearTaskAudioTrack(this, id)
         val partsDir = File(cacheDir, "ytflow_parts")
         if (!partsDir.exists()) return
         val vPart = File(partsDir, "${id}_v.part")
@@ -915,6 +920,8 @@ class DownloadForegroundService : Service() {
             locationMode = intent.getStringExtra(EXTRA_LOCATION_MODE) ?: "media_library",
             wifiOnly = intent.getBooleanExtra(EXTRA_WIFI_ONLY, false),
             notificationsEnabled = intent.getBooleanExtra(EXTRA_NOTIFICATIONS_ENABLED, true),
+            audioTrackKey = intent.getStringExtra(EXTRA_AUDIO_TRACK_KEY)?.takeIf { it.isNotBlank() }
+                ?: NativePrefsStore.loadTaskAudioTrack(this, id),
         )
     }
 

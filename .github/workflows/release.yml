@@ -72,9 +72,9 @@ jobs:
       - name: Stage Split APKs
         run: |
           mkdir -p release-assets
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk release-assets/YT-Flow-v1.3.0-arm64-v8a-higher-signed.apk
-          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk release-assets/YT-Flow-v1.3.0-armeabi-v7a-lower-signed.apk
-          cp build/app/outputs/flutter-apk/app-x86_64-release.apk release-assets/YT-Flow-v1.3.0-x86_64-signed.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk release-assets/YT-Flow-v1.4.0-arm64-v8a-higher-signed.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk release-assets/YT-Flow-v1.4.0-armeabi-v7a-lower-signed.apk
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk release-assets/YT-Flow-v1.4.0-x86_64-signed.apk
 
       - name: Build Universal Signed Release APK
         run: flutter build apk --release --obfuscate --split-debug-info=build/debug-info/apk-universal
@@ -84,8 +84,8 @@ jobs:
 
       - name: Stage Universal APK & Play Store AAB
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk release-assets/YT-Flow-v1.3.0-universal-signed.apk
-          cp build/app/outputs/bundle/release/app-release.aab release-assets/YT-Flow-v1.3.0-playstore.aab
+          cp build/app/outputs/flutter-apk/app-release.apk release-assets/YT-Flow-v1.4.0-universal-signed.apk
+          cp build/app/outputs/bundle/release/app-release.aab release-assets/YT-Flow-v1.4.0-playstore.aab
           ls -lh release-assets
 
       - name: Clean Up Ephemeral Signing Files
@@ -96,7 +96,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: YT-Flow-arm64-v8a-Signed-APK
-          path: release-assets/YT-Flow-v1.3.0-arm64-v8a-higher-signed.apk
+          path: release-assets/YT-Flow-v1.4.0-arm64-v8a-higher-signed.apk
 
       - name: Upload All Signed Release Artifacts
         uses: actions/upload-artifact@v4
@@ -104,14 +104,41 @@ jobs:
           name: YT-Flow-All-Release-Artifacts
           path: release-assets/*
 
-      - name: Publish to GitHub Release (v1.3.0)
+      - name: Publish to GitHub Release (v1.4.0)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view v1.3.0 >/dev/null 2>&1; then
-            gh release upload v1.3.0 release-assets/* --clobber
+          if gh release view v1.4.0 >/dev/null 2>&1; then
+            gh release upload v1.4.0 release-assets/* --clobber
           else
-            gh release create v1.3.0 release-assets/* \
-              --title "YT Flow v1.3.0" \
-              --notes "YT Flow v1.3.0: Multi-client InnerTube fallback (ANDROID_VR, WEB_EMBEDDED_PLAYER, TVHTML5) fixing UNPLAYABLE errors, removed bottom Queued Download SnackBars, and added startup Update Available dialog (Install / Ignore) via public release manifest."
+            gh release create v1.4.0 release-assets/* \
+              --title "YT Flow v1.4.0" \
+              --notes "YT Flow v1.4.0: Multi-Audio / Dubbed Language Selector (Hindi / English / Original Track), Selective Playlist Checkboxes in YouTube Share Sheet, Multi-client UNPLAYABLE fallback, removed bottom Queued SnackBars, and single-repo In-App Update Dialog (Install / Ignore)."
+          fi
+
+      - name: Publish In-App Update Manifest (version.json)
+        run: |
+          VER_RAW=$(grep -m1 '^version:' pubspec.yaml | awk '{print $2}')
+          VER_NAME=${VER_RAW%%+*}
+          VER_CODE=${VER_RAW##*+}
+          cat <<EOF > version.json
+          {
+            "latestVersion": "${VER_NAME}",
+            "versionCode": ${VER_CODE},
+            "changelog": "• Added Multi-Audio / Dubbed Language Selector (Hindi / English / Original Track)\n• Added Selective Batch Playlist checkboxes in YouTube Share Sheet\n• Fixed intermittent UNPLAYABLE errors with multi-client InnerTube fallback\n• Removed bottom Queued Download popup\n• Added single-repo In-App Update Dialog (Install / Ignore)",
+            "apks": {
+              "arm64-v8a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-arm64-v8a-higher-signed.apk",
+              "armeabi-v7a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-armeabi-v7a-lower-signed.apk",
+              "x86_64": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-x86_64-signed.apk",
+              "universal": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-universal-signed.apk"
+            }
+          }
+          EOF
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add version.json
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: publish v${VER_NAME} update manifest [skip ci]"
+            git pull --rebase origin main
+            git push origin HEAD:main
           fi

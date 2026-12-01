@@ -21,11 +21,11 @@ import java.io.IOException
  */
 object UpdateHelper {
     const val DEFAULT_MANIFEST_URL =
-        "https://raw.githubusercontent.com/itx-ashu-5k/yt-flow-releases/main/version.json"
+        "https://raw.githubusercontent.com/itx-ashu-5k/yt-flow/main/version.json"
 
     private val ALLOWED_HOSTS_PREFIXES = listOf(
-        "https://raw.githubusercontent.com/itx-ashu-5k/yt-flow-releases/",
-        "https://github.com/itx-ashu-5k/yt-flow-releases/releases/download/",
+        "https://raw.githubusercontent.com/itx-ashu-5k/yt-flow/",
+        "https://github.com/itx-ashu-5k/yt-flow/releases/download/",
     )
 
     private fun isAllowedReleaseUrl(url: String): Boolean {

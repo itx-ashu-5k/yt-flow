@@ -18,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -76,7 +77,11 @@ class ShareSheetActivity : Activity() {
     private lateinit var subtitleText: TextView
     private lateinit var videoTabBtn: Button
     private lateinit var audioTabBtn: Button
+    private lateinit var trackSectionLabel: TextView
+    private lateinit var trackChipsScroll: HorizontalScrollView
+    private lateinit var trackChipsRow: LinearLayout
     private lateinit var chipsRow: LinearLayout
+    private lateinit var playlistContainer: LinearLayout
     private lateinit var summaryText: TextView
     private lateinit var downloadBtn: Button
 
@@ -89,9 +94,12 @@ class ShareSheetActivity : Activity() {
     private var mediaThumbUrl = ""
     private var videoOptions: List<Map<String, Any?>> = emptyList()
     private var audioOptions: List<Map<String, Any?>> = emptyList()
+    private var audioTracks: List<Map<String, Any?>> = emptyList()
     private var playlistItems: List<Map<String, Any?>> = emptyList()
+    private val selectedPlaylistIndices = LinkedHashSet<Int>()
     private var selectedVideoIdx = 0
     private var selectedAudioIdx = 0
+    private var selectedTrackIdx = 0
     private var pendingAction: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -429,6 +437,39 @@ class ShareSheetActivity : Activity() {
             ),
         )
 
+        // Audio Language selector (visible when video has multiple audio/dubbed tracks)
+        trackSectionLabel = TextView(this).apply {
+            text = "Audio Language"
+            setTextColor(inkColor)
+            textSize = 12.5f
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(2), 0, dp(6))
+            visibility = View.GONE
+        }
+        contentContainer.addView(
+            trackSectionLabel,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        trackChipsScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            visibility = View.GONE
+        }
+        trackChipsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, 0, 0, dp(8))
+        }
+        trackChipsScroll.addView(trackChipsRow)
+        contentContainer.addView(
+            trackChipsScroll,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+
         // Horizontal chips scroll
         val chipsScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -440,6 +481,20 @@ class ShareSheetActivity : Activity() {
         chipsScroll.addView(chipsRow)
         contentContainer.addView(
             chipsScroll,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+
+        // Selective playlist checklist container (visible when playlist is shared)
+        playlistContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        contentContainer.addView(
+            playlistContainer,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -528,6 +583,11 @@ class ShareSheetActivity : Activity() {
                     videoOptions = (result["videoOptions"] as? List<Map<String, Any?>>) ?: emptyList()
                     @Suppress("UNCHECKED_CAST")
                     audioOptions = (result["audioOptions"] as? List<Map<String, Any?>>) ?: emptyList()
+                    @Suppress("UNCHECKED_CAST")
+                    audioTracks = (result["audioTracks"] as? List<Map<String, Any?>>) ?: emptyList()
+                    selectedTrackIdx = 0
+                    playlistItems = emptyList()
+                    selectedPlaylistIndices.clear()
 
                     pickDefaultSelections()
                     titleText.text = mediaTitle
@@ -542,6 +602,11 @@ class ShareSheetActivity : Activity() {
                     mediaThumbUrl = (result["thumbnailUrl"] as? String) ?: ""
                     @Suppress("UNCHECKED_CAST")
                     playlistItems = (result["items"] as? List<Map<String, Any?>>) ?: emptyList()
+                    audioTracks = emptyList()
+                    selectedPlaylistIndices.clear()
+                    for (i in playlistItems.indices) {
+                        selectedPlaylistIndices.add(i)
+                    }
 
                     titleText.text = mediaTitle
                     subtitleText.text = "$mediaUploader • ${playlistItems.size} videos"
@@ -606,8 +671,14 @@ class ShareSheetActivity : Activity() {
         styleToggleButton(videoTabBtn, selectedKind == "video")
         styleToggleButton(audioTabBtn, selectedKind == "audio")
         chipsRow.removeAllViews()
+        trackChipsRow.removeAllViews()
+        playlistContainer.removeAllViews()
 
         if (analyzedKind == "playlist") {
+            trackSectionLabel.visibility = View.GONE
+            trackChipsScroll.visibility = View.GONE
+            playlistContainer.visibility = View.VISIBLE
+
             val info = TextView(this).apply {
                 text = if (selectedKind == "video") {
                     "Batch preset: ${prefs.defaultVideoRes}p ${prefs.defaultVideoFormat}"
@@ -624,10 +695,130 @@ class ShareSheetActivity : Activity() {
                 }
             }
             chipsRow.addView(info)
-            summaryText.text = "Queues ${playlistItems.size} playlist items in background"
-            downloadBtn.text = "Download All (${playlistItems.size})"
-            downloadBtn.isEnabled = playlistItems.isNotEmpty()
+
+            val headerBar = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(2), 0, dp(6))
+            }
+            val countLabel = TextView(this).apply {
+                text = "${selectedPlaylistIndices.size} of ${playlistItems.size} selected"
+                setTextColor(mutedColor)
+                textSize = 12.5f
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            val toggleAllBtn = TextView(this).apply {
+                val allChecked = selectedPlaylistIndices.size == playlistItems.size &&
+                    playlistItems.isNotEmpty()
+                text = if (allChecked) "Deselect All" else "Select All"
+                setTextColor(inkColor)
+                textSize = 12.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setPadding(dp(10), dp(4), dp(4), dp(4))
+                setOnClickListener {
+                    if (allChecked) {
+                        selectedPlaylistIndices.clear()
+                    } else {
+                        for (i in playlistItems.indices) selectedPlaylistIndices.add(i)
+                    }
+                    refreshOptionChips()
+                }
+            }
+            headerBar.addView(
+                countLabel,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+            )
+            headerBar.addView(toggleAllBtn)
+            playlistContainer.addView(headerBar)
+
+            val listScroll = ScrollView(this).apply {
+                isNestedScrollingEnabled = true
+            }
+            val itemsCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+            }
+            playlistItems.forEachIndexed { idx, item ->
+                val rowBox = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), dp(6), dp(8), dp(6))
+                    background = GradientDrawable().apply {
+                        setColor(softColor)
+                        cornerRadius = dp(10).toFloat()
+                        setStroke(dp(1), borderColor)
+                    }
+                }
+                val cb = CheckBox(this).apply {
+                    isChecked = selectedPlaylistIndices.contains(idx)
+                    setOnCheckedChangeListener { _, checked ->
+                        if (checked) {
+                            selectedPlaylistIndices.add(idx)
+                        } else {
+                            selectedPlaylistIndices.remove(idx)
+                        }
+                        countLabel.text =
+                            "${selectedPlaylistIndices.size} of ${playlistItems.size} selected"
+                        downloadBtn.text = "Download Selected (${selectedPlaylistIndices.size})"
+                        downloadBtn.isEnabled = selectedPlaylistIndices.isNotEmpty()
+                    }
+                }
+                val itemTitle = TextView(this).apply {
+                    text = (item["title"] as? String) ?: "Playlist Video"
+                    setTextColor(inkColor)
+                    textSize = 13f
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                }
+                rowBox.setOnClickListener { cb.toggle() }
+                rowBox.addView(cb)
+                rowBox.addView(
+                    itemTitle,
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+                )
+                itemsCol.addView(
+                    rowBox,
+                    LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply { bottomMargin = dp(6) },
+                )
+            }
+            listScroll.addView(itemsCol)
+            playlistContainer.addView(
+                listScroll,
+                LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    dp(190),
+                ),
+            )
+
+            summaryText.text = "Queues selected items directly in background"
+            downloadBtn.text = "Download Selected (${selectedPlaylistIndices.size})"
+            downloadBtn.isEnabled = selectedPlaylistIndices.isNotEmpty()
             return
+        }
+
+        playlistContainer.visibility = View.GONE
+        if (audioTracks.size > 1) {
+            trackSectionLabel.visibility = View.VISIBLE
+            trackChipsScroll.visibility = View.VISIBLE
+            audioTracks.forEachIndexed { idx, track ->
+                val label = (track["label"] as? String) ?: "Track ${idx + 1}"
+                trackChipsRow.addView(createChip(label, idx == selectedTrackIdx) {
+                    selectedTrackIdx = idx
+                    refreshOptionChips()
+                })
+            }
+        } else {
+            trackSectionLabel.visibility = View.GONE
+            trackChipsScroll.visibility = View.GONE
+        }
+
+        val activeTrack = if (audioTracks.size > 1) audioTracks.getOrNull(selectedTrackIdx) else null
+        val trackSuffix = if (activeTrack != null && activeTrack["isOriginal"] != true) {
+            " • ${activeTrack["label"]}"
+        } else {
+            ""
         }
 
         if (selectedKind == "video") {
@@ -640,10 +831,25 @@ class ShareSheetActivity : Activity() {
             }
             val cur = videoOptions.getOrNull(selectedVideoIdx)
             if (cur != null) {
-                val bytes = (cur["estimatedBytes"] as? Number)?.toLong() ?: 0L
+                val baseBytes = (cur["estimatedBytes"] as? Number)?.toLong() ?: 0L
+                val vBytes = (cur["videoSizeBytes"] as? Number)?.toLong() ?: -1L
+                val isWebM = (cur["format"] as? String).equals("WebM", true)
+                val trackAudioBytes = if (activeTrack != null) {
+                    (activeTrack[if (isWebM) "opusBytes" else "m4aBytes"] as? Number)?.toLong()
+                        ?: (activeTrack["bestBytes"] as? Number)?.toLong()
+                        ?: 0L
+                } else {
+                    0L
+                }
+                val bytes = if (activeTrack != null && vBytes > 0L && trackAudioBytes > 0L) {
+                    vBytes + trackAudioBytes
+                } else {
+                    baseBytes
+                }
                 val est = (cur["isEstimatedSize"] as? Boolean) ?: true
-                summaryText.text = "${cur["qualityLabel"]} • ${cur["format"]} (${cur["codec"]}) • ${formatBytes(bytes, est)}"
-                downloadBtn.text = "Download ${cur["qualityLabel"]} ${cur["format"]}"
+                summaryText.text =
+                    "${cur["qualityLabel"]} • ${cur["format"]} (${cur["codec"]})$trackSuffix • ${formatBytes(bytes, est)}"
+                downloadBtn.text = "Download ${cur["qualityLabel"]} ${cur["format"]}$trackSuffix"
                 downloadBtn.isEnabled = true
             } else {
                 summaryText.text = "No video streams available"
@@ -661,8 +867,9 @@ class ShareSheetActivity : Activity() {
             if (cur != null) {
                 val bytes = (cur["estimatedBytes"] as? Number)?.toLong() ?: 0L
                 val est = (cur["isEstimatedSize"] as? Boolean) ?: true
-                summaryText.text = "${cur["format"]} • ${cur["qualityLabel"]} • ${formatBytes(bytes, est)}"
-                downloadBtn.text = "Download ${cur["format"]} (${cur["qualityLabel"]})"
+                summaryText.text =
+                    "${cur["format"]} • ${cur["qualityLabel"]}$trackSuffix • ${formatBytes(bytes, est)}"
+                downloadBtn.text = "Download ${cur["format"]} (${cur["qualityLabel"]})$trackSuffix"
                 downloadBtn.isEnabled = true
             } else {
                 summaryText.text = "No audio streams available"
@@ -729,10 +936,45 @@ class ShareSheetActivity : Activity() {
         val spec: DownloadTaskSpec
         val mime: String
 
+        val chosenTrack = if (audioTracks.size > 1) audioTracks.getOrNull(selectedTrackIdx) else null
+        val trackKey = (chosenTrack?.get("trackKey") as? String) ?: ""
+        val trackTag = if (chosenTrack != null && chosenTrack["isOriginal"] != true) {
+            (chosenTrack["label"] as? String) ?: ""
+        } else {
+            ""
+        }
+
         if (selectedKind == "video") {
             val opt = videoOptions.getOrNull(selectedVideoIdx) ?: return
             val fmt = (opt["format"] as? String) ?: "MP4"
             mime = if (fmt.equals("WebM", true)) "video/webm" else "video/mp4"
+            val baseLabel = (opt["qualityLabel"] as? String) ?: "720p"
+            val qLabel = if (trackTag.isNotEmpty()) "$baseLabel • $trackTag" else baseLabel
+
+            var chosenAudioUrl = (opt["audioUrl"] as? String) ?: ""
+            var chosenAudioItag = (opt["audioItag"] as? Number)?.toInt() ?: -1
+            var expBytes = (opt["estimatedBytes"] as? Number)?.toLong() ?: 0L
+
+            if (chosenTrack != null && ((opt["needsMuxing"] as? Boolean) == true)) {
+                val prefUrlKey = if (fmt.equals("WebM", true)) "opusAudioUrl" else "m4aAudioUrl"
+                val prefItagKey = if (fmt.equals("WebM", true)) "opusAudioItag" else "m4aAudioItag"
+                val prefBytesKey = if (fmt.equals("WebM", true)) "opusBytes" else "m4aBytes"
+                val trackUrl = (chosenTrack[prefUrlKey] as? String)?.takeIf { it.isNotBlank() }
+                    ?: (chosenTrack["bestAudioUrl"] as? String)
+                    ?: ""
+                if (trackUrl.isNotBlank()) {
+                    chosenAudioUrl = trackUrl
+                    chosenAudioItag = (chosenTrack[prefItagKey] as? Number)?.toInt()?.takeIf { it > 0 }
+                        ?: (chosenTrack["bestAudioItag"] as? Number)?.toInt()
+                        ?: chosenAudioItag
+                    val vSize = (opt["videoSizeBytes"] as? Number)?.toLong() ?: 0L
+                    val aSize = (chosenTrack[prefBytesKey] as? Number)?.toLong()?.takeIf { it > 0L }
+                        ?: (chosenTrack["bestBytes"] as? Number)?.toLong()
+                        ?: 0L
+                    if (vSize > 0L && aSize > 0L) expBytes = vSize + aSize
+                }
+            }
+
             spec = DownloadTaskSpec(
                 id = id,
                 title = mediaTitle,
@@ -741,19 +983,20 @@ class ShareSheetActivity : Activity() {
                 thumbnailUrl = mediaThumbUrl,
                 mediaKind = "video",
                 format = fmt,
-                qualityLabel = (opt["qualityLabel"] as? String) ?: "720p",
+                qualityLabel = qLabel,
                 resolution = (opt["resolution"] as? Number)?.toInt() ?: 720,
                 bitrateKbps = 0,
                 videoUrl = (opt["videoUrl"] as? String) ?: "",
-                audioUrl = (opt["audioUrl"] as? String) ?: "",
+                audioUrl = chosenAudioUrl,
                 needsMuxing = (opt["needsMuxing"] as? Boolean) ?: false,
                 needsTranscode = false,
                 videoItag = (opt["videoItag"] as? Number)?.toInt() ?: -1,
-                audioItag = (opt["audioItag"] as? Number)?.toInt() ?: -1,
-                expectedBytes = (opt["estimatedBytes"] as? Number)?.toLong() ?: 0L,
+                audioItag = chosenAudioItag,
+                expectedBytes = expBytes,
                 locationMode = prefs.locationMode,
                 wifiOnly = prefs.wifiOnly,
                 notificationsEnabled = prefs.notificationsEnabled,
+                audioTrackKey = trackKey,
             )
         } else {
             val opt = audioOptions.getOrNull(selectedAudioIdx) ?: return
@@ -763,6 +1006,33 @@ class ShareSheetActivity : Activity() {
                 "M4A" -> "audio/mp4"
                 else -> "audio/webm"
             }
+            val baseLabel = (opt["qualityLabel"] as? String) ?: "192 kbps"
+            val qLabel = if (trackTag.isNotEmpty()) "$baseLabel • $trackTag" else baseLabel
+
+            var chosenAudioUrl = (opt["audioUrl"] as? String) ?: ""
+            var chosenAudioItag = (opt["audioItag"] as? Number)?.toInt() ?: -1
+            if (chosenTrack != null) {
+                val trackUrl = when (fmt.uppercase()) {
+                    "M4A" -> (chosenTrack["m4aAudioUrl"] as? String)?.takeIf { it.isNotBlank() }
+                        ?: (chosenTrack["bestAudioUrl"] as? String)
+                    "OPUS" -> (chosenTrack["opusAudioUrl"] as? String)?.takeIf { it.isNotBlank() }
+                        ?: (chosenTrack["bestAudioUrl"] as? String)
+                    else -> (chosenTrack["bestAudioUrl"] as? String)
+                } ?: ""
+                if (trackUrl.isNotBlank()) {
+                    chosenAudioUrl = trackUrl
+                    chosenAudioItag = when (fmt.uppercase()) {
+                        "M4A" -> (chosenTrack["m4aAudioItag"] as? Number)?.toInt()?.takeIf { it > 0 }
+                            ?: (chosenTrack["bestAudioItag"] as? Number)?.toInt()
+                            ?: chosenAudioItag
+                        "OPUS" -> (chosenTrack["opusAudioItag"] as? Number)?.toInt()?.takeIf { it > 0 }
+                            ?: (chosenTrack["bestAudioItag"] as? Number)?.toInt()
+                            ?: chosenAudioItag
+                        else -> (chosenTrack["bestAudioItag"] as? Number)?.toInt() ?: chosenAudioItag
+                    }
+                }
+            }
+
             spec = DownloadTaskSpec(
                 id = id,
                 title = mediaTitle,
@@ -771,19 +1041,20 @@ class ShareSheetActivity : Activity() {
                 thumbnailUrl = mediaThumbUrl,
                 mediaKind = "audio",
                 format = fmt,
-                qualityLabel = (opt["qualityLabel"] as? String) ?: "192 kbps",
+                qualityLabel = qLabel,
                 resolution = 0,
                 bitrateKbps = (opt["bitrateKbps"] as? Number)?.toInt() ?: 192,
                 videoUrl = "",
-                audioUrl = (opt["audioUrl"] as? String) ?: "",
+                audioUrl = chosenAudioUrl,
                 needsMuxing = false,
                 needsTranscode = (opt["needsTranscode"] as? Boolean) ?: false,
                 videoItag = -1,
-                audioItag = (opt["audioItag"] as? Number)?.toInt() ?: -1,
+                audioItag = chosenAudioItag,
                 expectedBytes = (opt["estimatedBytes"] as? Number)?.toLong() ?: 0L,
                 locationMode = prefs.locationMode,
                 wifiOnly = prefs.wifiOnly,
                 notificationsEnabled = prefs.notificationsEnabled,
+                audioTrackKey = trackKey,
             )
         }
 
@@ -794,7 +1065,11 @@ class ShareSheetActivity : Activity() {
 
     private fun enqueuePlaylistAndClose() {
         val baseNow = System.currentTimeMillis()
-        playlistItems.forEachIndexed { idx, item ->
+        val chosen = selectedPlaylistIndices.toList().sorted()
+        var queuedCount = 0
+        chosen.forEachIndexed { idx, itemIdx ->
+            val item = playlistItems.getOrNull(itemIdx) ?: return@forEachIndexed
+            queuedCount++
             val fmt = if (selectedKind == "video") prefs.defaultVideoFormat else prefs.defaultAudioFormat
             val res = if (selectedKind == "video") prefs.defaultVideoRes else 0
             val kbps = if (selectedKind == "audio") prefs.defaultAudioBitrate else 0
@@ -835,13 +1110,14 @@ class ShareSheetActivity : Activity() {
         }
         Toast.makeText(
             this,
-            "Queued ${playlistItems.size} items in background",
+            "Queued $queuedCount items in background",
             Toast.LENGTH_SHORT,
         ).show()
         finish()
     }
 
     private fun dispatchSpec(spec: DownloadTaskSpec, mime: String, nowMs: Long) {
+        NativePrefsStore.saveTaskAudioTrack(this, spec.id, spec.audioTrackKey)
         ShareDbHelper.getInstance(this).insertQueuedTask(spec, mime, nowMs)
         DownloadEventBus.emitDownloadEvent(
             mapOf(
@@ -885,6 +1161,7 @@ class ShareSheetActivity : Activity() {
             putExtra(DownloadForegroundService.EXTRA_LOCATION_MODE, spec.locationMode)
             putExtra(DownloadForegroundService.EXTRA_WIFI_ONLY, spec.wifiOnly)
             putExtra(DownloadForegroundService.EXTRA_NOTIFICATIONS_ENABLED, spec.notificationsEnabled)
+            putExtra(DownloadForegroundService.EXTRA_AUDIO_TRACK_KEY, spec.audioTrackKey)
         }
         ContextCompat.startForegroundService(this, svc)
     }

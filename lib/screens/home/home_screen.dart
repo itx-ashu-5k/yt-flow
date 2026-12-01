@@ -32,11 +32,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   String _selectedVideoFormat = 'MP4';
   String _selectedAudioFormat = 'MP3';
   int _selectedAudioBitrateKbps = 192;
+  String _selectedAudioTrackKey = '';
 
   void _syncDefaults(AnalyzedVideo video) {
     if (_lastVideoUrl == video.url) return;
     _lastVideoUrl = video.url;
     final s = ref.read(settingsProvider);
+    _selectedAudioTrackKey = video.defaultAudioTrack?.trackKey ?? '';
 
     if (video.videoOptions.isNotEmpty) {
       final availRes = video.videoOptions.map((e) => e.resolution).toSet();
@@ -124,7 +126,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return video.audioOptions.isNotEmpty ? video.audioOptions.first : null;
   }
 
+  AudioTrackOption? _currentAudioTrack(AnalyzedVideo video) {
+    if (video.audioTracks.isEmpty) return null;
+    for (final t in video.audioTracks) {
+      if (t.trackKey == _selectedAudioTrackKey) return t;
+    }
+    return video.defaultAudioTrack;
+  }
+
   Future<void> _startDownload(AnalyzedVideo video) async {
+    final track = video.audioTracks.length > 1 ? _currentAudioTrack(video) : null;
+    final trackSuffix =
+        (track != null && !track.isOriginal) ? ' • ${track.label}' : '';
+
     if (_selectedKind == 'video') {
       final opt = _currentVideoOption(video);
       if (opt == null) return;
@@ -133,11 +147,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ref,
         pageUrl: video.url,
         mediaKind: 'video',
-        qualityLabel: opt.qualityLabel,
+        qualityLabel: '${opt.qualityLabel}$trackSuffix',
         format: opt.format,
       );
       if (!proceed || !mounted) return;
-      await ref.read(downloadsProvider.notifier).enqueueVideo(video, opt);
+      await ref
+          .read(downloadsProvider.notifier)
+          .enqueueVideo(video, opt, audioTrack: track);
     } else {
       final opt = _currentAudioOption(video);
       if (opt == null) return;
@@ -146,11 +162,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ref,
         pageUrl: video.url,
         mediaKind: 'audio',
-        qualityLabel: opt.qualityLabel,
+        qualityLabel: '${opt.qualityLabel}$trackSuffix',
         format: opt.format,
       );
       if (!proceed || !mounted) return;
-      await ref.read(downloadsProvider.notifier).enqueueAudio(video, opt);
+      await ref
+          .read(downloadsProvider.notifier)
+          .enqueueAudio(video, opt, audioTrack: track);
     }
   }
 
@@ -350,6 +368,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final audioOptionsForFmt =
         video.audioOptions.where((a) => a.format == _selectedAudioFormat).toList();
     final selectedAudioOpt = _currentAudioOption(video);
+    final selectedTrack =
+        video.audioTracks.length > 1 ? _currentAudioTrack(video) : null;
+    final trackSuffix = (selectedTrack != null && !selectedTrack.isOriginal)
+        ? ' • ${selectedTrack.label}'
+        : '';
 
     return Card(
       child: Padding(
@@ -457,6 +480,37 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 setState(() => _selectedKind = set.first);
               },
             ),
+            if (video.audioTracks.length > 1) ...[
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Icon(Icons.translate_rounded, size: 15, color: c.ink),
+                  const SizedBox(width: 6),
+                  Text(
+                    'Audio Language',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: c.ink,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: video.audioTracks.map((track) {
+                  final selected = selectedTrack?.trackKey == track.trackKey;
+                  return ChoiceChip(
+                    label: Text(track.label),
+                    selected: selected,
+                    onSelected: (_) =>
+                        setState(() => _selectedAudioTrackKey = track.trackKey),
+                  );
+                }).toList(),
+              ),
+            ],
             const SizedBox(height: 14),
             if (_selectedKind == 'video') ...[
               Text(
@@ -521,16 +575,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
               if (selectedVideoOpt != null) ...[
                 const SizedBox(height: 12),
-                _StreamSummaryBox(
-                  title:
-                      '${selectedVideoOpt.qualityLabel} • ${selectedVideoOpt.format}',
-                  subtitle:
-                      'Codec: ${selectedVideoOpt.codec.toUpperCase()} • ${selectedVideoOpt.fps} fps${selectedVideoOpt.needsMuxing ? ' • Auto-Muxed' : ''}',
-                  sizeText: Formatters.bytes(
-                    selectedVideoOpt.estimatedBytes,
-                    estimated: selectedVideoOpt.isEstimatedSize,
-                  ),
-                ),
+                Builder(builder: (_) {
+                  final trackAudioBytes = selectedTrack != null
+                      ? selectedTrack.bytesForVideoContainer(selectedVideoOpt.format)
+                      : 0;
+                  final displayBytes = (selectedTrack != null &&
+                          selectedVideoOpt.videoSizeBytes > 0 &&
+                          trackAudioBytes > 0)
+                      ? selectedVideoOpt.videoSizeBytes + trackAudioBytes
+                      : selectedVideoOpt.estimatedBytes;
+                  return _StreamSummaryBox(
+                    title:
+                        '${selectedVideoOpt.qualityLabel}$trackSuffix • ${selectedVideoOpt.format}',
+                    subtitle:
+                        'Codec: ${selectedVideoOpt.codec.toUpperCase()} • ${selectedVideoOpt.fps} fps${selectedVideoOpt.needsMuxing ? ' • Auto-Muxed' : ''}',
+                    sizeText: Formatters.bytes(
+                      displayBytes,
+                      estimated: selectedVideoOpt.isEstimatedSize,
+                    ),
+                  );
+                }),
               ],
             ] else ...[
               Text(
@@ -591,7 +655,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 const SizedBox(height: 12),
                 _StreamSummaryBox(
                   title:
-                      '${selectedAudioOpt.format} • ${selectedAudioOpt.qualityLabel}',
+                      '${selectedAudioOpt.format} • ${selectedAudioOpt.qualityLabel}$trackSuffix',
                   subtitle: selectedAudioOpt.needsTranscode
                       ? 'Includes ID3 tags & cover art • ${selectedAudioOpt.codec}'
                       : 'Direct native audio • ${selectedAudioOpt.codec.toUpperCase()}',
@@ -614,10 +678,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 _selectedKind == 'video'
                     ? (selectedVideoOpt == null
                         ? 'Unavailable'
-                        : 'Download ${selectedVideoOpt.qualityLabel} (${selectedVideoOpt.format})')
+                        : 'Download ${selectedVideoOpt.qualityLabel} (${selectedVideoOpt.format})$trackSuffix')
                     : (selectedAudioOpt == null
                         ? 'Unavailable'
-                        : 'Download ${selectedAudioOpt.format} (${selectedAudioOpt.qualityLabel})'),
+                        : 'Download ${selectedAudioOpt.format} (${selectedAudioOpt.qualityLabel})$trackSuffix'),
               ),
             ),
           ],

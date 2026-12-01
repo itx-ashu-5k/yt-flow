@@ -1,3 +1,82 @@
+/// Selectable language / dubbed audio track for multi-audio YouTube videos.
+class AudioTrackOption {
+  final String trackKey;
+  final String trackId;
+  final String label;
+  final String languageCode;
+  final bool isOriginal;
+  final bool isAutoDubbed;
+  final String m4aAudioUrl;
+  final int m4aAudioItag;
+  final int m4aBytes;
+  final String opusAudioUrl;
+  final int opusAudioItag;
+  final int opusBytes;
+  final String bestAudioUrl;
+  final int bestAudioItag;
+  final int bestBytes;
+
+  const AudioTrackOption({
+    required this.trackKey,
+    required this.trackId,
+    required this.label,
+    required this.languageCode,
+    required this.isOriginal,
+    required this.isAutoDubbed,
+    required this.m4aAudioUrl,
+    required this.m4aAudioItag,
+    required this.m4aBytes,
+    required this.opusAudioUrl,
+    required this.opusAudioItag,
+    required this.opusBytes,
+    required this.bestAudioUrl,
+    required this.bestAudioItag,
+    required this.bestBytes,
+  });
+
+  factory AudioTrackOption.fromMap(Map<dynamic, dynamic> map) {
+    return AudioTrackOption(
+      trackKey: (map['trackKey'] as String?) ?? 'default',
+      trackId: (map['trackId'] as String?) ?? '',
+      label: (map['label'] as String?) ?? 'Original',
+      languageCode: (map['languageCode'] as String?) ?? '',
+      isOriginal: map['isOriginal'] == true,
+      isAutoDubbed: map['isAutoDubbed'] == true,
+      m4aAudioUrl: (map['m4aAudioUrl'] as String?) ?? '',
+      m4aAudioItag: (map['m4aAudioItag'] as num?)?.toInt() ?? -1,
+      m4aBytes: (map['m4aBytes'] as num?)?.toInt() ?? 0,
+      opusAudioUrl: (map['opusAudioUrl'] as String?) ?? '',
+      opusAudioItag: (map['opusAudioItag'] as num?)?.toInt() ?? -1,
+      opusBytes: (map['opusBytes'] as num?)?.toInt() ?? 0,
+      bestAudioUrl: (map['bestAudioUrl'] as String?) ?? '',
+      bestAudioItag: (map['bestAudioItag'] as num?)?.toInt() ?? -1,
+      bestBytes: (map['bestBytes'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  String audioUrlForContainer(String format) {
+    final upper = format.toUpperCase();
+    if (upper == 'WEBM' || upper == 'OPUS') {
+      return opusAudioUrl.isNotEmpty ? opusAudioUrl : bestAudioUrl;
+    }
+    return m4aAudioUrl.isNotEmpty ? m4aAudioUrl : bestAudioUrl;
+  }
+
+  int audioItagForContainer(String format) {
+    final upper = format.toUpperCase();
+    if (upper == 'WEBM' || upper == 'OPUS') {
+      return opusAudioItag > 0 ? opusAudioItag : bestAudioItag;
+    }
+    return m4aAudioItag > 0 ? m4aAudioItag : bestAudioItag;
+  }
+
+  int bytesForVideoContainer(String format) {
+    if (format.toUpperCase() == 'WEBM' && opusBytes > 0) return opusBytes;
+    if (format.toUpperCase() != 'WEBM' && m4aBytes > 0) return m4aBytes;
+    return bestBytes;
+  }
+}
+
 /// Extracted video stream option ready for download & optional muxing.
 class VideoStreamOption {
   final int resolution;
@@ -13,6 +92,7 @@ class VideoStreamOption {
   final String audioUrl;
   final int videoItag;
   final int audioItag;
+  final int videoSizeBytes;
 
   const VideoStreamOption({
     required this.resolution,
@@ -28,6 +108,7 @@ class VideoStreamOption {
     required this.audioUrl,
     required this.videoItag,
     required this.audioItag,
+    this.videoSizeBytes = 0,
   });
 
   factory VideoStreamOption.fromMap(Map<dynamic, dynamic> map) {
@@ -45,6 +126,7 @@ class VideoStreamOption {
       audioUrl: (map['audioUrl'] as String?) ?? '',
       videoItag: (map['videoItag'] as num?)?.toInt() ?? -1,
       audioItag: (map['audioItag'] as num?)?.toInt() ?? -1,
+      videoSizeBytes: (map['videoSizeBytes'] as num?)?.toInt() ?? 0,
     );
   }
 }
@@ -102,6 +184,7 @@ class AnalyzedVideo {
   final int viewCount;
   final List<VideoStreamOption> videoOptions;
   final List<AudioStreamOption> audioOptions;
+  final List<AudioTrackOption> audioTracks;
 
   const AnalyzedVideo({
     required this.id,
@@ -113,11 +196,21 @@ class AnalyzedVideo {
     required this.viewCount,
     required this.videoOptions,
     required this.audioOptions,
+    this.audioTracks = const [],
   });
+
+  AudioTrackOption? get defaultAudioTrack {
+    if (audioTracks.isEmpty) return null;
+    for (final t in audioTracks) {
+      if (t.isOriginal) return t;
+    }
+    return audioTracks.first;
+  }
 
   factory AnalyzedVideo.fromMap(Map<dynamic, dynamic> map) {
     final rawVideos = (map['videoOptions'] as List?) ?? const [];
     final rawAudios = (map['audioOptions'] as List?) ?? const [];
+    final rawTracks = (map['audioTracks'] as List?) ?? const [];
     return AnalyzedVideo(
       id: (map['id'] as String?) ?? '',
       title: (map['title'] as String?) ?? 'Untitled Video',
@@ -133,6 +226,10 @@ class AnalyzedVideo {
       audioOptions: rawAudios
           .whereType<Map<dynamic, dynamic>>()
           .map(AudioStreamOption.fromMap)
+          .toList(),
+      audioTracks: rawTracks
+          .whereType<Map<dynamic, dynamic>>()
+          .map(AudioTrackOption.fromMap)
           .toList(),
     );
   }

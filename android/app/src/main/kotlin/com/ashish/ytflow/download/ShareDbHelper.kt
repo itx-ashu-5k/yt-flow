@@ -40,6 +40,26 @@ object NativePrefsStore {
             .apply()
     }
 
+    fun saveTaskAudioTrack(context: Context, taskId: String, trackKey: String) {
+        if (taskId.isBlank() || trackKey.isBlank()) return
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .putString("task_track_$taskId", trackKey)
+            .apply()
+    }
+
+    fun loadTaskAudioTrack(context: Context, taskId: String): String {
+        if (taskId.isBlank()) return ""
+        return context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+            .getString("task_track_$taskId", "") ?: ""
+    }
+
+    fun clearTaskAudioTrack(context: Context, taskId: String) {
+        if (taskId.isBlank()) return
+        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+            .remove("task_track_$taskId")
+            .apply()
+    }
+
     fun load(context: Context): NativeUserPrefs {
         val p = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         return NativeUserPrefs(

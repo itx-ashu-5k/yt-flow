@@ -297,6 +297,10 @@ class MainActivity : FlutterActivity() {
                 DownloadForegroundService.EXTRA_NOTIFICATIONS_ENABLED,
                 call.argument<Boolean>("notificationsEnabled") ?: true,
             )
+            putExtra(
+                DownloadForegroundService.EXTRA_AUDIO_TRACK_KEY,
+                call.argument<String>("audioTrackKey") ?: "",
+            )
         }
     }
 

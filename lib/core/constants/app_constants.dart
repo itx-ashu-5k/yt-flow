@@ -3,12 +3,12 @@ class AppConstants {
   AppConstants._();
 
   static const String appName = 'YT Flow';
-  static const String appVersion = '1.3.0';
-  static const int appBuildNumber = 6;
+  static const String appVersion = '1.4.0';
+  static const int appBuildNumber = 7;
   static const String developerName = 'Ashish';
   static const String developerWebsite = 'https://itx-ashu-5k.github.io/CV/';
   static const String updateManifestUrl =
-      'https://raw.githubusercontent.com/itx-ashu-5k/yt-flow-releases/main/version.json';
+      'https://raw.githubusercontent.com/itx-ashu-5k/yt-flow/main/version.json';
   static const String appTagline = 'Lightweight Video & Audio Downloader';
 
   static const List<int> standardVideoResolutions = [

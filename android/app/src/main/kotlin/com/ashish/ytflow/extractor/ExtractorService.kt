@@ -10,6 +10,7 @@ import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
 import org.schabi.newpipe.extractor.playlist.PlaylistInfoItem
 import org.schabi.newpipe.extractor.search.SearchInfo
+import org.schabi.newpipe.extractor.stream.AudioTrackType
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
@@ -302,6 +303,7 @@ object ExtractorService {
         isAudioOnly: Boolean,
         preferredVideoItag: Int,
         preferredAudioItag: Int,
+        preferredAudioTrackKey: String = "",
     ): Pair<String?, String?> {
         ensureInitialized()
         val bundle = try {
@@ -317,6 +319,7 @@ object ExtractorService {
             isAudioOnly = isAudioOnly,
             preferredVideoItag = preferredVideoItag,
             preferredAudioItag = preferredAudioItag,
+            preferredAudioTrackKey = preferredAudioTrackKey,
         )
     }
 
@@ -367,6 +370,25 @@ object ExtractorService {
                     stream.bitrate > 0 -> stream.bitrate
                     else -> 128_000
                 }
+                val rawTrackId = stream.audioTrackId ?: ""
+                val trackType = stream.audioTrackType
+                val isDescriptive = trackType == AudioTrackType.DESCRIPTIVE
+                val isAutoDub = stream.audioTrackName?.contains("auto", ignoreCase = true) == true
+                val isOriginal = when {
+                    trackType == AudioTrackType.ORIGINAL -> true
+                    trackType != null -> false
+                    rawTrackId.isBlank() -> true
+                    stream.audioTrackName?.contains("original", ignoreCase = true) == true -> true
+                    else -> false
+                }
+                val (trackKey, trackLabel, langCode) = InnertubeFallbackExtractor.buildTrackKeyAndLabel(
+                    rawTrackId = rawTrackId,
+                    rawTrackName = stream.audioTrackName,
+                    langCodeRaw = stream.audioLocale?.language,
+                    isOriginal = isOriginal,
+                    isDescriptive = isDescriptive,
+                    isAutoDubbed = isAutoDub,
+                )
                 NormalizedAudioStream(
                     url = stream.content,
                     itag = stream.itag,
@@ -375,6 +397,13 @@ object ExtractorService {
                     codec = stream.codec ?: if (fmtKind == "OPUS") "opus" else "aac",
                     bitrate = br,
                     contentLength = stream.itagItem?.contentLength ?: -1L,
+                    trackId = rawTrackId,
+                    trackKey = trackKey,
+                    trackLabel = trackLabel,
+                    languageCode = langCode,
+                    isOriginal = isOriginal,
+                    isDescriptive = isDescriptive,
+                    isAutoDubbed = isAutoDub,
                 )
             }
 
@@ -392,19 +421,29 @@ object ExtractorService {
     }
 
     private fun buildStreamMapFromBundle(bundle: NormalizedMediaBundle): Map<String, Any?> {
-        val bestM4aAudio = pickBestNormalizedAudio(bundle.audios, setOf("M4A"))
-        val bestOpusAudio = pickBestNormalizedAudio(bundle.audios, setOf("OPUS"))
-        val fallbackAnyAudio = bestM4aAudio ?: bestOpusAudio ?: bundle.audios.maxByOrNull { it.bitrate }
+        val audioTracks = buildAudioTracksFromBundle(bundle.audios, bundle.durationSeconds)
+        val defaultTrackKey = (audioTracks.firstOrNull()?.get("trackKey") as? String) ?: ""
+        val defaultTrackAudios = if (defaultTrackKey.isNotBlank()) {
+            bundle.audios.filter { it.trackKey == defaultTrackKey }.ifEmpty { bundle.audios }
+        } else {
+            bundle.audios
+        }
+
+        val bestM4aAudio = pickBestNormalizedAudio(defaultTrackAudios, setOf("M4A"))
+        val bestOpusAudio = pickBestNormalizedAudio(defaultTrackAudios, setOf("OPUS"))
+        val fallbackAnyAudio =
+            bestM4aAudio ?: bestOpusAudio ?: defaultTrackAudios.maxByOrNull { it.bitrate }
 
         val videoOptions = buildVideoOptionsFromBundle(
             videos = bundle.videos,
             durationSec = bundle.durationSeconds,
             bestM4aAudio = bestM4aAudio,
             bestOpusAudio = bestOpusAudio,
+            preferAdaptive = audioTracks.size > 1,
         )
 
         val audioOptions = buildAudioOptionsFromBundle(
-            audioStreams = bundle.audios,
+            audioStreams = defaultTrackAudios,
             durationSec = bundle.durationSeconds,
             bestM4aAudio = bestM4aAudio,
             fallbackAnyAudio = fallbackAnyAudio,
@@ -421,7 +460,70 @@ object ExtractorService {
             "viewCount" to bundle.viewCount,
             "videoOptions" to videoOptions,
             "audioOptions" to audioOptions,
+            "audioTracks" to audioTracks,
         )
+    }
+
+    private fun buildAudioTracksFromBundle(
+        audios: List<NormalizedAudioStream>,
+        durationSec: Long,
+    ): List<Map<String, Any?>> {
+        if (audios.isEmpty()) return emptyList()
+        val grouped = audios.groupBy { it.trackKey }
+        val sortedGroups = grouped.values.sortedWith(
+            compareByDescending<List<NormalizedAudioStream>> { grp -> grp.any { it.isOriginal } }
+                .thenBy { grp -> grp.all { it.isDescriptive } }
+                .thenBy { grp -> grp.all { it.isAutoDubbed } }
+                .thenBy { grp -> grp.first().trackLabel.lowercase() },
+        )
+
+        return sortedGroups.map { group ->
+            val rep = group.first()
+            val bestM4a = pickBestNormalizedAudio(group, setOf("M4A"))
+            val bestOpus = pickBestNormalizedAudio(group, setOf("OPUS"))
+            val bestAny = bestM4a ?: bestOpus ?: group.maxByOrNull { it.bitrate } ?: rep
+            val (bestBytes, bestEst) = estimateStreamSize(
+                contentLength = bestAny.contentLength,
+                bitrateBps = bestAny.bitrate.toLong(),
+                durationSec = durationSec,
+            )
+            val (m4aBytes, _) = if (bestM4a != null) {
+                estimateStreamSize(bestM4a.contentLength, bestM4a.bitrate.toLong(), durationSec)
+            } else {
+                Pair(0L, true)
+            }
+            val (opusBytes, _) = if (bestOpus != null) {
+                estimateStreamSize(bestOpus.contentLength, bestOpus.bitrate.toLong(), durationSec)
+            } else {
+                Pair(0L, true)
+            }
+
+            mapOf(
+                "trackKey" to rep.trackKey,
+                "trackId" to rep.trackId,
+                "label" to rep.trackLabel,
+                "languageCode" to rep.languageCode,
+                "isOriginal" to group.any { it.isOriginal },
+                "isAutoDubbed" to group.all { it.isAutoDubbed },
+                "m4aAudioUrl" to (bestM4a?.url ?: ""),
+                "m4aAudioItag" to (bestM4a?.itag ?: -1),
+                "m4aBytes" to m4aBytes,
+                "m4aCodec" to (bestM4a?.codec ?: ""),
+                "m4aBitrate" to (bestM4a?.bitrate ?: 0),
+                "opusAudioUrl" to (bestOpus?.url ?: ""),
+                "opusAudioItag" to (bestOpus?.itag ?: -1),
+                "opusBytes" to opusBytes,
+                "opusCodec" to (bestOpus?.codec ?: ""),
+                "opusBitrate" to (bestOpus?.bitrate ?: 0),
+                "bestAudioUrl" to bestAny.url,
+                "bestAudioItag" to bestAny.itag,
+                "bestSourceMime" to bestAny.sourceMime,
+                "bestCodec" to bestAny.codec,
+                "bestBitrate" to bestAny.bitrate,
+                "bestBytes" to bestBytes,
+                "bestIsEstimated" to bestEst,
+            )
+        }
     }
 
     private fun selectFreshStreamsFromBundle(
@@ -431,10 +533,20 @@ object ExtractorService {
         isAudioOnly: Boolean,
         preferredVideoItag: Int,
         preferredAudioItag: Int,
+        preferredAudioTrackKey: String = "",
     ): Pair<String?, String?> {
-        val allAudio = bundle.audios
+        val trackFiltered = if (preferredAudioTrackKey.isNotBlank()) {
+            bundle.audios.filter {
+                it.trackKey == preferredAudioTrackKey ||
+                    it.trackId.equals(preferredAudioTrackKey, ignoreCase = true) ||
+                    it.languageCode.equals(preferredAudioTrackKey, ignoreCase = true)
+            }.ifEmpty { bundle.audios }
+        } else {
+            bundle.audios
+        }
+
         if (isAudioOnly) {
-            val byItag = allAudio.firstOrNull { preferredAudioItag > 0 && it.itag == preferredAudioItag }
+            val byItag = trackFiltered.firstOrNull { preferredAudioItag > 0 && it.itag == preferredAudioItag }
             if (byItag != null) return Pair(null, byItag.url)
 
             val wantedKinds = when (targetFormat.uppercase()) {
@@ -442,8 +554,8 @@ object ExtractorService {
                 "OPUS" -> setOf("OPUS")
                 else -> setOf("M4A", "OPUS")
             }
-            val matched = pickBestNormalizedAudio(allAudio, wantedKinds)
-                ?: allAudio.maxByOrNull { it.bitrate }
+            val matched = pickBestNormalizedAudio(trackFiltered, wantedKinds)
+                ?: trackFiltered.maxByOrNull { it.bitrate }
             return Pair(null, matched?.url)
         }
 
@@ -453,20 +565,20 @@ object ExtractorService {
             val wantedFormat = if (isWebM) "WebM" else "MP4"
             bundle.videos
                 .filter { it.height == targetHeight && it.formatName.equals(wantedFormat, ignoreCase = true) }
-                .sortedByDescending { normalizedVideoScore(it, isWebM) }
+                .sortedByDescending { normalizedVideoScore(it, isWebM, preferAdaptive = preferredAudioTrackKey.isNotBlank()) }
                 .firstOrNull()
         }
 
         if (chosenVideo == null) return Pair(null, null)
-        if (!chosenVideo.isVideoOnly) {
+        if (!chosenVideo.isVideoOnly && preferredAudioTrackKey.isBlank()) {
             return Pair(chosenVideo.url, null)
         }
 
-        val audioByItag = allAudio.firstOrNull { preferredAudioItag > 0 && it.itag == preferredAudioItag }
+        val audioByItag = trackFiltered.firstOrNull { preferredAudioItag > 0 && it.itag == preferredAudioItag }
         val chosenAudio = audioByItag ?: if (chosenVideo.formatName.equals("WebM", ignoreCase = true)) {
-            pickBestNormalizedAudio(allAudio, setOf("OPUS"))
+            pickBestNormalizedAudio(trackFiltered, setOf("OPUS"))
         } else {
-            pickBestNormalizedAudio(allAudio, setOf("M4A"))
+            pickBestNormalizedAudio(trackFiltered, setOf("M4A"))
         }
         return Pair(chosenVideo.url, chosenAudio?.url)
     }
@@ -476,6 +588,7 @@ object ExtractorService {
         durationSec: Long,
         bestM4aAudio: NormalizedAudioStream?,
         bestOpusAudio: NormalizedAudioStream?,
+        preferAdaptive: Boolean = false,
     ): List<Map<String, Any?>> {
         val byKey = linkedMapOf<String, MutableList<NormalizedVideoStream>>()
         for (stream in videos) {
@@ -499,8 +612,8 @@ object ExtractorService {
                         true
                     }
                 }
-                .maxByOrNull { normalizedVideoScore(it, isWebM) }
-                ?: list.maxByOrNull { normalizedVideoScore(it, isWebM) }
+                .maxByOrNull { normalizedVideoScore(it, isWebM, preferAdaptive) }
+                ?: list.maxByOrNull { normalizedVideoScore(it, isWebM, preferAdaptive) }
                 ?: continue
 
             val h = best.height
@@ -547,6 +660,8 @@ object ExtractorService {
                     "audioUrl" to (pairedAudio?.url ?: ""),
                     "videoItag" to best.itag,
                     "audioItag" to (pairedAudio?.itag ?: -1),
+                    "videoSizeBytes" to vSize,
+                    "videoSizeEstimated" to vEstimated,
                 ),
             )
         }
@@ -660,9 +775,16 @@ object ExtractorService {
             .maxByOrNull { it.bitrate }
     }
 
-    private fun normalizedVideoScore(stream: NormalizedVideoStream, isWebM: Boolean): Long {
+    private fun normalizedVideoScore(
+        stream: NormalizedVideoStream,
+        isWebM: Boolean,
+        preferAdaptive: Boolean = false,
+    ): Long {
         val codec = stream.codec.lowercase()
         val codecPriority = when {
+            preferAdaptive && stream.isVideoOnly && !isWebM && codec.startsWith("avc") -> 40_000_000L
+            preferAdaptive && stream.isVideoOnly && isWebM && codec.startsWith("vp9") -> 35_000_000L
+            preferAdaptive && stream.isVideoOnly -> 32_000_000L
             !isWebM && codec.startsWith("avc") -> 30_000_000L
             !isWebM && !stream.isVideoOnly -> 25_000_000L
             !isWebM && (codec.startsWith("hev") || codec.startsWith("hvc")) -> 20_000_000L

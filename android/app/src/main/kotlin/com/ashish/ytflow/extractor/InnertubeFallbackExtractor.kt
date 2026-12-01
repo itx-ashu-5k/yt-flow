@@ -31,6 +31,13 @@ internal data class NormalizedAudioStream(
     val codec: String,
     val bitrate: Int,
     val contentLength: Long,
+    val trackId: String = "",
+    val trackKey: String = "default",
+    val trackLabel: String = "Original",
+    val languageCode: String = "",
+    val isOriginal: Boolean = true,
+    val isDescriptive: Boolean = false,
+    val isAutoDubbed: Boolean = false,
 )
 
 internal data class NormalizedMediaBundle(
@@ -77,6 +84,47 @@ internal object InnertubeFallbackExtractor {
             if (!found.isNullOrBlank()) return found
         }
         return null
+    }
+
+    fun buildTrackKeyAndLabel(
+        rawTrackId: String,
+        rawTrackName: String?,
+        langCodeRaw: String?,
+        isOriginal: Boolean,
+        isDescriptive: Boolean,
+        isAutoDubbed: Boolean,
+    ): Triple<String, String, String> {
+        val lang = (langCodeRaw?.takeIf { it.isNotBlank() }
+            ?: rawTrackId.substringBefore('.').substringBefore('-').takeIf { it.isNotBlank() }
+            ?: "").lowercase()
+
+        val displayLang = when {
+            !rawTrackName.isNullOrBlank() -> rawTrackName.trim()
+            lang.isNotBlank() -> Locale.forLanguageTag(lang)
+                .getDisplayLanguage(Locale.ENGLISH)
+                .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ENGLISH) else it.toString() }
+                .ifBlank { lang.uppercase() }
+            else -> "Original"
+        }
+
+        val label = when {
+            isOriginal && !displayLang.contains("original", ignoreCase = true) ->
+                "$displayLang (Original)"
+            isDescriptive && !displayLang.contains("descriptive", ignoreCase = true) ->
+                "$displayLang (Audio Desc)"
+            isAutoDubbed && !displayLang.contains("dub", ignoreCase = true) ->
+                "$displayLang (Auto-Dub)"
+            else -> displayLang
+        }
+
+        val key = if (lang.isNotBlank()) {
+            "$lang|$isOriginal|$isDescriptive|$isAutoDubbed"
+        } else if (rawTrackId.isNotBlank()) {
+            rawTrackId.lowercase()
+        } else {
+            "default"
+        }
+        return Triple(key, label, lang)
     }
 
     fun fetchFallbackBundle(videoId: String): NormalizedMediaBundle {
@@ -340,6 +388,28 @@ internal object InnertubeFallbackExtractor {
                     else -> "OTHER"
                 }
                 val effectiveBr = if (avgBitrate > 0) avgBitrate else if (bitrate > 0) bitrate else 128_000
+                val trackObj = item.optJSONObject("audioTrack")
+                val rawTrackId = trackObj?.optString("id") ?: ""
+                val displayName = trackObj?.optString("displayName") ?: ""
+                val xtags = item.optString("xtags")
+                val isAutoDub = (trackObj?.optBoolean("isAutoDubbed", false) == true) ||
+                    xtags.contains("dubbed-auto", ignoreCase = true)
+                val isDescriptive = xtags.contains("acont=descriptive", ignoreCase = true) ||
+                    displayName.contains("descriptive", ignoreCase = true)
+                val isOrig = rawTrackId.isBlank() ||
+                    xtags.contains("acont=original", ignoreCase = true) ||
+                    displayName.contains("original", ignoreCase = true) ||
+                    (trackObj?.optBoolean("audioIsDefault", false) == true && !isAutoDub && !xtags.contains("acont=dubbed", ignoreCase = true))
+
+                val (trackKey, trackLabel, langCode) = buildTrackKeyAndLabel(
+                    rawTrackId = rawTrackId,
+                    rawTrackName = displayName,
+                    langCodeRaw = null,
+                    isOriginal = isOrig,
+                    isDescriptive = isDescriptive,
+                    isAutoDubbed = isAutoDub,
+                )
+
                 outAudios.add(
                     NormalizedAudioStream(
                         url = resolvedUrl,
@@ -349,6 +419,13 @@ internal object InnertubeFallbackExtractor {
                         codec = codec.ifBlank { if (formatKind == "OPUS") "opus" else "aac" },
                         bitrate = effectiveBr,
                         contentLength = contentLength,
+                        trackId = rawTrackId,
+                        trackKey = trackKey,
+                        trackLabel = trackLabel,
+                        languageCode = langCode,
+                        isOriginal = isOrig,
+                        isDescriptive = isDescriptive,
+                        isAutoDubbed = isAutoDub,
                     ),
                 )
             }
