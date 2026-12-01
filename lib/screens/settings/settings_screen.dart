@@ -12,6 +12,7 @@ import '../../services/native_bridge.dart';
 import 'about_screen.dart';
 import 'privacy_policy_screen.dart';
 import 'pro_upgrade_screen.dart';
+import 'referral_screen.dart';
 import 'storage_management_screen.dart';
 
 /// Tab 4: Full Settings screen covering Theme, Defaults, Network, Storage, and Developer Info.
@@ -103,6 +104,27 @@ class SettingsScreen extends ConsumerWidget {
                       ),
                     ],
                   ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Card(
+                child: ListTile(
+                  leading: Icon(Icons.card_giftcard_rounded, color: c.ink),
+                  title: const Text(
+                    'Refer 5 Friends • Get Lifetime Free',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    'Your Code: ${settings.referralCode} • Share in college & friend groups',
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ReferralScreen(),
+                      ),
+                    );
+                  },
                 ),
               ),
               const SizedBox(height: 18),

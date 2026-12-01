@@ -34,6 +34,8 @@ class AppSettings {
   final bool notificationsEnabled;
   final bool autoDetectClipboard;
   final int ignoredUpdateVersionCode;
+  final String referralCode;
+  final String referredByCode;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
@@ -47,6 +49,8 @@ class AppSettings {
     this.notificationsEnabled = true,
     this.autoDetectClipboard = true,
     this.ignoredUpdateVersionCode = 0,
+    this.referralCode = '',
+    this.referredByCode = '',
   });
 
   AppSettings copyWith({
@@ -61,6 +65,8 @@ class AppSettings {
     bool? notificationsEnabled,
     bool? autoDetectClipboard,
     int? ignoredUpdateVersionCode,
+    String? referralCode,
+    String? referredByCode,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -75,6 +81,8 @@ class AppSettings {
       autoDetectClipboard: autoDetectClipboard ?? this.autoDetectClipboard,
       ignoredUpdateVersionCode:
           ignoredUpdateVersionCode ?? this.ignoredUpdateVersionCode,
+      referralCode: referralCode ?? this.referralCode,
+      referredByCode: referredByCode ?? this.referredByCode,
     );
   }
 }

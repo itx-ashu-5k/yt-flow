@@ -207,6 +207,29 @@ class MainActivity : FlutterActivity() {
                 val title = call.argument<String>("title") ?: "YT Flow Media"
                 result.success(MediaStorageHelper.shareFile(this, uri, mime, title))
             }
+            "shareText" -> {
+                val text = call.argument<String>("text") ?: ""
+                val subject = call.argument<String>("subject") ?: "YT Flow"
+                val ok = if (text.isBlank()) {
+                    false
+                } else {
+                    try {
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, subject)
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        }
+                        val chooser = Intent.createChooser(sendIntent, subject).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(chooser)
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                }
+                result.success(ok)
+            }
             "deleteFile" -> {
                 val uri = call.argument<String>("uri") ?: ""
                 activityScope.launch {

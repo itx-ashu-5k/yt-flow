@@ -6,8 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../providers/pro_provider.dart';
+import '../../providers/settings_provider.dart';
 import '../../services/native_bridge.dart';
 import '../../widgets/upi_qr_card.dart';
+import 'referral_screen.dart';
 
 enum _ProPlanTier {
   monthly('Monthly', AppConstants.proMonthlyPriceInr, '/ month', '30 days validity'),
@@ -42,19 +44,40 @@ class _ProUpgradeScreenState extends ConsumerState<ProUpgradeScreen> {
   String? _statusMessage;
   bool _statusIsError = false;
   final TextEditingController _keyController = TextEditingController();
+  late final TextEditingController _referralController;
+
+  @override
+  void initState() {
+    super.initState();
+    final savedRef = ref.read(settingsProvider).referredByCode;
+    _referralController = TextEditingController(text: savedRef);
+  }
 
   @override
   void dispose() {
     _keyController.dispose();
+    _referralController.dispose();
     super.dispose();
   }
 
+  String get _effectiveReferralCode =>
+      AppConstants.normalizeReferralCode(_referralController.text);
+
+  String _upiPaymentNote() {
+    final refCode = _effectiveReferralCode;
+    return refCode.isNotEmpty
+        ? 'YT Flow ${_selectedTier.title} [Ref:$refCode]'
+        : 'YT Flow ${_selectedTier.title} Pro';
+  }
+
   Future<void> _payViaUpi() async {
+    final refCode = _effectiveReferralCode;
+    await ref.read(settingsProvider.notifier).setReferredByCode(refCode);
     final ok = await NativeBridge.instance.openUpiPayment(
       upiId: AppConstants.upiId,
       payeeName: AppConstants.upiPayeeName,
       amount: _selectedTier.priceInr.toString(),
-      note: 'YT Flow ${_selectedTier.title} Pro',
+      note: _upiPaymentNote(),
     );
     if (!ok && mounted) {
       setState(() {
@@ -77,8 +100,19 @@ class _ProUpgradeScreenState extends ConsumerState<ProUpgradeScreen> {
   }
 
   Future<void> _openTelegram() async {
-    final ok =
-        await NativeBridge.instance.openExternalUrl(AppConstants.supportTelegramUrl);
+    final refCode = _effectiveReferralCode;
+    await ref.read(settingsProvider.notifier).setReferredByCode(refCode);
+    final url = AppConstants.buildProPaymentTelegramUrl(
+      planTitle: _selectedTier.title,
+      priceInr: _selectedTier.priceInr,
+      referralCode: refCode,
+    );
+    var ok = await NativeBridge.instance.openExternalUrl(url);
+    if (!ok) {
+      ok = await NativeBridge.instance.openExternalUrl(
+        AppConstants.supportTelegramUrl,
+      );
+    }
     if (!ok && mounted) {
       setState(() {
         _statusIsError = true;
@@ -156,7 +190,7 @@ class _ProUpgradeScreenState extends ConsumerState<ProUpgradeScreen> {
     final pro = ref.watch(proProvider);
     final upiUri = AppConstants.buildUpiUri(
       amount: _selectedTier.priceInr.toString(),
-      note: 'YT Flow ${_selectedTier.title} Pro',
+      note: _upiPaymentNote(),
     );
 
     final expiryLabel = pro.isLifetime
@@ -288,6 +322,27 @@ class _ProUpgradeScreenState extends ConsumerState<ProUpgradeScreen> {
               ),
             ),
           ),
+          const SizedBox(height: 12),
+          Card(
+            child: ListTile(
+              leading: Icon(Icons.card_giftcard_rounded, color: c.ink),
+              title: const Text(
+                'Get Lifetime Pro FREE (5 Referrals)',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: const Text(
+                'Apne 5 doston ko Pro dilwao aur Lifetime Key bilkul free paao',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const ReferralScreen(),
+                  ),
+                );
+              },
+            ),
+          ),
           const SizedBox(height: 16),
           Text(
             '1. Choose a Pro Plan',
@@ -393,6 +448,18 @@ class _ProUpgradeScreenState extends ConsumerState<ProUpgradeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  TextField(
+                    controller: _referralController,
+                    textCapitalization: TextCapitalization.characters,
+                    onChanged: (_) => setState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: "Friend's Referral Code (Optional)",
+                      hintText: 'YTF-XXXXXX',
+                      helperText:
+                          'Credits your friend (5 Pro referrals = Free Lifetime Key)',
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                   FilledButton.icon(
                     onPressed: _payViaUpi,
                     icon: const Icon(Icons.account_balance_wallet_outlined, size: 19),

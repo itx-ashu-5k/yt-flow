@@ -1,0 +1,496 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>YT Flow APK — Ad-Free YouTube Video, Dubbed Audio &amp; MP3 Downloader for Android</title>
+  <meta name="description" content="Download YT Flow official APK for Android (20 MB, 100% ad-free &amp; open source). Save YouTube videos in 1080p, 2K &amp; 4K, pick Hindi or English dubbed audio tracks, batch download selective playlists, and extract 320kbps MP3 with album art.">
+  <meta name="keywords" content="YT Flow, YT Flow APK, YouTube video downloader app, YouTube downloader Android no ads, YouTube MP3 downloader 320kbps Android, Hindi dubbed YouTube video downloader APK, YouTube playlist downloader Android, Snaptube VidMate open source alternative">
+  <meta name="author" content="Ashish Sharma">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <link rel="canonical" href="https://itx-ashu-5k.github.io/yt-flow/">
+
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <link rel="apple-touch-icon" href="assets/yt-flow-logo.jpg">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#09090B">
+
+  <!-- Open Graph / WhatsApp / Telegram Preview -->
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="YT Flow">
+  <meta property="og:title" content="YT Flow — Ad-Free YouTube Video, Hindi Dubbed &amp; MP3 Downloader APK">
+  <meta property="og:description" content="Zero ads, 20 MB lightweight open-source Android app. 1080p/4K video, Multi-Audio dubbed language selector, selective batch playlists &amp; 320kbps MP3.">
+  <meta property="og:url" content="https://itx-ashu-5k.github.io/yt-flow/">
+  <meta property="og:image" content="https://itx-ashu-5k.github.io/yt-flow/assets/yt-flow-logo.jpg">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="YT Flow APK — Ad-Free YouTube Video &amp; MP3 Downloader for Android">
+  <meta name="twitter:description" content="Download 1080p/4K videos, choose Hindi/English dubbed tracks, save batch playlists &amp; 320kbps MP3s cleanly.">
+  <meta name="twitter:image" content="https://itx-ashu-5k.github.io/yt-flow/assets/yt-flow-logo.jpg">
+
+  <link rel="stylesheet" href="css/style.css">
+
+  <!-- Structured Data for Google Search Rich Results -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "YT Flow",
+        "operatingSystem": "Android 8.0+",
+        "applicationCategory": "MultimediaApplication",
+        "softwareVersion": "1.6.0",
+        "fileSize": "20MB",
+        "url": "https://itx-ashu-5k.github.io/yt-flow/",
+        "downloadUrl": "https://github.com/itx-ashu-5k/yt-flow/releases/latest",
+        "author": {
+          "@type": "Person",
+          "name": "Ashish Sharma",
+          "url": "https://itx-ashu-5k.github.io/CV/"
+        },
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "INR"
+        },
+        "description": "Lightweight, 100% ad-free open-source YouTube video and MP3 downloader APK for Android featuring 4K downloads, Hindi/English dubbed multi-audio track selection, and selective batch playlist downloads."
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Is YT Flow APK free and safe to install on Android?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Up to 1080p MP4/WebM videos, Original audio tracks, and 320kbps MP3/M4A/OPUS downloads are completely free with zero banner or popup ads. YT Flow is open source on GitHub with public CI builds signed directly from GitHub Actions."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How can I download a YouTube video with Hindi dubbed audio?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Paste any multi-language YouTube video link or share it from YouTube into YT Flow Pro, choose your resolution, and pick Hindi, English, or Original under Audio Track Language before downloading."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does the Refer 5 Friends get Free Lifetime Pro deal work?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Share your unique YT Flow referral link or code (YTF-XXXX) with friends or college groups. When 5 friends activate any Pro plan (Monthly Rs 29, Yearly Rs 199, or Lifetime Rs 299) using your code, contact @Developer_ashish_007 on Telegram to receive your Lifetime Pro license key free."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Why is YT Flow not listed on Google Play Store?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Google Play policy prohibits third-party YouTube downloader apps. Like NewPipe and Seal, YT Flow distributes verified signed APKs directly via GitHub Releases with built-in in-app updates."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does 1-Tap Pro Key Activation work?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Copy the YTF1 license key message sent by @Developer_ashish_007 on Telegram or Email and open YT Flow. The app detects the key from your clipboard automatically and shows a 1-Tap Activate dialog."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <!-- Incoming Referral Notice -->
+  <div id="invite-banner" class="invite-banner" hidden>
+    Invited via Referral Code <span id="invite-banner-code" class="invite-code-pill">YTF-XXXXXX</span> — your Pro checkout automatically credits your friend toward a Free Lifetime Key.
+  </div>
+
+  <!-- Sticky Header -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#top" class="brand">
+        <img src="assets/yt-flow-logo.jpg" alt="YT Flow Logo" class="brand-mark" width="34" height="34">
+        <span>YT Flow</span>
+      </a>
+      <nav class="nav-links" aria-label="Main navigation">
+        <a href="#features">Features</a>
+        <a href="#compare">Compare</a>
+        <a href="#referral">Refer &amp; Earn Free</a>
+        <a href="#pro">Pro Plans</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <div class="header-actions">
+        <button type="button" id="theme-toggle" class="icon-btn" aria-label="Toggle theme">☾</button>
+        <a id="header-download-btn" href="https://github.com/itx-ashu-5k/yt-flow/releases/latest" class="btn btn-primary btn-sm">Download APK</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="eyebrow">
+            <span>Android 8.0+</span>
+            <span>•</span>
+            <span id="hero-version-text">Latest v1.6.0 • ~20 MB</span>
+          </div>
+          <h1>Fast, Ad-Free YouTube Video &amp; MP3 Downloader APK for Android</h1>
+          <p class="hero-sub">
+            Tired of popups, fake download buttons, and 70 MB spyware apps? Save YouTube videos up to 4K, switch Hindi or English dubbed audio tracks, batch-download selective playlists, and save studio 320kbps MP3s with embedded cover art — built cleanly in monochrome Black &amp; White.
+          </p>
+          <div class="hero-cta-row">
+            <a id="download-apk-btn" href="https://github.com/itx-ashu-5k/yt-flow/releases/latest" class="btn btn-primary">Download Official APK (Free)</a>
+            <a href="https://github.com/itx-ashu-5k/yt-flow" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">Public GitHub Source</a>
+          </div>
+          <div class="hero-meta">
+            <span>✓ 0 Ads &amp; 0 Trackers</span>
+            <span>✓ In-App Auto Updates</span>
+            <span>✓ Works on Android 8–15</span>
+            <span><a id="download-universal-btn" href="https://github.com/itx-ashu-5k/yt-flow/releases/latest" style="text-decoration: underline;">Universal APK</a></span>
+          </div>
+        </div>
+
+        <!-- Pure CSS Monochrome App Showcase Card -->
+        <aside class="phone-frame" aria-label="YT Flow app interface preview">
+          <div class="phone-topbar">
+            <span>YT Flow v1.6</span>
+            <span class="phone-pill">AD-FREE</span>
+          </div>
+          <div class="mock-card">
+            <div class="mock-title">Video Quality &amp; Audio Track</div>
+            <div class="mock-desc">Foreign creator dubbed tracks ready offline</div>
+            <div class="mock-chips">
+              <span class="mock-chip">720p</span>
+              <span class="mock-chip">1080p Free</span>
+              <span class="mock-chip active">4K Ultra-HD</span>
+              <span class="mock-chip active">Hindi Dubbed</span>
+              <span class="mock-chip">English</span>
+            </div>
+          </div>
+          <div class="mock-card">
+            <div class="mock-title">Selective Batch Playlist (3 / 12 picked)</div>
+            <div class="mock-desc">☑ Lecture 01 • ☑ Lecture 04 • ☑ Full MP3 320k</div>
+          </div>
+          <div class="mock-card" style="margin-bottom:0;">
+            <div class="mock-title">1-Tap Pro Clipboard Detection</div>
+            <div class="mock-desc">Copy key from Telegram → open YT Flow → Tap once to unlock.</div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- Trust Strip -->
+    <section class="trust-strip" aria-label="Trust metrics">
+      <div class="container trust-items">
+        <span>20 MB Tiny Footprint</span>
+        <span>Multi-Audio Dubbed Selector</span>
+        <span>6-Worker Fast Engine</span>
+        <span>MP3 320kbps + ID3 Artwork</span>
+        <span>Open-Source Signed Releases</span>
+      </div>
+    </section>
+
+    <!-- Features Section -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-kicker">Why Users Switch To YT Flow</span>
+          <h2>Everything heavy downloader apps break — done cleanly</h2>
+          <p>Engineered natively with Flutter, Kotlin, NewPipeExtractor, MediaCodec, Android MediaMuxer, and LAME MP3.</p>
+        </div>
+        <div class="grid-3">
+          <article class="card">
+            <div class="card-icon">4K</div>
+            <h3>144p–1080p Free • Up to 4K Pro</h3>
+            <p>Streamlined muxing with automatic audio-video sync and 6-worker parallel downloading for blazing speeds on Wi-Fi or 4G/5G.</p>
+          </article>
+          <article class="card">
+            <div class="card-icon">अA</div>
+            <h3>Hindi &amp; Multi-Audio Selector</h3>
+            <p>Download global creator videos in the exact dubbed language you want (Hindi, English, Tamil, Spanish, or Original audio).</p>
+          </article>
+          <article class="card">
+            <div class="card-icon">☑</div>
+            <h3>Selective Batch Playlists</h3>
+            <p>Never waste mobile data downloading 80 unwanted clips. Checkmark only the exact videos or songs you need inside a playlist.</p>
+          </article>
+          <article class="card">
+            <div class="card-icon">♫</div>
+            <h3>Studio MP3 320kbps + Cover Art</h3>
+            <p>Saves crisp MP3 (64–320 kbps), M4A, or OPUS tracks with clean ID3 title/artist metadata and auto-converted JPEG album art.</p>
+          </article>
+          <article class="card">
+            <div class="card-icon">↗</div>
+            <h3>Share Sheet Without Leaving YouTube</h3>
+            <p>Tap Share inside YouTube → choose YT Flow to open an instant transparent mini download sheet directly over YouTube.</p>
+          </article>
+          <article class="card">
+            <div class="card-icon">⚡</div>
+            <h3>Zero Ads + 1-Tap Pro Activation</h3>
+            <p>No popunders, no gambling banners, and no manual copy-paste struggle — copied YTF1 keys activate with one tap from clipboard.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Comparison Table -->
+    <section id="compare" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-kicker">Side-By-Side Comparison</span>
+          <h2>YT Flow vs bloated downloader apps &amp; ad-filled websites</h2>
+          <p>Why thousands leave ad-heavy apps and risky web converters behind.</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Feature</th>
+                <th class="col-hl">YT Flow</th>
+                <th>Typical APK Apps (Snaptube / VidMate)</th>
+                <th>Web Converters (Y2Mate / SaveFrom)</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Popup &amp; Notification Ads</td>
+                <td class="col-hl">0 Ads Forever</td>
+                <td>Constant popups &amp; spam notifications</td>
+                <td>Aggressive redirects &amp; fake tabs</td>
+              </tr>
+              <tr>
+                <td>Dubbed Hindi / Multi-Audio Selector</td>
+                <td class="col-hl">Supported</td>
+                <td>Missing on most videos</td>
+                <td>Not supported</td>
+              </tr>
+              <tr>
+                <td>Selective Batch Playlist Picker</td>
+                <td class="col-hl">Supported (Home + Share Sheet)</td>
+                <td>Limited or slow</td>
+                <td>Single video only</td>
+              </tr>
+              <tr>
+                <td>Source Code Transparency</td>
+                <td class="col-hl">100% Public on GitHub</td>
+                <td>Closed source</td>
+                <td>Closed web servers</td>
+              </tr>
+              <tr>
+                <td>APK Storage Size</td>
+                <td class="col-hl">~20 MB lightweight</td>
+                <td>45 MB – 85 MB</td>
+                <td>Browser dependent</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Viral 5-Referral Deal Hub -->
+    <section id="referral" class="section">
+      <div class="container">
+        <div class="hero-box">
+          <span class="section-kicker" style="color: inherit; opacity: 0.78;">Student &amp; College Group Deal</span>
+          <h2 style="margin: 0 0 0.5rem; font-size: clamp(1.5rem, 3vw, 2.25rem);">Apne 5 Doston Ko Pro Dilwao — Lifetime Key FREE Paao!</h2>
+          <p style="margin: 0; max-width: 65ch;">
+            Share your personal invite link in hostel, college, or friend WhatsApp/Telegram groups. As soon as <strong>5 friends upgrade to any Pro plan (₹29 / ₹199 / ₹299)</strong> using your code, claim your <strong>₹299 Lifetime Pro Key completely FREE</strong>.
+          </p>
+
+          <div class="ref-generator">
+            <div class="input-row">
+              <input id="my-ref-input" type="text" class="input" maxlength="20" placeholder="Enter your tag (e.g. RAHUL24)" aria-label="Your referral tag">
+              <button type="button" id="gen-ref-btn" class="btn btn-contrast">Generate Link</button>
+            </div>
+            <div id="my-ref-link" class="ref-output">https://itx-ashu-5k.github.io/yt-flow/?ref=YTF-XXXXXX</div>
+            <div class="hero-cta-row" style="margin-bottom: 0;">
+              <button type="button" id="copy-ref-link-btn" class="btn btn-contrast btn-sm">Copy Invite Link</button>
+              <a id="share-wa-btn" href="https://wa.me/" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Share on WhatsApp</a>
+              <a id="share-tg-btn" href="https://t.me/" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Share on Telegram</a>
+              <a id="claim-reward-btn" href="https://t.me/Developer_ashish_007" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Claim 5/5 Free Lifetime</a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Pro Pricing & Direct UPI Checkout -->
+    <section id="pro" class="section section-alt">
+      <div class="container grid-2" style="align-items: start;">
+        <div>
+          <div class="section-head" style="margin-bottom: 1.25rem;">
+            <span class="section-kicker">Simple Offline Licensing</span>
+            <h2>Free for everyday 1080p &amp; MP3. Pro for 4K, Dubbed Tracks &amp; Playlists.</h2>
+            <p>Zero subscription traps. Pay directly via UPI, send screenshot on Telegram, copy key once, and activate with 1 tap.</p>
+          </div>
+
+          <div class="plan-tabs" role="tablist" aria-label="Select YT Flow Pro Plan">
+            <button type="button" class="plan-card" data-plan="monthly">
+              <div style="font-size:0.85rem;font-weight:700;">Monthly</div>
+              <div class="plan-price">₹29</div>
+              <div class="plan-sub">30 days pass</div>
+            </button>
+            <button type="button" class="plan-card active" data-plan="yearly">
+              <div style="font-size:0.85rem;font-weight:700;">Yearly • Popular</div>
+              <div class="plan-price">₹199</div>
+              <div class="plan-sub">365 days • Save 43%</div>
+            </button>
+            <button type="button" class="plan-card" data-plan="lifetime">
+              <div style="font-size:0.85rem;font-weight:700;">Lifetime • Best</div>
+              <div class="plan-price">₹299</div>
+              <div class="plan-sub">One-time forever</div>
+            </button>
+          </div>
+
+          <div class="card">
+            <h3 style="margin-bottom: 0.7rem;">Have a Friend's Referral Code?</h3>
+            <input id="checkout-ref-input" type="text" class="input" style="width:100%;margin-bottom:0.7rem;" placeholder="Optional e.g. YTF-RAHUL24" aria-label="Friend Referral Code">
+            <p style="font-size:0.84rem;">Entering a friend's referral code automatically attaches it to your UPI QR payment note &amp; Telegram message so they get credited 1/5 toward Free Lifetime.</p>
+          </div>
+        </div>
+
+        <div class="card qr-panel">
+          <h3 style="margin:0;">Direct UPI Pay &amp; Instant Key</h3>
+          <p style="margin:0;">Scan with GPay, PhonePe, Paytm, or tap Pay on mobile (0% gateway fee).</p>
+          <div id="upi-qr-container" class="qr-box"></div>
+          <div id="upi-qr-caption" class="mono" style="font-size:0.85rem;font-weight:700;">ashishkhardah-1@oksbi • ₹199 (Yearly)</div>
+          <div style="display:grid;gap:0.6rem;width:100%;">
+            <a id="upi-pay-btn" href="upi://pay?pa=ashishkhardah-1@oksbi" class="btn btn-primary">Pay ₹199 (Yearly Pro) via UPI</a>
+            <button type="button" id="copy-upi-btn" class="btn btn-secondary">Copy UPI ID (ashishkhardah-1@oksbi)</button>
+            <a id="telegram-ss-btn" href="https://t.me/Developer_ashish_007" target="_blank" rel="noopener noreferrer" class="btn btn-secondary">Send Screenshot on Telegram (@Developer_ashish_007)</a>
+            <a href="mailto:ashishkhardah@gmail.com?subject=YT%20Flow%20Pro%20Support" class="btn btn-secondary btn-sm">Need Help? Email ashishkhardah@gmail.com</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!--
+      Optional Clean Monetization Slot (Reserved for future Affiliate / Carbon / Static Tech Sponsor Card):
+      Never add popups or misleading "Download" ad buttons here so user install trust stays 100%.
+    -->
+
+    <!-- How To Install Safely -->
+    <section class="section">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-kicker">Safe Open-Source Installation</span>
+          <h2>Install YT Flow in 30 seconds</h2>
+          <p>Why Google Play isn't used: Google Play restricts YouTube downloader utilities, so official signed builds ship directly through GitHub Releases.</p>
+        </div>
+        <div class="grid-3">
+          <article class="card">
+            <div class="card-icon">1</div>
+            <h3>Download Official APK</h3>
+            <p>Tap <strong>Download Official APK</strong> above to get the lightweight arm64-v8a build (~20 MB) straight from GitHub Releases.</p>
+          </article>
+          <article class="card">
+            <div class="card-icon">2</div>
+            <h3>Allow Browser Install Once</h3>
+            <p>Tap the downloaded APK and grant <em>"Install unknown apps"</em> permission for your browser. Built automatically by GitHub Actions CI.</p>
+          </article>
+          <article class="card">
+            <div class="card-icon">3</div>
+            <h3>Auto-Updates &amp; Zero Ads</h3>
+            <p>YT Flow checks releases automatically inside Settings → About &amp; alerts you whenever a newer version drops.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <span class="section-kicker">Questions &amp; Answers</span>
+          <h2>Frequently Asked Questions</h2>
+        </div>
+        <div class="faq-list">
+          <div class="faq-item open">
+            <button type="button" class="faq-btn" aria-expanded="true">
+              <span>Is YT Flow APK completely safe and free of viruses?</span>
+              <span class="faq-mark">−</span>
+            </button>
+            <div class="faq-body">
+              Yes. YT Flow is 100% open source on GitHub (<a href="https://github.com/itx-ashu-5k/yt-flow" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">itx-ashu-5k/yt-flow</a>) with automated GitHub Actions builds, zero ad SDKs, and zero background trackers.
+            </div>
+          </div>
+          <div class="faq-item">
+            <button type="button" class="faq-btn" aria-expanded="false">
+              <span>How do I download YouTube videos in Hindi Dubbed audio?</span>
+              <span class="faq-mark">+</span>
+            </button>
+            <div class="faq-body">
+              Paste a multi-audio YouTube URL or share it from YouTube into YT Flow Pro, choose your video resolution, and pick Hindi, English, or Original under Audio Language Track.
+            </div>
+          </div>
+          <div class="faq-item">
+            <button type="button" class="faq-btn" aria-expanded="false">
+              <span>What is completely free vs what needs YT Flow Pro?</span>
+              <span class="faq-mark">+</span>
+            </button>
+            <div class="faq-body">
+              All 144p–1080p video downloads, MP3 (up to 320 kbps), M4A, OPUS, In-App Search, Original audio track, and embedded album art are free forever with no ads. Pro (₹29/mo, ₹199/yr, ₹299 Lifetime) unlocks 1440p/4K Ultra-HD, Dubbed Language Tracks, and Selective Batch Playlist Downloads.
+            </div>
+          </div>
+          <div class="faq-item">
+            <button type="button" class="faq-btn" aria-expanded="false">
+              <span>How do I get Lifetime Pro FREE by referring 5 friends?</span>
+              <span class="faq-mark">+</span>
+            </button>
+            <div class="faq-body">
+              Generate your referral link in the Refer &amp; Earn section above or inside the app (Settings → Refer 5 Friends). When 5 friends purchase any Pro plan using your referral code, message <a href="https://t.me/Developer_ashish_007" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">@Developer_ashish_007</a> to unlock your Free Lifetime Key.
+            </div>
+          </div>
+          <div class="faq-item">
+            <button type="button" class="faq-btn" aria-expanded="false">
+              <span>How do I activate a Pro key without typing the long code?</span>
+              <span class="faq-mark">+</span>
+            </button>
+            <div class="faq-body">
+              Simply copy the message containing your <code>YTF1...</code> key from Telegram or Email and open YT Flow. Auto Clipboard Detect pops up a 1-Tap Activate dialog immediately.
+            </div>
+          </div>
+          <div class="faq-item">
+            <button type="button" class="faq-btn" aria-expanded="false">
+              <span>Which Android devices are supported?</span>
+              <span class="faq-mark">+</span>
+            </button>
+            <div class="faq-body">
+              Any phone or tablet running Android 8.0 (API 26) through Android 15+, including arm64-v8a modern phones, older armeabi-v7a devices, and x86_64 emulators/tablets.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div>
+        <strong>YT Flow</strong> • Built by <a href="https://itx-ashu-5k.github.io/CV/" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">Ashish Sharma</a> • Kolkata, India
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/itx-ashu-5k/yt-flow" target="_blank" rel="noopener noreferrer">GitHub Source</a>
+        <a href="https://github.com/itx-ashu-5k/yt-flow/releases/latest" target="_blank" rel="noopener noreferrer">All APKs</a>
+        <a href="https://t.me/Developer_ashish_007" target="_blank" rel="noopener noreferrer">Telegram Support</a>
+        <a href="mailto:ashishkhardah@gmail.com">Email Support</a>
+      </div>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast" hidden>Copied!</div>
+
+  <script src="js/upi-qr.js" defer></script>
+  <script src="js/main.js" defer></script>
+</body>
+</html>

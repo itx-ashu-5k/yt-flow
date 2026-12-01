@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart' show Scaffold;
+import 'package:material_ui/material_ui.dart' show Scaffold, TextField;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -18,6 +18,8 @@ import 'package:yt_flow/models/pro_status.dart';
 import 'package:yt_flow/providers/downloads_provider.dart';
 import 'package:yt_flow/providers/pro_provider.dart';
 import 'package:yt_flow/providers/settings_provider.dart';
+import 'package:yt_flow/screens/settings/pro_upgrade_screen.dart';
+import 'package:yt_flow/screens/settings/referral_screen.dart';
 import 'package:yt_flow/screens/settings/settings_screen.dart';
 import 'package:yt_flow/screens/shell/main_shell.dart';
 import 'package:yt_flow/utils/pro_clipboard_helper.dart';
@@ -414,6 +416,79 @@ void main() {
 
       expect(fakePro.lastActivatedKey, fakeToken);
       expect(find.byType(ProKeyClipboardDialog), findsNothing);
+    });
+
+    test('Referral helpers normalize codes and build Telegram & Landing links', () {
+      expect(AppConstants.normalizeReferralCode('rahul24'), 'YTF-RAHUL24');
+      expect(AppConstants.normalizeReferralCode('ytf-ashu'), 'YTF-ASHU');
+      expect(AppConstants.normalizeReferralCode('x'), '');
+
+      final link = AppConstants.buildReferralLink('rahul24');
+      expect(link, 'https://itx-ashu-5k.github.io/yt-flow/?ref=YTF-RAHUL24');
+
+      final tgUrl = AppConstants.buildProPaymentTelegramUrl(
+        planTitle: 'Yearly',
+        priceInr: 199,
+        referralCode: 'rahul24',
+      );
+      expect(tgUrl, contains('https://t.me/Developer_ashish_007?text='));
+      expect(Uri.decodeFull(tgUrl), contains('Referred by: YTF-RAHUL24'));
+    });
+
+    testWidgets('ReferralScreen displays code and lets user customize it', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'ytf_referral_code': 'YTF-TEST24',
+      });
+      final prefs = await SharedPreferences.getInstance();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            downloadsProvider.overrideWith(_FakeDownloadsNotifier.new),
+            proProvider.overrideWith(_FakeProNotifier.new),
+          ],
+          child: const YtFlowApp(homeOverride: ReferralScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('YTF-TEST24'), findsOneWidget);
+      expect(
+        find.text('https://itx-ashu-5k.github.io/yt-flow/?ref=YTF-TEST24'),
+        findsOneWidget,
+      );
+      expect(find.text('Share Invite to College / Friends'), findsOneWidget);
+
+      await tester.tap(find.text('Customize'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'ASHISH99');
+      await tester.tap(find.text('Save Code'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('YTF-ASHISH99'), findsOneWidget);
+      expect(prefs.getString('ytf_referral_code'), 'YTF-ASHISH99');
+    });
+
+    testWidgets('ProUpgradeScreen attaches friend referral code to payment UI', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            downloadsProvider.overrideWith(_FakeDownloadsNotifier.new),
+            proProvider.overrideWith(_FakeProNotifier.new),
+          ],
+          child: const YtFlowApp(homeOverride: ProUpgradeScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Get Lifetime Pro FREE (5 Referrals)'), findsOneWidget);
+      expect(find.text("Friend's Referral Code (Optional)"), findsOneWidget);
     });
   });
 }

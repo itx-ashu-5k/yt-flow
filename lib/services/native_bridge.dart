@@ -110,6 +110,14 @@ class NativeBridge {
         false;
   }
 
+  Future<bool> shareText(String text, {String subject = 'YT Flow'}) async {
+    return await _channel.invokeMethod<bool>('shareText', {
+          'text': text,
+          'subject': subject,
+        }) ??
+        false;
+  }
+
   Future<bool> deleteFile(String uri) async {
     return await _channel.invokeMethod<bool>('deleteFile', {'uri': uri}) ?? false;
   }

@@ -1,7 +1,10 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/constants/app_constants.dart';
 import '../models/app_settings.dart';
 import '../services/native_bridge.dart';
 
@@ -22,6 +25,18 @@ class SettingsNotifier extends Notifier<AppSettings> {
   static const _kNotifications = 'ytf_notifications_enabled';
   static const _kClipboardDetect = 'ytf_auto_detect_clipboard';
   static const _kIgnoredUpdateCode = 'ytf_ignored_update_code';
+  static const _kReferralCode = 'ytf_referral_code';
+  static const _kReferredByCode = 'ytf_referred_by_code';
+
+  static String generateRandomReferralCode() {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    final rng = Random.secure();
+    final suffix = List.generate(
+      6,
+      (_) => alphabet[rng.nextInt(alphabet.length)],
+    ).join();
+    return 'YTF-$suffix';
+  }
 
   SharedPreferences get _prefs => ref.read(sharedPreferencesProvider);
 
@@ -29,6 +44,13 @@ class SettingsNotifier extends Notifier<AppSettings> {
   AppSettings build() {
     final themeIdx = (_prefs.getInt(_kThemeMode) ?? ThemeMode.system.index)
         .clamp(0, ThemeMode.values.length - 1);
+
+    final storedRef = AppConstants.normalizeReferralCode(
+      _prefs.getString(_kReferralCode) ?? '',
+    );
+    final myRefCode = storedRef.isNotEmpty
+        ? storedRef
+        : generateRandomReferralCode();
 
     final loaded = AppSettings(
       themeMode: ThemeMode.values[themeIdx],
@@ -42,8 +64,17 @@ class SettingsNotifier extends Notifier<AppSettings> {
       notificationsEnabled: _prefs.getBool(_kNotifications) ?? true,
       autoDetectClipboard: _prefs.getBool(_kClipboardDetect) ?? true,
       ignoredUpdateVersionCode: _prefs.getInt(_kIgnoredUpdateCode) ?? 0,
+      referralCode: myRefCode,
+      referredByCode: AppConstants.normalizeReferralCode(
+        _prefs.getString(_kReferredByCode) ?? '',
+      ),
     );
-    Future.microtask(() => _syncServicePrefs(loaded));
+    Future.microtask(() async {
+      if (storedRef.isEmpty) {
+        await _prefs.setString(_kReferralCode, myRefCode);
+      }
+      await _syncServicePrefs(loaded);
+    });
     return loaded;
   }
 
@@ -107,6 +138,20 @@ class SettingsNotifier extends Notifier<AppSettings> {
   Future<void> setIgnoredUpdateVersionCode(int versionCode) async {
     state = state.copyWith(ignoredUpdateVersionCode: versionCode);
     await _prefs.setInt(_kIgnoredUpdateCode, versionCode);
+  }
+
+  Future<bool> setReferralCode(String rawCode) async {
+    final norm = AppConstants.normalizeReferralCode(rawCode);
+    if (norm.isEmpty) return false;
+    state = state.copyWith(referralCode: norm);
+    await _prefs.setString(_kReferralCode, norm);
+    return true;
+  }
+
+  Future<void> setReferredByCode(String rawCode) async {
+    final norm = AppConstants.normalizeReferralCode(rawCode);
+    state = state.copyWith(referredByCode: norm);
+    await _prefs.setString(_kReferredByCode, norm);
   }
 
   Future<void> _syncServicePrefs(AppSettings s) async {

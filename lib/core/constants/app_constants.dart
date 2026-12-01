@@ -3,25 +3,73 @@ class AppConstants {
   AppConstants._();
 
   static const String appName = 'YT Flow';
-  static const String appVersion = '1.5.1';
-  static const int appBuildNumber = 5009;
+  static const String appVersion = '1.6.0';
+  static const int appBuildNumber = 5010;
   static const String developerName = 'Ashish';
+  static const String landingPageUrl = 'https://itx-ashu-5k.github.io/yt-flow/';
   static const String developerWebsite = 'https://itx-ashu-5k.github.io/CV/';
   static const String updateManifestUrl =
       'https://raw.githubusercontent.com/itx-ashu-5k/yt-flow/main/version.json';
   static const String appTagline = 'Lightweight Video & Audio Downloader';
 
-  // Direct UPI, Pro Plans & Developer Support Contacts
+  // Direct UPI, Pro Plans, Referral Deal & Developer Support Contacts
   static const String upiId = 'ashishkhardah-1@oksbi';
   static const String upiPayeeName = 'Ashish Sharma';
   static const String supportTelegramHandle = '@Developer_ashish_007';
   static const String supportTelegramUrl = 'https://t.me/Developer_ashish_007';
   static const String supportEmail = 'ashishkhardah@gmail.com';
+  static const int referralTargetCount = 5;
 
   static const int proMonthlyPriceInr = 29;
   static const int proYearlyPriceInr = 199;
   static const int proLifetimePriceInr = 299;
   static const List<int> donationAmountsInr = [29, 51, 99];
+
+  static String normalizeReferralCode(String raw) {
+    final cleaned = raw.trim().toUpperCase().replaceAll(RegExp(r'[^A-Z0-9-]'), '');
+    if (cleaned.isEmpty) return '';
+    final normalized = cleaned.startsWith('YTF-')
+        ? cleaned
+        : 'YTF-${cleaned.replaceAll(RegExp(r'^-+'), '')}';
+    if (normalized == 'YTF-' || normalized.length < 6) return '';
+    return normalized.length > 20 ? normalized.substring(0, 20) : normalized;
+  }
+
+  static String buildReferralLink(String referralCode) {
+    final norm = normalizeReferralCode(referralCode);
+    if (norm.isEmpty) return landingPageUrl;
+    return '$landingPageUrl?ref=${Uri.encodeQueryComponent(norm)}';
+  }
+
+  static String buildReferralShareMessage(String referralCode) {
+    final norm = normalizeReferralCode(referralCode);
+    final link = buildReferralLink(norm);
+    final codePart = norm.isNotEmpty ? '\nMy Referral Code: $norm\n' : '\n';
+    return 'Try YT Flow — 100% Ad-Free YouTube Video & MP3 Downloader APK for Android! '
+        '(4K/1080p, Hindi Dubbed Audio Selector, Batch Playlists & 320kbps MP3).'
+        '$codePart'
+        'Download Official APK: $link';
+  }
+
+  static String buildProPaymentTelegramUrl({
+    required String planTitle,
+    required int priceInr,
+    String referralCode = '',
+  }) {
+    final refNorm = normalizeReferralCode(referralCode);
+    final refSuffix = refNorm.isNotEmpty ? ' | Referred by: $refNorm' : '';
+    final msg =
+        'Hi Ashish, I paid ₹$priceInr for YT Flow $planTitle Pro$refSuffix. Sending my payment screenshot for activation key.';
+    return '$supportTelegramUrl?text=${Uri.encodeQueryComponent(msg)}';
+  }
+
+  static String buildClaimRewardTelegramUrl(String referralCode) {
+    final norm = normalizeReferralCode(referralCode);
+    final msg = norm.isNotEmpty
+        ? 'Hi Ashish, I referred 5 friends to YT Flow Pro using my code $norm. Please verify & send my Free Lifetime Pro key!'
+        : 'Hi Ashish, I completed 5 Pro referrals on YT Flow. Please verify & send my Free Lifetime Pro key!';
+    return '$supportTelegramUrl?text=${Uri.encodeQueryComponent(msg)}';
+  }
 
   static String buildUpiUri({String amount = '', String note = 'YT Flow'}) {
     final params = <String, String>{

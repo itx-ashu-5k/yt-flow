@@ -1,0 +1,16 @@
+{
+  "name": "YT Flow — YouTube Video & MP3 Downloader APK",
+  "short_name": "YT Flow",
+  "description": "Fast, 100% Ad-Free YouTube Video (4K/1080p), Dubbed Multi-Audio & 320kbps MP3 Downloader for Android.",
+  "start_url": "/yt-flow/",
+  "display": "standalone",
+  "background_color": "#09090B",
+  "theme_color": "#09090B",
+  "icons": [
+    {
+      "src": "assets/yt-flow-logo.jpg",
+      "sizes": "1254x1254",
+      "type": "image/jpeg"
+    }
+  ]
+}

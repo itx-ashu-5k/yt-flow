@@ -92,9 +92,8 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
     }
   }
 
-  Future<void> _openWebsite(BuildContext context) async {
-    final ok =
-        await NativeBridge.instance.openExternalUrl(AppConstants.developerWebsite);
+  Future<void> _openWebsite(BuildContext context, String url) async {
+    final ok = await NativeBridge.instance.openExternalUrl(url);
     if (!ok && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not open browser')),
@@ -180,7 +179,15 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
                   ),
                   const SizedBox(height: 12),
                   OutlinedButton.icon(
-                    onPressed: () => _openWebsite(context),
+                    onPressed: () =>
+                        _openWebsite(context, AppConstants.landingPageUrl),
+                    icon: const Icon(Icons.public_rounded, size: 18),
+                    label: const Text('YT Flow Official Website'),
+                  ),
+                  const SizedBox(height: 6),
+                  OutlinedButton.icon(
+                    onPressed: () =>
+                        _openWebsite(context, AppConstants.developerWebsite),
                     icon: const Icon(Icons.language_rounded, size: 18),
                     label: const Text('Visit Developer Website'),
                   ),

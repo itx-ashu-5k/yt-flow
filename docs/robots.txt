@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://itx-ashu-5k.github.io/yt-flow/sitemap.xml
