@@ -28,4 +28,11 @@ class ProLicenseHelperTest {
         val tampered = EXPIRED_TEST_VECTOR.replace("eyJwIjoibSIs", "eyJwIjoibCIs")
         ProLicenseHelper.verifyTokenSignatureAndParse(tampered)
     }
+
+    @Test
+    fun `extracts token cleanly from wrapped Telegram message text`() {
+        val wrapped = "Thanks for supporting YT Flow!\nHere is your key:\n$EXPIRED_TEST_VECTOR\nTap 1-Tap Activate inside YT Flow."
+        val parsed = ProLicenseHelper.verifyTokenSignatureAndParse(wrapped)
+        assertEquals("test0001", parsed.keyId)
+    }
 }

@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:material_ui/material_ui.dart' show Scaffold;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,9 +16,12 @@ import 'package:yt_flow/models/download_item.dart';
 import 'package:yt_flow/models/media_analysis.dart';
 import 'package:yt_flow/models/pro_status.dart';
 import 'package:yt_flow/providers/downloads_provider.dart';
+import 'package:yt_flow/providers/pro_provider.dart';
 import 'package:yt_flow/providers/settings_provider.dart';
 import 'package:yt_flow/screens/settings/settings_screen.dart';
 import 'package:yt_flow/screens/shell/main_shell.dart';
+import 'package:yt_flow/utils/pro_clipboard_helper.dart';
+import 'package:yt_flow/widgets/pro_clipboard_dialog.dart';
 import 'package:yt_flow/widgets/upi_qr_card.dart';
 
 class _FakeDownloadsNotifier extends DownloadsNotifier {
@@ -302,5 +308,133 @@ void main() {
       expect(find.text('ashishkhardah-1@oksbi'), findsOneWidget);
       expect(find.byType(UpiQrCard), findsOneWidget);
     });
+
+    test('ProClipboardHelper extracts token from wrapped message and filters safely', () {
+      String makeToken(String plan, int expSec, String id) {
+        final payload = base64Url
+            .encode(utf8.encode(jsonEncode({'p': plan, 'e': expSec, 'i': 1700000000, 'id': id})))
+            .replaceAll('=', '');
+        return 'YTF1.$payload.ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789';
+      }
+
+      final lifetimeToken = makeToken('l', 0, 'ashish_life');
+      final wrappedMsg = 'Thanks for supporting YT Flow!\n$lifetimeToken\nEnjoy 4K downloads!';
+      expect(ProClipboardHelper.extractProKey(wrappedMsg), lifetimeToken);
+
+      final preview = ProClipboardHelper.peekMetadata(lifetimeToken);
+      expect(preview, isNotNull);
+      expect(preview!.planLabel, 'Lifetime Plan');
+      expect(preview.keyId, 'ashish_life');
+
+      // Free user gets prompted cleanly
+      expect(
+        ProClipboardHelper.shouldPromptForClipboardKey(
+          wrappedMsg,
+          const ProStatus(),
+          null,
+        ),
+        lifetimeToken,
+      );
+
+      // Dismissed token is skipped
+      expect(
+        ProClipboardHelper.shouldPromptForClipboardKey(
+          wrappedMsg,
+          const ProStatus(),
+          lifetimeToken,
+        ),
+        isNull,
+      );
+
+      // Already-active Lifetime user is never interrupted when copying keys for customers
+      expect(
+        ProClipboardHelper.shouldPromptForClipboardKey(
+          makeToken('m', 4000000000, 'buyer_01'),
+          const ProStatus(isPro: true, planCode: 'l', planLabel: 'Lifetime Pro', keyId: 'ashish_life'),
+          null,
+        ),
+        isNull,
+      );
+
+      // Expired key is skipped automatically
+      expect(
+        ProClipboardHelper.shouldPromptForClipboardKey(
+          makeToken('m', 1577836800, 'old_01'),
+          const ProStatus(),
+          null,
+          nowMs: 1800000000000,
+        ),
+        isNull,
+      );
+    });
+
+    testWidgets('ProKeyClipboardDialog activates copied key in 1 tap', (tester) async {
+      final payload = base64Url
+          .encode(utf8.encode(jsonEncode({'p': 'l', 'e': 0, 'i': 1700000000, 'id': 'k_one_tap'})))
+          .replaceAll('=', '');
+      final fakeToken = 'YTF1.$payload.ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789';
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.getData') {
+          return <String, dynamic>{'text': 'Here is your Pro key:\n$fakeToken'};
+        }
+        return null;
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final fakePro = _FakeProNotifier();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            downloadsProvider.overrideWith(_FakeDownloadsNotifier.new),
+            proProvider.overrideWith(() => fakePro),
+          ],
+          child: const YtFlowApp(homeOverride: MainShell()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ProKeyClipboardDialog), findsOneWidget);
+      expect(find.text('Pro Key Detected'), findsOneWidget);
+      expect(find.text('Lifetime Plan'), findsOneWidget);
+      expect(find.text('1-Tap Activate'), findsOneWidget);
+
+      await tester.tap(find.text('1-Tap Activate'));
+      await tester.pumpAndSettle();
+
+      expect(fakePro.lastActivatedKey, fakeToken);
+      expect(find.byType(ProKeyClipboardDialog), findsNothing);
+    });
   });
+}
+
+class _FakeProNotifier extends ProNotifier {
+  String? lastActivatedKey;
+
+  @override
+  ProStatus build() => const ProStatus();
+
+  @override
+  Future<void> refresh() async {}
+
+  @override
+  Future<ProStatus> activateKey(String rawKey) async {
+    lastActivatedKey = rawKey;
+    const activated = ProStatus(
+      isPro: true,
+      planCode: 'l',
+      planLabel: 'Lifetime Pro',
+      keyId: 'k_one_tap',
+    );
+    state = activated;
+    return activated;
+  }
 }

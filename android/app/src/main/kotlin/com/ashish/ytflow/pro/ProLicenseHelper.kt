@@ -37,8 +37,10 @@ object ProLicenseHelper {
     private const val KEYSTORE_ALIAS = "ytflow_pro_aes_key"
     private const val ENC_PREFIX = "ENC1:"
 
+    private val TOKEN_REGEX = Regex("""YTF1\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{20,}""")
+
     fun verifyTokenSignatureAndParse(rawKey: String): ParsedProToken {
-        val trimmed = rawKey.trim()
+        val trimmed = TOKEN_REGEX.find(rawKey)?.value ?: rawKey.trim()
         val parts = trimmed.split('.')
         if (parts.size != 3 || parts[0] != "YTF1" || parts[1].isBlank() || parts[2].isBlank()) {
             throw IllegalArgumentException("Invalid license key format.")

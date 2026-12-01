@@ -134,10 +134,16 @@ class NativeBridge {
     return await _channel.invokeMethod<bool>('requestPermissions') ?? true;
   }
 
-  Future<Map<dynamic, dynamic>> checkForUpdate(String manifestUrl) async {
+  Future<Map<dynamic, dynamic>> checkForUpdate(
+    String manifestUrl, {
+    bool forceFresh = false,
+  }) async {
     final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
       'checkForUpdate',
-      {'manifestUrl': manifestUrl},
+      {
+        'manifestUrl': manifestUrl,
+        'forceFresh': forceFresh,
+      },
     );
     return result ?? const {};
   }

@@ -250,10 +250,15 @@ class MainActivity : FlutterActivity() {
             "checkForUpdate" -> {
                 val manifestUrl = call.argument<String>("manifestUrl")
                     ?: UpdateHelper.DEFAULT_MANIFEST_URL
+                val forceFresh = call.argument<Boolean>("forceFresh") ?: false
                 activityScope.launch {
                     try {
                         val info = withContext(Dispatchers.IO) {
-                            UpdateHelper.checkForUpdate(this@MainActivity, manifestUrl)
+                            UpdateHelper.checkForUpdateWithFallback(
+                                this@MainActivity,
+                                manifestUrl,
+                                forceFresh = forceFresh,
+                            )
                         }
                         result.success(info)
                     } catch (e: Exception) {

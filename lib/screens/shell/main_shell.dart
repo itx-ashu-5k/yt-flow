@@ -12,6 +12,8 @@ import '../../providers/pro_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/native_bridge.dart';
 import '../../widgets/playlist_sheet.dart';
+import '../../utils/pro_clipboard_helper.dart';
+import '../../widgets/pro_clipboard_dialog.dart';
 import '../../widgets/update_dialog.dart';
 import '../downloads/downloads_screen.dart';
 import '../history/history_screen.dart';
@@ -38,17 +40,24 @@ class _MainShellState extends ConsumerState<MainShell>
     SettingsScreen(),
   ];
 
+  String? _dismissedClipboardProKey;
+  bool _modalPromptOpen = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _checkClipboardForUrl();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        checkAndPromptForUpdate(context, ref);
-        _checkPendingProNavigation();
-      }
-    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _runStartupChecks());
+  }
+
+  Future<void> _runStartupChecks() async {
+    if (!mounted) return;
+    _checkPendingProNavigation();
+    await ref.read(proProvider.notifier).refresh();
+    if (!mounted) return;
+    final shownUpdate = await checkAndPromptForUpdate(context, ref);
+    if (!mounted || shownUpdate) return;
+    await _checkClipboard();
   }
 
   Future<void> _checkPendingProNavigation() async {
@@ -64,13 +73,33 @@ class _MainShellState extends ConsumerState<MainShell>
     }
   }
 
-  Future<void> _checkClipboardForUrl() async {
+  Future<void> _checkClipboard() async {
     final settings = ref.read(settingsProvider);
-    if (!settings.autoDetectClipboard) return;
     try {
       final data = await Clipboard.getData(Clipboard.kTextPlain);
       final text = data?.text?.trim() ?? '';
-      if (text.isNotEmpty && Formatters.looksLikeYouTubeUrl(text)) {
+      if (text.isEmpty || !mounted) return;
+
+      final proStatus = ref.read(proProvider);
+      final proToken = ProClipboardHelper.shouldPromptForClipboardKey(
+        text,
+        proStatus,
+        _dismissedClipboardProKey,
+      );
+      if (proToken != null && mounted && !_modalPromptOpen) {
+        _modalPromptOpen = true;
+        try {
+          final activated = await showProKeyClipboardDialog(context, ref, proToken);
+          if (!activated) {
+            _dismissedClipboardProKey = proToken;
+          }
+        } finally {
+          _modalPromptOpen = false;
+        }
+        return;
+      }
+
+      if (settings.autoDetectClipboard && Formatters.looksLikeYouTubeUrl(text)) {
         final activeUrl = ref.read(analyzerProvider).activeVideo?.url;
         if (activeUrl != text) {
           ref.read(analyzerProvider.notifier).setClipboardCandidate(text);
@@ -81,13 +110,18 @@ class _MainShellState extends ConsumerState<MainShell>
     }
   }
 
+  Future<void> _onAppResumed() async {
+    ref.read(downloadsProvider.notifier).reloadFromDb();
+    await ref.read(proProvider.notifier).refresh();
+    if (!mounted) return;
+    _checkPendingProNavigation();
+    await _checkClipboard();
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      _checkClipboardForUrl();
-      ref.read(downloadsProvider.notifier).reloadFromDb();
-      ref.read(proProvider.notifier).refresh();
-      _checkPendingProNavigation();
+      _onAppResumed();
     } else if (state == AppLifecycleState.paused) {
       final settings = ref.read(settingsProvider);
       if (!settings.backgroundDownloads) {
