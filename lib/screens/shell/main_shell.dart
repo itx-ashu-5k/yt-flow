@@ -55,9 +55,15 @@ class _MainShellState extends ConsumerState<MainShell>
     _checkPendingProNavigation();
     await ref.read(proProvider.notifier).refresh();
     if (!mounted) return;
-    final shownUpdate = await checkAndPromptForUpdate(context, ref);
-    if (!mounted || shownUpdate) return;
+    // Detect clipboard Pro key & YouTube URLs immediately without waiting for network.
     await _checkClipboard();
+    if (!mounted || _modalPromptOpen) return;
+    _modalPromptOpen = true;
+    try {
+      await checkAndPromptForUpdate(context, ref);
+    } finally {
+      _modalPromptOpen = false;
+    }
   }
 
   Future<void> _checkPendingProNavigation() async {

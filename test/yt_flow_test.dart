@@ -400,6 +400,8 @@ void main() {
           child: const YtFlowApp(homeOverride: MainShell()),
         ),
       );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
       await tester.pumpAndSettle();
 
       expect(find.byType(ProKeyClipboardDialog), findsOneWidget);
