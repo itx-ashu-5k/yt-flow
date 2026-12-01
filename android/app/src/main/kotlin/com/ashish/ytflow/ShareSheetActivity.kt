@@ -37,6 +37,7 @@ import com.ashish.ytflow.download.NativeUserPrefs
 import com.ashish.ytflow.download.ShareDbHelper
 import com.ashish.ytflow.extractor.ExtractorService
 import com.ashish.ytflow.extractor.YoutubeDownloaderImpl
+import com.ashish.ytflow.pro.ProLicenseHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -100,11 +101,13 @@ class ShareSheetActivity : Activity() {
     private var selectedVideoIdx = 0
     private var selectedAudioIdx = 0
     private var selectedTrackIdx = 0
+    private var isProActive = false
     private var pendingAction: (() -> Unit)? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = NativePrefsStore.load(this)
+        isProActive = ProLicenseHelper.isProActive(this)
         setupColors()
         buildUi()
         window?.setLayout(
@@ -112,6 +115,17 @@ class ShareSheetActivity : Activity() {
             WindowManager.LayoutParams.MATCH_PARENT,
         )
         handleIncomingIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val updatedPro = ProLicenseHelper.isProActive(this)
+        if (updatedPro != isProActive) {
+            isProActive = updatedPro
+            if (::contentContainer.isInitialized && contentContainer.visibility == View.VISIBLE) {
+                refreshOptionChips()
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -622,17 +636,29 @@ class ShareSheetActivity : Activity() {
     }
 
     private fun pickDefaultSelections() {
+        val targetRes = if (!isProActive && prefs.defaultVideoRes >= 1440) 1080 else prefs.defaultVideoRes
         val vIdx = videoOptions.indexOfFirst {
-            (it["resolution"] as? Number)?.toInt() == prefs.defaultVideoRes &&
+            (it["resolution"] as? Number)?.toInt() == targetRes &&
                 (it["format"] as? String).equals(prefs.defaultVideoFormat, ignoreCase = true)
         }
         selectedVideoIdx = when {
             vIdx >= 0 -> vIdx
             videoOptions.isNotEmpty() -> {
                 val resMatch = videoOptions.indexOfFirst {
-                    (it["resolution"] as? Number)?.toInt() == prefs.defaultVideoRes
+                    (it["resolution"] as? Number)?.toInt() == targetRes
                 }
-                if (resMatch >= 0) resMatch else 0
+                if (resMatch >= 0) {
+                    resMatch
+                } else {
+                    val freeFallback = if (!isProActive) {
+                        videoOptions.indexOfFirst {
+                            ((it["resolution"] as? Number)?.toInt() ?: 0) <= 1080
+                        }
+                    } else {
+                        -1
+                    }
+                    if (freeFallback >= 0) freeFallback else 0
+                }
             }
             else -> 0
         }
@@ -654,6 +680,7 @@ class ShareSheetActivity : Activity() {
     }
 
     private fun showContent() {
+        isProActive = ProLicenseHelper.isProActive(this)
         loadingContainer.visibility = View.GONE
         errorContainer.visibility = View.GONE
         contentContainer.visibility = View.VISIBLE
@@ -792,8 +819,16 @@ class ShareSheetActivity : Activity() {
                 ),
             )
 
-            summaryText.text = "Queues selected items directly in background"
-            downloadBtn.text = "Download Selected (${selectedPlaylistIndices.size})"
+            summaryText.text = if (isProActive) {
+                "Queues selected items directly in background"
+            } else {
+                "Batch Playlist downloads require YT Flow Pro"
+            }
+            downloadBtn.text = if (isProActive) {
+                "Download Selected (${selectedPlaylistIndices.size})"
+            } else {
+                "Unlock Pro • Playlists (${selectedPlaylistIndices.size})"
+            }
             downloadBtn.isEnabled = selectedPlaylistIndices.isNotEmpty()
             return
         }
@@ -803,7 +838,9 @@ class ShareSheetActivity : Activity() {
             trackSectionLabel.visibility = View.VISIBLE
             trackChipsScroll.visibility = View.VISIBLE
             audioTracks.forEachIndexed { idx, track ->
-                val label = (track["label"] as? String) ?: "Track ${idx + 1}"
+                val baseLabel = (track["label"] as? String) ?: "Track ${idx + 1}"
+                val locked = !isProActive && track["isOriginal"] != true
+                val label = if (locked) "$baseLabel 🔒" else baseLabel
                 trackChipsRow.addView(createChip(label, idx == selectedTrackIdx) {
                     selectedTrackIdx = idx
                     refreshOptionChips()
@@ -815,6 +852,7 @@ class ShareSheetActivity : Activity() {
         }
 
         val activeTrack = if (audioTracks.size > 1) audioTracks.getOrNull(selectedTrackIdx) else null
+        val trackLocked = !isProActive && activeTrack != null && activeTrack["isOriginal"] != true
         val trackSuffix = if (activeTrack != null && activeTrack["isOriginal"] != true) {
             " • ${activeTrack["label"]}"
         } else {
@@ -823,7 +861,9 @@ class ShareSheetActivity : Activity() {
 
         if (selectedKind == "video") {
             videoOptions.forEachIndexed { idx, opt ->
-                val label = "${opt["qualityLabel"]} • ${opt["format"]}"
+                val res = (opt["resolution"] as? Number)?.toInt() ?: 0
+                val locked = !isProActive && res >= 1440
+                val label = "${opt["qualityLabel"]} • ${opt["format"]}${if (locked) " 🔒" else ""}"
                 chipsRow.addView(createChip(label, idx == selectedVideoIdx) {
                     selectedVideoIdx = idx
                     refreshOptionChips()
@@ -831,6 +871,8 @@ class ShareSheetActivity : Activity() {
             }
             val cur = videoOptions.getOrNull(selectedVideoIdx)
             if (cur != null) {
+                val res = (cur["resolution"] as? Number)?.toInt() ?: 0
+                val needsPro = trackLocked || (!isProActive && res >= 1440)
                 val baseBytes = (cur["estimatedBytes"] as? Number)?.toLong() ?: 0L
                 val vBytes = (cur["videoSizeBytes"] as? Number)?.toLong() ?: -1L
                 val isWebM = (cur["format"] as? String).equals("WebM", true)
@@ -847,9 +889,16 @@ class ShareSheetActivity : Activity() {
                     baseBytes
                 }
                 val est = (cur["isEstimatedSize"] as? Boolean) ?: true
-                summaryText.text =
+                summaryText.text = if (needsPro) {
+                    "YT Flow Pro unlocks 1440p/4K & Multi-Audio Languages"
+                } else {
                     "${cur["qualityLabel"]} • ${cur["format"]} (${cur["codec"]})$trackSuffix • ${formatBytes(bytes, est)}"
-                downloadBtn.text = "Download ${cur["qualityLabel"]} ${cur["format"]}$trackSuffix"
+                }
+                downloadBtn.text = if (needsPro) {
+                    "Unlock Pro (${cur["qualityLabel"]}$trackSuffix)"
+                } else {
+                    "Download ${cur["qualityLabel"]} ${cur["format"]}$trackSuffix"
+                }
                 downloadBtn.isEnabled = true
             } else {
                 summaryText.text = "No video streams available"
@@ -867,9 +916,16 @@ class ShareSheetActivity : Activity() {
             if (cur != null) {
                 val bytes = (cur["estimatedBytes"] as? Number)?.toLong() ?: 0L
                 val est = (cur["isEstimatedSize"] as? Boolean) ?: true
-                summaryText.text =
+                summaryText.text = if (trackLocked) {
+                    "YT Flow Pro unlocks Dubbed Audio Languages"
+                } else {
                     "${cur["format"]} • ${cur["qualityLabel"]}$trackSuffix • ${formatBytes(bytes, est)}"
-                downloadBtn.text = "Download ${cur["format"]} (${cur["qualityLabel"]})$trackSuffix"
+                }
+                downloadBtn.text = if (trackLocked) {
+                    "Unlock Pro (${activeTrack?.get("label")})"
+                } else {
+                    "Download ${cur["format"]} (${cur["qualityLabel"]})$trackSuffix"
+                }
                 downloadBtn.isEnabled = true
             } else {
                 summaryText.text = "No audio streams available"
@@ -921,6 +977,22 @@ class ShareSheetActivity : Activity() {
     }
 
     private fun onDownloadClicked() {
+        isProActive = ProLicenseHelper.isProActive(this)
+        if (!isProActive) {
+            val activeTrack = if (audioTracks.size > 1) audioTracks.getOrNull(selectedTrackIdx) else null
+            val trackLocked = activeTrack != null && activeTrack["isOriginal"] != true
+            val selectedRes = (videoOptions.getOrNull(selectedVideoIdx)?.get("resolution") as? Number)?.toInt() ?: 0
+            val resLocked = selectedKind == "video" && selectedRes >= 1440
+            if (analyzedKind == "playlist" || trackLocked || resLocked) {
+                val openProIntent = Intent(this, MainActivity::class.java).apply {
+                    putExtra("openProScreen", true)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                }
+                startActivity(openProIntent)
+                finish()
+                return
+            }
+        }
         ensurePermissionsThen {
             if (analyzedKind == "playlist") {
                 enqueuePlaylistAndClose()

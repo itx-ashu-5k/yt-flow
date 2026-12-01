@@ -7,7 +7,9 @@ import '../core/utils/formatters.dart';
 import '../models/media_analysis.dart';
 import '../providers/downloads_provider.dart';
 import '../providers/navigation_provider.dart';
+import '../providers/pro_provider.dart';
 import '../providers/settings_provider.dart';
+import '../screens/settings/pro_upgrade_screen.dart';
 
 /// Batch selection sheet for downloading multiple items from a YouTube playlist.
 class PlaylistBatchSheet extends ConsumerStatefulWidget {
@@ -35,14 +37,28 @@ class _PlaylistBatchSheetState extends ConsumerState<PlaylistBatchSheet> {
       List.generate(widget.playlist.items.length, (i) => i),
     );
     final s = ref.read(settingsProvider);
-    _videoRes = s.defaultVideoResolution;
-    _videoFormat = s.defaultVideoFormat;
+    final isPro = ref.read(proProvider).isPro;
+    _videoRes = (!isPro && s.defaultVideoResolution >= 1440)
+        ? 1080
+        : s.defaultVideoResolution;
+    _videoFormat = _videoRes >= 1440 ? s.defaultVideoFormat : 'MP4';
     _audioFormat = s.defaultAudioFormat;
     _audioBitrate = s.defaultAudioBitrateKbps;
   }
 
+  void _openProUpgrade() {
+    Navigator.of(context).pop();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const ProUpgradeScreen()),
+    );
+  }
+
   Future<void> _queueSelected() async {
     if (_selectedIndices.isEmpty) return;
+    if (!ref.read(proProvider).isPro) {
+      _openProUpgrade();
+      return;
+    }
     setState(() => _submitting = true);
     final chosen = _selectedIndices.toList()..sort();
     final entries = chosen.map((i) => widget.playlist.items[i]).toList();
@@ -64,6 +80,7 @@ class _PlaylistBatchSheetState extends ConsumerState<PlaylistBatchSheet> {
   @override
   Widget build(BuildContext context) {
     final c = context.ytColors;
+    final isPro = ref.watch(proProvider).isPro;
     final items = widget.playlist.items;
     final allSelected = _selectedIndices.length == items.length && items.isNotEmpty;
 
@@ -153,10 +170,16 @@ class _PlaylistBatchSheetState extends ConsumerState<PlaylistBatchSheet> {
                   runSpacing: 8,
                   children: [360, 480, 720, 1080, 1440, 2160].map((res) {
                     final selected = _videoRes == res;
+                    final locked = !isPro && res >= 1440;
+                    final baseLabel = Formatters.resolutionLabel(res);
                     return ChoiceChip(
-                      label: Text(Formatters.resolutionLabel(res)),
+                      label: Text(locked ? '$baseLabel 🔒' : baseLabel),
                       selected: selected,
                       onSelected: (_) {
+                        if (locked) {
+                          _openProUpgrade();
+                          return;
+                        }
                         setState(() {
                           _videoRes = res;
                           _videoFormat = res >= 1440 ? 'WebM' : 'MP4';
@@ -233,9 +256,11 @@ class _PlaylistBatchSheetState extends ConsumerState<PlaylistBatchSheet> {
                 onPressed: _submitting || _selectedIndices.isEmpty
                     ? null
                     : _queueSelected,
-                icon: const Icon(Icons.download_rounded),
+                icon: Icon(isPro ? Icons.download_rounded : Icons.workspace_premium_rounded),
                 label: Text(
-                  'Download ${_selectedIndices.length} Selected (${_mediaKind == 'video' ? '${Formatters.resolutionLabel(_videoRes)} $_videoFormat' : _audioFormat})',
+                  isPro
+                      ? 'Download ${_selectedIndices.length} Selected (${_mediaKind == 'video' ? '${Formatters.resolutionLabel(_videoRes)} $_videoFormat' : _audioFormat})'
+                      : 'Unlock Pro to Download (${_selectedIndices.length} Selected)',
                 ),
               ),
             ],

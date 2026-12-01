@@ -1,18 +1,22 @@
 import 'package:flutter/widgets.dart';
+import 'package:material_ui/material_ui.dart' show Scaffold;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:yt_flow/core/constants/app_constants.dart';
 import 'package:yt_flow/core/utils/formatters.dart';
 import 'package:yt_flow/main.dart';
 import 'package:yt_flow/models/app_settings.dart';
 import 'package:yt_flow/models/app_update_info.dart';
 import 'package:yt_flow/models/download_item.dart';
 import 'package:yt_flow/models/media_analysis.dart';
+import 'package:yt_flow/models/pro_status.dart';
 import 'package:yt_flow/providers/downloads_provider.dart';
 import 'package:yt_flow/providers/settings_provider.dart';
 import 'package:yt_flow/screens/settings/settings_screen.dart';
 import 'package:yt_flow/screens/shell/main_shell.dart';
+import 'package:yt_flow/widgets/upi_qr_card.dart';
 
 class _FakeDownloadsNotifier extends DownloadsNotifier {
   @override
@@ -199,6 +203,24 @@ void main() {
       expect(info.shouldPrompt(ignoredVersionCode: 7), isFalse);
       expect(info.shouldPrompt(ignoredVersionCode: 7, manual: true), isTrue);
     });
+
+    test('ProStatus & UPI URI generation work cleanly', () {
+      final pro = ProStatus.fromMap({
+        'isPro': true,
+        'planCode': 'l',
+        'planLabel': 'Lifetime Pro',
+        'expiresAtMs': 0,
+        'keyId': 'ab12cd34',
+      });
+      expect(pro.isPro, isTrue);
+      expect(pro.isLifetime, isTrue);
+
+      final uri = AppConstants.buildUpiUri(amount: '199', note: 'YT Flow Yearly Pro');
+      expect(uri, contains('pa=ashishkhardah-1%40oksbi'));
+      expect(uri, contains('pn=Ashish+Sharma'));
+      expect(uri, contains('am=199'));
+      expect(uri, contains('cu=INR'));
+    });
   });
 
   group('UI Navigation & Branding', () {
@@ -254,6 +276,31 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Visit Developer Website'), findsOneWidget);
       expect(find.text('https://itx-ashu-5k.github.io/CV/'), findsOneWidget);
+    });
+
+    testWidgets('UpiQrCard renders offline QR code cleanly', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            downloadsProvider.overrideWith(_FakeDownloadsNotifier.new),
+          ],
+          child: YtFlowApp(
+            homeOverride: Scaffold(
+              body: UpiQrCard(
+                upiUri: AppConstants.buildUpiUri(amount: '29', note: 'Support YT Flow'),
+                caption: AppConstants.upiId,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('ashishkhardah-1@oksbi'), findsOneWidget);
+      expect(find.byType(UpiQrCard), findsOneWidget);
     });
   });
 }

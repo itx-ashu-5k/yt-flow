@@ -149,4 +149,52 @@ class NativeBridge {
         ) ??
         '';
   }
+
+  Future<Map<dynamic, dynamic>> getProStatus() async {
+    final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('getProStatus');
+    return result ?? const {};
+  }
+
+  Future<Map<dynamic, dynamic>> activateProKey(String key) async {
+    final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'activateProKey',
+      {'key': key},
+    );
+    return result ?? const {};
+  }
+
+  Future<Map<dynamic, dynamic>> clearProKey() async {
+    final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('clearProKey');
+    return result ?? const {};
+  }
+
+  Future<bool> consumePendingProRoute() async {
+    return await _channel.invokeMethod<bool>('consumePendingProRoute') ?? false;
+  }
+
+  Future<bool> openUpiPayment({
+    required String upiId,
+    required String payeeName,
+    String amount = '',
+    String note = 'YT Flow',
+  }) async {
+    return await _channel.invokeMethod<bool>('openUpiPayment', {
+          'upiId': upiId,
+          'payeeName': payeeName,
+          'amount': amount,
+          'note': note,
+        }) ??
+        false;
+  }
+
+  Future<bool> openEmailSupport({
+    required String email,
+    String subject = 'YT Flow Support',
+  }) async {
+    return await _channel.invokeMethod<bool>('openEmailSupport', {
+          'email': email,
+          'subject': subject,
+        }) ??
+        false;
+  }
 }

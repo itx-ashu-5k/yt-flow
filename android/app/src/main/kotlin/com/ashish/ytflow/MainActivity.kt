@@ -14,6 +14,7 @@ import com.ashish.ytflow.download.DownloadForegroundService
 import com.ashish.ytflow.download.NativePrefsStore
 import com.ashish.ytflow.extractor.ExtractorService
 import com.ashish.ytflow.media.MediaStorageHelper
+import com.ashish.ytflow.pro.ProLicenseHelper
 import com.ashish.ytflow.update.UpdateHelper
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -40,6 +41,23 @@ class MainActivity : FlutterActivity() {
     private var pendingPermResult: MethodChannel.Result? = null
     @Volatile
     private var updateEventSink: EventChannel.EventSink? = null
+    @Volatile
+    private var pendingOpenPro: Boolean = false
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (intent?.getBooleanExtra("openProScreen", false) == true) {
+            pendingOpenPro = true
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra("openProScreen", false)) {
+            pendingOpenPro = true
+        }
+    }
 
     override fun onDestroy() {
         activityScope.cancel()
@@ -262,6 +280,77 @@ class MainActivity : FlutterActivity() {
             }
             "canInstallPackages" -> {
                 result.success(UpdateHelper.canRequestPackageInstalls(this))
+            }
+            "getProStatus" -> {
+                result.success(ProLicenseHelper.getStatus(this))
+            }
+            "activateProKey" -> {
+                val rawKey = call.argument<String>("key") ?: ""
+                try {
+                    result.success(ProLicenseHelper.activateKey(this, rawKey))
+                } catch (e: Exception) {
+                    result.error("PRO_KEY_ERROR", e.message ?: "Invalid Pro license key", null)
+                }
+            }
+            "clearProKey" -> {
+                result.success(ProLicenseHelper.clearKey(this))
+            }
+            "consumePendingProRoute" -> {
+                val open = pendingOpenPro
+                pendingOpenPro = false
+                result.success(open)
+            }
+            "openUpiPayment" -> {
+                val upiId = (call.argument<String>("upiId") ?: "").trim()
+                val payeeName = (call.argument<String>("payeeName") ?: "Ashish Sharma").trim()
+                val amount = (call.argument<String>("amount") ?: "").trim()
+                val note = (call.argument<String>("note") ?: "YT Flow").trim()
+                if (upiId.isEmpty() || !upiId.contains("@")) {
+                    result.success(false)
+                    return
+                }
+                val builder = Uri.Builder()
+                    .scheme("upi")
+                    .authority("pay")
+                    .appendQueryParameter("pa", upiId)
+                    .appendQueryParameter("pn", payeeName)
+                    .appendQueryParameter("cu", "INR")
+                    .appendQueryParameter("tn", note)
+                if (amount.isNotEmpty()) {
+                    builder.appendQueryParameter("am", amount)
+                }
+                val ok = try {
+                    val intent = Intent(Intent.ACTION_VIEW, builder.build())
+                    val chooser = Intent.createChooser(intent, "Pay via UPI").apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(chooser)
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+                result.success(ok)
+            }
+            "openEmailSupport" -> {
+                val email = (call.argument<String>("email") ?: "").trim()
+                val subject = (call.argument<String>("subject") ?: "YT Flow Support").trim()
+                if (email.isEmpty() || !email.contains("@")) {
+                    result.success(false)
+                    return
+                }
+                val mailUri = Uri.parse(
+                    "mailto:${Uri.encode(email)}?subject=${Uri.encode(subject)}",
+                )
+                val ok = try {
+                    val intent = Intent(Intent.ACTION_SENDTO, mailUri).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(Intent.createChooser(intent, "Send Email"))
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+                result.success(ok)
             }
             else -> result.notImplemented()
         }

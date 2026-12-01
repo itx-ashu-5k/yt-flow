@@ -9,6 +9,7 @@ import '../../models/media_analysis.dart';
 import '../../providers/analyzer_provider.dart';
 import '../../providers/downloads_provider.dart';
 import '../../providers/navigation_provider.dart';
+import '../../providers/pro_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../widgets/delete_download_dialog.dart';
 import '../../widgets/download_item_tile.dart';
@@ -16,6 +17,7 @@ import '../../widgets/duplicate_dialog.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/url_analyzer_card.dart';
 import '../../widgets/yt_flow_logo.dart';
+import '../settings/pro_upgrade_screen.dart';
 
 /// Tab 1: Home dashboard with YT Flow branding, URL/search analyzer, full Video/Audio selectors & recent downloads.
 class HomeScreen extends ConsumerStatefulWidget {
@@ -41,12 +43,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _selectedAudioTrackKey = video.defaultAudioTrack?.trackKey ?? '';
 
     if (video.videoOptions.isNotEmpty) {
+      final isPro = ref.read(proProvider).isPro;
+      final desiredRes = (!isPro && s.defaultVideoResolution >= 1440)
+          ? 1080
+          : s.defaultVideoResolution;
       final availRes = video.videoOptions.map((e) => e.resolution).toSet();
-      if (availRes.contains(s.defaultVideoResolution)) {
-        _selectedResolution = s.defaultVideoResolution;
+      final freeRes = availRes.where((r) => isPro || r <= 1080).toSet();
+      final targetPool = freeRes.isNotEmpty ? freeRes : availRes;
+      if (targetPool.contains(desiredRes)) {
+        _selectedResolution = desiredRes;
       } else {
-        final sorted = availRes.toList()..sort();
-        final lower = sorted.where((r) => r <= s.defaultVideoResolution).toList();
+        final sorted = targetPool.toList()..sort();
+        final lower = sorted.where((r) => r <= desiredRes).toList();
         _selectedResolution = lower.isNotEmpty ? lower.last : sorted.last;
       }
       _selectedVideoFormat = _pickBestVideoFormat(
@@ -134,14 +142,29 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return video.defaultAudioTrack;
   }
 
+  void _openProUpgrade() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const ProUpgradeScreen()),
+    );
+  }
+
   Future<void> _startDownload(AnalyzedVideo video) async {
+    final isPro = ref.read(proProvider).isPro;
     final track = video.audioTracks.length > 1 ? _currentAudioTrack(video) : null;
+    if (!isPro && track != null && !track.isOriginal) {
+      _openProUpgrade();
+      return;
+    }
     final trackSuffix =
         (track != null && !track.isOriginal) ? ' • ${track.label}' : '';
 
     if (_selectedKind == 'video') {
       final opt = _currentVideoOption(video);
       if (opt == null) return;
+      if (!isPro && opt.resolution >= 1440) {
+        _openProUpgrade();
+        return;
+      }
       final proceed = await confirmDuplicateIfAny(
         context,
         ref,
@@ -355,6 +378,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Widget _buildAnalyzedCard(BuildContext context, AnalyzedVideo video) {
     final c = context.ytColors;
+    final isPro = ref.watch(proProvider).isPro;
     final availableResolutions =
         video.videoOptions.map((v) => v.resolution).toSet();
     final formatsAtRes = video.videoOptions
@@ -502,11 +526,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 runSpacing: 8,
                 children: video.audioTracks.map((track) {
                   final selected = selectedTrack?.trackKey == track.trackKey;
+                  final locked = !isPro && !track.isOriginal;
                   return ChoiceChip(
-                    label: Text(track.label),
+                    label: Text(locked ? '${track.label} 🔒' : track.label),
                     selected: selected,
-                    onSelected: (_) =>
-                        setState(() => _selectedAudioTrackKey = track.trackKey),
+                    onSelected: (_) {
+                      if (locked) {
+                        _openProUpgrade();
+                        return;
+                      }
+                      setState(() => _selectedAudioTrackKey = track.trackKey);
+                    },
                   );
                 }).toList(),
               ),
@@ -528,11 +558,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 children: AppConstants.standardVideoResolutions.map((res) {
                   final available = availableResolutions.contains(res);
                   final selected = available && _selectedResolution == res;
+                  final locked = available && !isPro && res >= 1440;
+                  final baseLabel = Formatters.resolutionLabel(res);
                   return ChoiceChip(
-                    label: Text(Formatters.resolutionLabel(res)),
+                    label: Text(locked ? '$baseLabel 🔒' : baseLabel),
                     selected: selected,
                     onSelected: available
                         ? (_) {
+                            if (locked) {
+                              _openProUpgrade();
+                              return;
+                            }
                             setState(() {
                               _selectedResolution = res;
                               _selectedVideoFormat =

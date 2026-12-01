@@ -6,10 +6,12 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/app_settings.dart';
 import '../../providers/downloads_provider.dart';
+import '../../providers/pro_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/native_bridge.dart';
 import 'about_screen.dart';
 import 'privacy_policy_screen.dart';
+import 'pro_upgrade_screen.dart';
 import 'storage_management_screen.dart';
 
 /// Tab 4: Full Settings screen covering Theme, Defaults, Network, Storage, and Developer Info.
@@ -21,6 +23,7 @@ class SettingsScreen extends ConsumerWidget {
     final c = context.ytColors;
     final settings = ref.watch(settingsProvider);
     final notifier = ref.read(settingsProvider.notifier);
+    final pro = ref.watch(proProvider);
 
     return CustomScrollView(
       slivers: [
@@ -41,6 +44,66 @@ class SettingsScreen extends ConsumerWidget {
               Text(
                 'Appearance, download defaults, network & storage',
                 style: TextStyle(fontSize: 13, color: c.muted),
+              ),
+              const SizedBox(height: 16),
+              InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ProUpgradeScreen(),
+                    ),
+                  );
+                },
+                child: Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: c.heroBackground,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: c.heroBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        pro.isPro
+                            ? Icons.verified_rounded
+                            : Icons.workspace_premium_rounded,
+                        color: c.heroForeground,
+                        size: 26,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              pro.isPro ? '${pro.planLabel} Active' : 'YT Flow Pro',
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: c.heroForeground,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              pro.isPro
+                                  ? '2K/4K, Dubbed Languages & Playlists unlocked'
+                                  : 'Unlock 2K/4K, Dubbed Audio & Playlists • From ₹${AppConstants.proMonthlyPriceInr}',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: c.heroForeground.withValues(alpha: 0.8),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        color: c.heroForeground,
+                      ),
+                    ],
+                  ),
+                ),
               ),
               const SizedBox(height: 18),
               const _SectionLabel('Appearance'),

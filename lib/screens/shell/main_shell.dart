@@ -8,12 +8,15 @@ import '../../models/media_analysis.dart';
 import '../../providers/analyzer_provider.dart';
 import '../../providers/downloads_provider.dart';
 import '../../providers/navigation_provider.dart';
+import '../../providers/pro_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../services/native_bridge.dart';
 import '../../widgets/playlist_sheet.dart';
 import '../../widgets/update_dialog.dart';
 import '../downloads/downloads_screen.dart';
 import '../history/history_screen.dart';
 import '../home/home_screen.dart';
+import '../settings/pro_upgrade_screen.dart';
 import '../settings/settings_screen.dart';
 
 /// Root 4-tab navigation shell with clipboard detection and background lifecycle hooks.
@@ -43,8 +46,22 @@ class _MainShellState extends ConsumerState<MainShell>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         checkAndPromptForUpdate(context, ref);
+        _checkPendingProNavigation();
       }
     });
+  }
+
+  Future<void> _checkPendingProNavigation() async {
+    try {
+      final openPro = await NativeBridge.instance.consumePendingProRoute();
+      if (openPro && mounted) {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const ProUpgradeScreen()),
+        );
+      }
+    } catch (_) {
+      // Ignore in widget tests
+    }
   }
 
   Future<void> _checkClipboardForUrl() async {
@@ -69,6 +86,8 @@ class _MainShellState extends ConsumerState<MainShell>
     if (state == AppLifecycleState.resumed) {
       _checkClipboardForUrl();
       ref.read(downloadsProvider.notifier).reloadFromDb();
+      ref.read(proProvider.notifier).refresh();
+      _checkPendingProNavigation();
     } else if (state == AppLifecycleState.paused) {
       final settings = ref.read(settingsProvider);
       if (!settings.backgroundDownloads) {
