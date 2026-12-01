@@ -89,9 +89,9 @@ class _ProKeyClipboardDialogState extends ConsumerState<ProKeyClipboardDialog> {
             width: 34,
             height: 34,
             decoration: BoxDecoration(
-              color: c.surfaceSubtle,
+              color: c.softSurface,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: c.border),
+              border: Border.all(color: c.cardBorder),
             ),
             child: Icon(
               Icons.workspace_premium_outlined,
@@ -114,15 +114,15 @@ class _ProKeyClipboardDialogState extends ConsumerState<ProKeyClipboardDialog> {
         children: [
           Text(
             'A YT Flow Pro key was found in your clipboard. Activate it with one tap without pasting manually.',
-            style: TextStyle(fontSize: 13.5, height: 1.4, color: c.inkMuted),
+            style: TextStyle(fontSize: 13.5, height: 1.4, color: c.muted),
           ),
           const SizedBox(height: 14),
           Container(
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: c.surfaceSubtle,
+              color: c.softSurface,
               borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: c.border),
+              border: Border.all(color: c.cardBorder),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -140,7 +140,7 @@ class _ProKeyClipboardDialogState extends ConsumerState<ProKeyClipboardDialog> {
                     const SizedBox(height: 2),
                     Text(
                       'Key ID: ${preview.keyId}',
-                      style: TextStyle(fontSize: 12, color: c.inkMuted),
+                      style: TextStyle(fontSize: 12, color: c.muted),
                     ),
                   ],
                   const SizedBox(height: 6),
@@ -150,7 +150,7 @@ class _ProKeyClipboardDialogState extends ConsumerState<ProKeyClipboardDialog> {
                   style: TextStyle(
                     fontFamily: 'monospace',
                     fontSize: 12,
-                    color: c.inkMuted,
+                    color: c.muted,
                   ),
                 ),
               ],
