@@ -1,0 +1,11 @@
+{
+  "latestVersion": "1.4.0",
+  "versionCode": 7,
+  "changelog": "• Added Multi-Audio / Dubbed Language Selector (Hindi / English / Original Track)\n• Added Selective Batch Playlist checkboxes in YouTube Share Sheet\n• Fixed intermittent UNPLAYABLE errors with multi-client InnerTube fallback\n• Removed bottom Queued Download popup\n• Added single-repo In-App Update Dialog (Install / Ignore)",
+  "apks": {
+    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.4.0/YT-Flow-v1.4.0-arm64-v8a-higher-signed.apk",
+    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.4.0/YT-Flow-v1.4.0-armeabi-v7a-lower-signed.apk",
+    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.4.0/YT-Flow-v1.4.0-x86_64-signed.apk",
+    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.4.0/YT-Flow-v1.4.0-universal-signed.apk"
+  }
+}
