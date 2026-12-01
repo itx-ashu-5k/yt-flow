@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:yt_flow/core/utils/formatters.dart';
 import 'package:yt_flow/main.dart';
 import 'package:yt_flow/models/app_settings.dart';
+import 'package:yt_flow/models/app_update_info.dart';
 import 'package:yt_flow/models/download_item.dart';
 import 'package:yt_flow/models/media_analysis.dart';
 import 'package:yt_flow/providers/downloads_provider.dart';
@@ -137,6 +138,25 @@ void main() {
         DownloadLocationOption.fromKey('downloads'),
         DownloadLocationOption.downloads,
       );
+    });
+
+    test('AppUpdateInfo parses manifest & respects ignored version code', () {
+      final info = AppUpdateInfo.fromMap({
+        'hasUpdate': true,
+        'currentVersion': '1.3.0',
+        'currentVersionCode': 6,
+        'latestVersion': '1.4.0',
+        'versionCode': 7,
+        'changelog': 'New improvements',
+        'apkUrl':
+            'https://github.com/itx-ashu-5k/yt-flow-releases/releases/download/v1.4.0/app.apk',
+        'canInstallPackages': true,
+      });
+
+      expect(info.shouldPrompt(ignoredVersionCode: 0), isTrue);
+      expect(info.shouldPrompt(ignoredVersionCode: 6), isTrue);
+      expect(info.shouldPrompt(ignoredVersionCode: 7), isFalse);
+      expect(info.shouldPrompt(ignoredVersionCode: 7, manual: true), isTrue);
     });
   });
 

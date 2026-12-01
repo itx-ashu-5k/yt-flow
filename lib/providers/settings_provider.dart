@@ -21,6 +21,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
   static const _kBackground = 'ytf_background_downloads';
   static const _kNotifications = 'ytf_notifications_enabled';
   static const _kClipboardDetect = 'ytf_auto_detect_clipboard';
+  static const _kIgnoredUpdateCode = 'ytf_ignored_update_code';
 
   SharedPreferences get _prefs => ref.read(sharedPreferencesProvider);
 
@@ -40,6 +41,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       backgroundDownloads: _prefs.getBool(_kBackground) ?? true,
       notificationsEnabled: _prefs.getBool(_kNotifications) ?? true,
       autoDetectClipboard: _prefs.getBool(_kClipboardDetect) ?? true,
+      ignoredUpdateVersionCode: _prefs.getInt(_kIgnoredUpdateCode) ?? 0,
     );
     Future.microtask(() => _syncServicePrefs(loaded));
     return loaded;
@@ -100,6 +102,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
   Future<void> setAutoDetectClipboard(bool value) async {
     state = state.copyWith(autoDetectClipboard: value);
     await _prefs.setBool(_kClipboardDetect, value);
+  }
+
+  Future<void> setIgnoredUpdateVersionCode(int versionCode) async {
+    state = state.copyWith(ignoredUpdateVersionCode: versionCode);
+    await _prefs.setInt(_kIgnoredUpdateCode, versionCode);
   }
 
   Future<void> _syncServicePrefs(AppSettings s) async {

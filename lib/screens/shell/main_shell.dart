@@ -10,6 +10,7 @@ import '../../providers/downloads_provider.dart';
 import '../../providers/navigation_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../widgets/playlist_sheet.dart';
+import '../../widgets/update_dialog.dart';
 import '../downloads/downloads_screen.dart';
 import '../history/history_screen.dart';
 import '../home/home_screen.dart';
@@ -39,6 +40,11 @@ class _MainShellState extends ConsumerState<MainShell>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _checkClipboardForUrl();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        checkAndPromptForUpdate(context, ref);
+      }
+    });
   }
 
   Future<void> _checkClipboardForUrl() async {

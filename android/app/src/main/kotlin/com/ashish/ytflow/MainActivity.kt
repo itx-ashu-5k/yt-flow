@@ -5,6 +5,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.ashish.ytflow.download.DownloadEventBus
@@ -12,6 +14,7 @@ import com.ashish.ytflow.download.DownloadForegroundService
 import com.ashish.ytflow.download.NativePrefsStore
 import com.ashish.ytflow.extractor.ExtractorService
 import com.ashish.ytflow.media.MediaStorageHelper
+import com.ashish.ytflow.update.UpdateHelper
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -28,11 +31,15 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val METHOD_CHANNEL = "com.ashish.ytflow/native"
         private const val DOWNLOAD_EVENTS_CHANNEL = "com.ashish.ytflow/download_events"
+        private const val UPDATE_EVENTS_CHANNEL = "com.ashish.ytflow/update_events"
         private const val REQ_PERMISSIONS = 2201
     }
 
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingPermResult: MethodChannel.Result? = null
+    @Volatile
+    private var updateEventSink: EventChannel.EventSink? = null
 
     override fun onDestroy() {
         activityScope.cancel()
@@ -55,6 +62,17 @@ class MainActivity : FlutterActivity() {
 
                 override fun onCancel(arguments: Any?) {
                     DownloadEventBus.attachDownloadSink(null)
+                }
+            })
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATE_EVENTS_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    updateEventSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    updateEventSink = null
                 }
             })
     }
@@ -210,6 +228,40 @@ class MainActivity : FlutterActivity() {
             }
             "requestPermissions" -> {
                 requestNeededPermissions(result)
+            }
+            "checkForUpdate" -> {
+                val manifestUrl = call.argument<String>("manifestUrl")
+                    ?: UpdateHelper.DEFAULT_MANIFEST_URL
+                activityScope.launch {
+                    try {
+                        val info = withContext(Dispatchers.IO) {
+                            UpdateHelper.checkForUpdate(this@MainActivity, manifestUrl)
+                        }
+                        result.success(info)
+                    } catch (e: Exception) {
+                        result.error("UPDATE_CHECK_ERROR", e.message ?: "Update check failed", null)
+                    }
+                }
+            }
+            "downloadAndInstallUpdate" -> {
+                val apkUrl = call.argument<String>("apkUrl") ?: ""
+                activityScope.launch {
+                    try {
+                        val outcome = withContext(Dispatchers.IO) {
+                            UpdateHelper.downloadAndInstallUpdate(this@MainActivity, apkUrl) { pct ->
+                                mainHandler.post {
+                                    updateEventSink?.success(pct)
+                                }
+                            }
+                        }
+                        result.success(outcome)
+                    } catch (e: Exception) {
+                        result.error("UPDATE_INSTALL_ERROR", e.message ?: "Update download failed", null)
+                    }
+                }
+            }
+            "canInstallPackages" -> {
+                result.success(UpdateHelper.canRequestPackageInstalls(this))
             }
             else -> result.notImplemented()
         }

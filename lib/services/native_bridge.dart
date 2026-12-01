@@ -19,12 +19,21 @@ class NativeBridge {
   static const MethodChannel _channel = MethodChannel('com.ashish.ytflow/native');
   static const EventChannel _downloadEvents =
       EventChannel('com.ashish.ytflow/download_events');
+  static const EventChannel _updateEvents =
+      EventChannel('com.ashish.ytflow/update_events');
 
   Stream<Map<dynamic, dynamic>> downloadEvents() {
     return _downloadEvents
         .receiveBroadcastStream()
         .where((event) => event is Map)
         .cast<Map<dynamic, dynamic>>();
+  }
+
+  Stream<int> updateProgressEvents() {
+    return _updateEvents
+        .receiveBroadcastStream()
+        .where((event) => event is num)
+        .map((event) => (event as num).toInt());
   }
 
   Future<Map<dynamic, dynamic>> analyzeInput(String input) async {
@@ -123,5 +132,21 @@ class NativeBridge {
 
   Future<bool> requestPermissions() async {
     return await _channel.invokeMethod<bool>('requestPermissions') ?? true;
+  }
+
+  Future<Map<dynamic, dynamic>> checkForUpdate(String manifestUrl) async {
+    final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'checkForUpdate',
+      {'manifestUrl': manifestUrl},
+    );
+    return result ?? const {};
+  }
+
+  Future<String> downloadAndInstallUpdate(String apkUrl) async {
+    return await _channel.invokeMethod<String>(
+          'downloadAndInstallUpdate',
+          {'apkUrl': apkUrl},
+        ) ??
+        '';
   }
 }

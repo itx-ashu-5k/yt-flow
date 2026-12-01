@@ -22,8 +22,10 @@ import kotlin.math.roundToInt
 class YoutubeDownloaderImpl private constructor() : Downloader() {
 
     companion object {
-        private const val USER_AGENT =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
+        const val DESKTOP_USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:153.0) Gecko/20100101 Firefox/153.0"
+        private const val USER_AGENT = DESKTOP_USER_AGENT
+        private const val YOUTUBE_CONSENT_COOKIES = "PREF=f2=8000000; SOCS=CAI"
 
         // Matches libmp3lame's LAME_MAXALBUMART (128 KB) with safe ID3 header margin.
         private const val MAX_LAME_ALBUM_ART_BYTES = 120 * 1024
@@ -81,6 +83,11 @@ class YoutubeDownloaderImpl private constructor() : Downloader() {
             for (value in values) {
                 builder.addHeader(name, value)
             }
+        }
+        if (url.contains("youtube.com", ignoreCase = true) &&
+            !headers.keys.any { it.equals("Cookie", ignoreCase = true) }
+        ) {
+            builder.header("Cookie", YOUTUBE_CONSENT_COOKIES)
         }
 
         apiClient.newCall(builder.build()).execute().use { response ->

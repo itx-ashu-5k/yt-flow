@@ -1,13 +1,22 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../services/native_bridge.dart';
+import '../../widgets/update_dialog.dart';
 import '../../widgets/yt_flow_logo.dart';
 
-/// About YT Flow screen showing branding, version, developer website & free-forever notice.
-class AboutScreen extends StatelessWidget {
+/// About YT Flow screen showing branding, version, update checker, developer website & free-forever notice.
+class AboutScreen extends ConsumerStatefulWidget {
   const AboutScreen({super.key});
+
+  @override
+  ConsumerState<AboutScreen> createState() => _AboutScreenState();
+}
+
+class _AboutScreenState extends ConsumerState<AboutScreen> {
+  bool _checkingUpdates = false;
 
   Future<void> _openWebsite(BuildContext context) async {
     final ok =
@@ -16,6 +25,34 @@ class AboutScreen extends StatelessWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Could not open browser')),
       );
+    }
+  }
+
+  Future<void> _manualUpdateCheck() async {
+    if (_checkingUpdates) return;
+    setState(() => _checkingUpdates = true);
+    try {
+      final prompted =
+          await checkAndPromptForUpdate(context, ref, manual: true);
+      if (!prompted && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('YT Flow is up to date (v${AppConstants.appVersion})'),
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Unable to check for updates. Verify internet connection.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _checkingUpdates = false);
+      }
     }
   }
 
@@ -92,6 +129,24 @@ class AboutScreen extends StatelessWidget {
           Card(
             child: Column(
               children: [
+                ListTile(
+                  leading: const Icon(Icons.system_update_outlined),
+                  title: const Text('Check for Updates'),
+                  subtitle: Text(
+                    _checkingUpdates
+                        ? 'Checking release channel...'
+                        : 'Current build: v${AppConstants.appVersion}',
+                  ),
+                  trailing: _checkingUpdates
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh_rounded),
+                  onTap: _checkingUpdates ? null : _manualUpdateCheck,
+                ),
+                const Divider(),
                 const ListTile(
                   leading: Icon(Icons.bolt_rounded),
                   title: Text('Lightweight Media Engine'),

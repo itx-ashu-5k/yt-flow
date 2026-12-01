@@ -33,6 +33,7 @@ class AppSettings {
   final bool backgroundDownloads;
   final bool notificationsEnabled;
   final bool autoDetectClipboard;
+  final int ignoredUpdateVersionCode;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
@@ -45,6 +46,7 @@ class AppSettings {
     this.backgroundDownloads = true,
     this.notificationsEnabled = true,
     this.autoDetectClipboard = true,
+    this.ignoredUpdateVersionCode = 0,
   });
 
   AppSettings copyWith({
@@ -58,6 +60,7 @@ class AppSettings {
     bool? backgroundDownloads,
     bool? notificationsEnabled,
     bool? autoDetectClipboard,
+    int? ignoredUpdateVersionCode,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -70,6 +73,8 @@ class AppSettings {
       backgroundDownloads: backgroundDownloads ?? this.backgroundDownloads,
       notificationsEnabled: notificationsEnabled ?? this.notificationsEnabled,
       autoDetectClipboard: autoDetectClipboard ?? this.autoDetectClipboard,
+      ignoredUpdateVersionCode:
+          ignoredUpdateVersionCode ?? this.ignoredUpdateVersionCode,
     );
   }
 }

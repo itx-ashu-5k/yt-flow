@@ -138,16 +138,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       );
       if (!proceed || !mounted) return;
       await ref.read(downloadsProvider.notifier).enqueueVideo(video, opt);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Queued ${opt.qualityLabel} ${opt.format} download'),
-          action: SnackBarAction(
-            label: 'Downloads',
-            onPressed: () => ref.read(navigationTabProvider.notifier).selectTab(1),
-          ),
-        ),
-      );
     } else {
       final opt = _currentAudioOption(video);
       if (opt == null) return;
@@ -161,16 +151,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       );
       if (!proceed || !mounted) return;
       await ref.read(downloadsProvider.notifier).enqueueAudio(video, opt);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Queued ${opt.format} (${opt.qualityLabel}) download'),
-          action: SnackBarAction(
-            label: 'Downloads',
-            onPressed: () => ref.read(navigationTabProvider.notifier).selectTab(1),
-          ),
-        ),
-      );
     }
   }
 

@@ -47,7 +47,7 @@ class _PlaylistBatchSheetState extends ConsumerState<PlaylistBatchSheet> {
     final chosen = _selectedIndices.toList()..sort();
     final entries = chosen.map((i) => widget.playlist.items[i]).toList();
 
-    final count = await ref.read(downloadsProvider.notifier).enqueuePlaylistBatch(
+    await ref.read(downloadsProvider.notifier).enqueuePlaylistBatch(
           items: entries,
           mediaKind: _mediaKind,
           targetResolution: _videoRes,
@@ -58,9 +58,6 @@ class _PlaylistBatchSheetState extends ConsumerState<PlaylistBatchSheet> {
 
     if (!mounted) return;
     Navigator.of(context).pop();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Queued $count playlist item(s) for download')),
-    );
     ref.read(navigationTabProvider.notifier).selectTab(1);
   }
 
