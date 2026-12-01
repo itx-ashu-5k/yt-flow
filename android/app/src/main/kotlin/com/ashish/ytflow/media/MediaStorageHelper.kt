@@ -41,6 +41,8 @@ object MediaStorageHelper {
         mimeType: String,
         isVideo: Boolean,
         locationMode: String,
+        artist: String? = null,
+        album: String? = null,
     ): SavedMediaResult {
         val cleanTitle = sanitizeFileName(title)
         val uniqueSuffix = (System.currentTimeMillis() % 100000).toString()
@@ -85,6 +87,21 @@ object MediaStorageHelper {
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
                 put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
+                if (!isVideo && locationMode != "downloads") {
+                    put(
+                        MediaStore.Audio.Media.TITLE,
+                        title.trim().takeIf { it.isNotEmpty() } ?: cleanTitle,
+                    )
+                    if (!artist.isNullOrBlank()) {
+                        put(MediaStore.Audio.Media.ARTIST, artist.trim())
+                    }
+                    put(
+                        MediaStore.Audio.Media.ALBUM,
+                        album?.takeIf { it.isNotBlank() }
+                            ?: title.trim().takeIf { it.isNotEmpty() }
+                            ?: APP_FOLDER,
+                    )
+                }
             }
 
             val itemUri = resolver.insert(collection, values)

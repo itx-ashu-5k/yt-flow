@@ -27,16 +27,16 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import okhttp3.Request
 import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 data class DownloadTaskSpec(
     val id: String,
@@ -102,6 +102,7 @@ class DownloadForegroundService : Service() {
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val pauseFlags = ConcurrentHashMap<String, AtomicBoolean>()
     private val cancelFlags = ConcurrentHashMap<String, AtomicBoolean>()
+    private val refreshTimestamps = ConcurrentHashMap<String, Long>()
 
     @Volatile
     private var globalWifiOnly = false
@@ -187,7 +188,7 @@ class DownloadForegroundService : Service() {
         activeJobs[spec.id] = job
     }
 
-    private fun runTask(spec: DownloadTaskSpec) {
+    private suspend fun runTask(spec: DownloadTaskSpec) {
         val id = spec.id
         val isPaused = { pauseFlags[id]?.get() == true }
         val isCancelled = { cancelFlags[id]?.get() == true }
@@ -227,51 +228,114 @@ class DownloadForegroundService : Service() {
 
             if (spec.mediaKind == "video") {
                 if (spec.needsMuxing) {
-                    val vWeight = 0.72
-                    val aWeight = 0.18
                     val mWeight = 0.10
+                    val pairPauseStop = AtomicBoolean(false)
+                    val vDl = AtomicLong(SegmentedDownloader.getSavedBytes(videoPart))
+                    val vTot = AtomicLong(0L)
+                    val vSpd = AtomicLong(0L)
+                    val aDl = AtomicLong(SegmentedDownloader.getSavedBytes(audioPart))
+                    val aTot = AtomicLong(0L)
+                    val aSpd = AtomicLong(0L)
+                    val lastPairEmitMs = AtomicLong(0L)
+                    val emitLock = Any()
 
-                    val vDownloaded = downloadWithResume(
-                        spec = spec,
-                        isVideoStream = true,
-                        destFile = videoPart,
-                        isPaused = isPaused,
-                        isCancelled = isCancelled,
-                    ) { dl, total, speed ->
-                        val frac = if (total > 0) dl.toDouble() / total else 0.0
-                        val overall = (frac * vWeight).coerceIn(0.0, vWeight)
-                        emitProgressAndNotify(
-                            spec,
-                            "downloading",
-                            overall,
-                            dl + audioPart.lengthIfExists(),
-                            maxOf(spec.expectedBytes, total + audioPart.lengthIfExists()),
-                            speed,
-                            "Downloading video...",
-                        )
+                    fun reportPairProgress() {
+                        val now = System.currentTimeMillis()
+                        synchronized(emitLock) {
+                            if (now - lastPairEmitMs.get() < 250L) return
+                            lastPairEmitMs.set(now)
+                            val totalDl = vDl.get() + aDl.get()
+                            val knownTotal = maxOf(spec.expectedBytes, vTot.get() + aTot.get())
+                            val frac = if (knownTotal > 0L) {
+                                (totalDl.toDouble() / knownTotal.toDouble()).coerceIn(0.0, 1.0)
+                            } else {
+                                0.0
+                            }
+                            val overall = (frac * 0.90).coerceIn(0.0, 0.90)
+                            emitProgressAndNotify(
+                                spec,
+                                "downloading",
+                                overall,
+                                totalDl,
+                                knownTotal,
+                                vSpd.get() + aSpd.get(),
+                                "Downloading video & audio...",
+                            )
+                        }
                     }
-                    if (!vDownloaded) return
 
-                    val aDownloaded = downloadWithResume(
-                        spec = spec,
-                        isVideoStream = false,
-                        destFile = audioPart,
-                        isPaused = isPaused,
-                        isCancelled = isCancelled,
-                    ) { dl, total, speed ->
-                        val frac = if (total > 0) dl.toDouble() / total else 0.0
-                        val overall = (vWeight + frac * aWeight).coerceIn(vWeight, vWeight + aWeight)
-                        emitProgressAndNotify(
-                            spec,
-                            "downloading",
-                            overall,
-                            videoPart.lengthIfExists() + dl,
-                            maxOf(spec.expectedBytes, videoPart.lengthIfExists() + total),
-                            speed,
-                            "Downloading audio track...",
-                        )
+                    val bothDownloaded = coroutineScope {
+                        val vJob = async(Dispatchers.IO) {
+                            try {
+                                val res = downloadWithResume(
+                                    spec = spec,
+                                    isVideoStream = true,
+                                    destFile = videoPart,
+                                    isPaused = { isPaused() || pairPauseStop.get() },
+                                    isCancelled = { isCancelled() || pairPauseStop.get() },
+                                    emitPauseOnStop = false,
+                                ) { dl, total, speed ->
+                                    vDl.set(dl)
+                                    vTot.set(total)
+                                    vSpd.set(speed)
+                                    reportPairProgress()
+                                }
+                                if (!res) pairPauseStop.set(true)
+                                res
+                            } catch (t: Throwable) {
+                                pairPauseStop.set(true)
+                                throw t
+                            }
+                        }
+
+                        val aJob = async(Dispatchers.IO) {
+                            try {
+                                val res = downloadWithResume(
+                                    spec = spec,
+                                    isVideoStream = false,
+                                    destFile = audioPart,
+                                    isPaused = { isPaused() || pairPauseStop.get() },
+                                    isCancelled = { isCancelled() || pairPauseStop.get() },
+                                    emitPauseOnStop = false,
+                                ) { dl, total, speed ->
+                                    aDl.set(dl)
+                                    aTot.set(total)
+                                    aSpd.set(speed)
+                                    reportPairProgress()
+                                }
+                                if (!res) pairPauseStop.set(true)
+                                res
+                            } catch (t: Throwable) {
+                                pairPauseStop.set(true)
+                                throw t
+                            }
+                        }
+
+                        val vOk = vJob.await()
+                        val aOk = aJob.await()
+                        vOk && aOk
                     }
-                    if (!aDownloaded) return
+                    if (!bothDownloaded) {
+                        if (isCancelled()) {
+                            cleanupTaskFiles(id)
+                            emitStatus(id, "cancelled", 0.0, 0L, spec.expectedBytes, 0L, "Cancelled")
+                        } else {
+                            val savedSoFar = getExistingPartBytes(id)
+                            val combinedTotal = maxOf(spec.expectedBytes, savedSoFar)
+                            val frac = if (combinedTotal > 0L) {
+                                (savedSoFar.toDouble() / combinedTotal).coerceIn(0.0, 0.99)
+                            } else {
+                                0.0
+                            }
+                            val reason = if (globalWifiOnly && !isOnWifiOrUnmetered()) {
+                                "Waiting for Wi-Fi connection"
+                            } else {
+                                "Paused"
+                            }
+                            emitStatus(id, "paused", frac, savedSoFar, combinedTotal, 0L, reason)
+                        }
+                        return
+                    }
 
                     emitProgressAndNotify(
                         spec,
@@ -310,6 +374,8 @@ class DownloadForegroundService : Service() {
                         mimeType = outputMime(spec),
                         isVideo = true,
                         locationMode = spec.locationMode,
+                        artist = spec.uploader,
+                        album = spec.title,
                     )
                     cleanupTaskFiles(id)
                     emitCompleted(spec, saved.uriString, saved.displayPath, saved.fileSize)
@@ -342,6 +408,8 @@ class DownloadForegroundService : Service() {
                         mimeType = outputMime(spec),
                         isVideo = true,
                         locationMode = spec.locationMode,
+                        artist = spec.uploader,
+                        album = spec.title,
                     )
                     cleanupTaskFiles(id)
                     emitCompleted(spec, saved.uriString, saved.displayPath, saved.fileSize)
@@ -380,7 +448,10 @@ class DownloadForegroundService : Service() {
                         0L,
                         "Encoding ${spec.bitrateKbps} kbps MP3...",
                     )
-                    val artBytes = YoutubeDownloaderImpl.instance.fetchThumbnailBytes(spec.thumbnailUrl)
+                    val artBytes = YoutubeDownloaderImpl.instance.fetchAlbumArtJpegBytes(
+                        url = spec.thumbnailUrl,
+                        pageUrl = spec.pageUrl,
+                    )
                     Mp3Transcoder.transcodeToMp3(
                         inputFile = audioPart,
                         outputFile = mergedTemp,
@@ -414,6 +485,8 @@ class DownloadForegroundService : Service() {
                     mimeType = outputMime(spec),
                     isVideo = false,
                     locationMode = spec.locationMode,
+                    artist = spec.uploader,
+                    album = spec.title,
                 )
                 cleanupTaskFiles(id)
                 emitCompleted(spec, saved.uriString, saved.displayPath, saved.fileSize)
@@ -422,15 +495,27 @@ class DownloadForegroundService : Service() {
             if (isCancelled()) {
                 cleanupTaskFiles(id)
                 emitStatus(id, "cancelled", 0.0, 0L, spec.expectedBytes, 0L, "Cancelled")
-            } else if (isPaused()) {
+            } else if (isPaused() || (globalWifiOnly && !isOnWifiOrUnmetered())) {
+                val savedSoFar = getExistingPartBytes(id)
+                val combinedTotal = maxOf(spec.expectedBytes, savedSoFar)
+                val frac = if (combinedTotal > 0L) {
+                    (savedSoFar.toDouble() / combinedTotal).coerceIn(0.0, 0.99)
+                } else {
+                    0.0
+                }
+                val reason = if (globalWifiOnly && !isOnWifiOrUnmetered()) {
+                    "Waiting for Wi-Fi connection"
+                } else {
+                    "Paused"
+                }
                 emitStatus(
                     id,
                     "paused",
-                    0.0,
-                    getExistingPartBytes(id),
-                    spec.expectedBytes,
+                    frac,
+                    savedSoFar,
+                    combinedTotal,
                     0L,
-                    "Paused",
+                    reason,
                 )
             }
         } catch (e: Exception) {
@@ -455,129 +540,58 @@ class DownloadForegroundService : Service() {
         }
     }
 
+    private fun refreshTaskUrlsThreadSafe(spec: DownloadTaskSpec) {
+        synchronized(spec) {
+            val now = System.currentTimeMillis()
+            val last = refreshTimestamps[spec.id] ?: 0L
+            if (now - last < 5_000L &&
+                (spec.videoUrl.isNotBlank() || spec.audioUrl.isNotBlank())
+            ) {
+                return
+            }
+            refreshTaskUrls(spec)
+            refreshTimestamps[spec.id] = System.currentTimeMillis()
+        }
+    }
+
     private fun downloadWithResume(
         spec: DownloadTaskSpec,
         isVideoStream: Boolean,
         destFile: File,
         isPaused: () -> Boolean,
         isCancelled: () -> Boolean,
+        emitPauseOnStop: Boolean = true,
         onProgress: (downloaded: Long, total: Long, speedBps: Long) -> Unit,
     ): Boolean {
-        var attempt = 0
-        while (attempt < 2) {
-            attempt++
-            val url = if (isVideoStream) spec.videoUrl else spec.audioUrl
-            if (url.isBlank()) {
-                refreshTaskUrls(spec)
+        val wifiBlocked = { globalWifiOnly && !isOnWifiOrUnmetered() }
+        val effectivePaused = { isPaused() || wifiBlocked() }
+        return try {
+            SegmentedDownloader.download(
+                client = YoutubeDownloaderImpl.instance.mediaClient,
+                destFile = destFile,
+                getUrl = { if (isVideoStream) spec.videoUrl else spec.audioUrl },
+                refreshUrl = { refreshTaskUrlsThreadSafe(spec) },
+                isPaused = effectivePaused,
+                isCancelled = isCancelled,
+                onProgress = onProgress,
+            )
+        } catch (e: InterruptedException) {
+            if (isCancelled()) {
+                throw e
             }
-            val currentUrl = if (isVideoStream) spec.videoUrl else spec.audioUrl
-            if (currentUrl.isBlank()) {
-                throw IOException("Stream URL unavailable")
+            if (emitPauseOnStop && effectivePaused()) {
+                val savedSoFar = getExistingPartBytes(spec.id)
+                val combinedTotal = maxOf(spec.expectedBytes, savedSoFar)
+                val frac = if (combinedTotal > 0L) {
+                    (savedSoFar.toDouble() / combinedTotal).coerceIn(0.0, 0.99)
+                } else {
+                    0.0
+                }
+                val reason = if (wifiBlocked()) "Waiting for Wi-Fi connection" else "Paused"
+                emitStatus(spec.id, "paused", frac, savedSoFar, combinedTotal, 0L, reason)
             }
-
-            var existingBytes = if (destFile.exists()) destFile.length() else 0L
-            val reqBuilder = Request.Builder()
-                .url(currentUrl)
-                .header(
-                    "User-Agent",
-                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0",
-                )
-            if (existingBytes > 0L) {
-                reqBuilder.header("Range", "bytes=$existingBytes-")
-            }
-
-            YoutubeDownloaderImpl.instance.mediaClient.newCall(reqBuilder.build()).execute().use { resp ->
-                if ((resp.code == 403 || resp.code == 410) && attempt == 1) {
-                    refreshTaskUrls(spec)
-                    return@use
-                }
-                if (resp.code == 416) {
-                    // Range already satisfied (file already fully downloaded!)
-                    onProgress(existingBytes, existingBytes, 0L)
-                    return true
-                }
-                if (!resp.isSuccessful) {
-                    throw IOException("Server returned HTTP ${resp.code}")
-                }
-
-                val isPartial = resp.code == 206
-                if (!isPartial && existingBytes > 0L) {
-                    existingBytes = 0L
-                }
-
-                val body = resp.body ?: throw IOException("Empty media response")
-                val contentLen = body.contentLength()
-                val totalBytes = if (contentLen > 0L) existingBytes + contentLen else spec.expectedBytes
-
-                var downloaded = existingBytes
-                var windowBytes = 0L
-                var windowStart = System.currentTimeMillis()
-                var lastEmit = 0L
-
-                FileOutputStream(destFile, isPartial).use { fos ->
-                    body.byteStream().use { input ->
-                        val buf = ByteArray(32 * 1024)
-                        while (true) {
-                            if (isCancelled()) {
-                                throw InterruptedException("Cancelled")
-                            }
-                            if (isPaused()) {
-                                fos.flush()
-                                val savedSoFar = getExistingPartBytes(spec.id)
-                                val combinedTotal = maxOf(spec.expectedBytes, totalBytes)
-                                emitStatus(
-                                    spec.id,
-                                    "paused",
-                                    if (combinedTotal > 0) (savedSoFar.toDouble() / combinedTotal).coerceIn(0.0, 0.99) else 0.0,
-                                    savedSoFar,
-                                    combinedTotal,
-                                    0L,
-                                    "Paused",
-                                )
-                                return false
-                            }
-                            if (globalWifiOnly && !isOnWifiOrUnmetered()) {
-                                fos.flush()
-                                val savedSoFar = getExistingPartBytes(spec.id)
-                                val combinedTotal = maxOf(spec.expectedBytes, totalBytes)
-                                emitStatus(
-                                    spec.id,
-                                    "paused",
-                                    if (combinedTotal > 0) (savedSoFar.toDouble() / combinedTotal).coerceIn(0.0, 0.99) else 0.0,
-                                    savedSoFar,
-                                    combinedTotal,
-                                    0L,
-                                    "Waiting for Wi-Fi connection",
-                                )
-                                return false
-                            }
-
-                            val read = input.read(buf)
-                            if (read < 0) break
-                            fos.write(buf, 0, read)
-                            downloaded += read
-                            windowBytes += read
-
-                            val now = System.currentTimeMillis()
-                            if (now - lastEmit >= 400L) {
-                                val elapsedMs = (now - windowStart).coerceAtLeast(1L)
-                                val speed = (windowBytes * 1000L) / elapsedMs
-                                onProgress(downloaded, totalBytes, speed)
-                                lastEmit = now
-                                if (elapsedMs >= 1500L) {
-                                    windowBytes = 0L
-                                    windowStart = now
-                                }
-                            }
-                        }
-                        fos.flush()
-                    }
-                }
-                onProgress(downloaded, maxOf(downloaded, totalBytes), 0L)
-                return true
-            }
+            false
         }
-        throw IOException("Failed to download after refreshing stream URL")
     }
 
     private fun refreshTaskUrls(spec: DownloadTaskSpec) {
@@ -827,10 +841,15 @@ class DownloadForegroundService : Service() {
     }
 
     private fun cleanupTaskFiles(id: String) {
+        refreshTimestamps.remove(id)
         val partsDir = File(cacheDir, "ytflow_parts")
         if (!partsDir.exists()) return
-        File(partsDir, "${id}_v.part").delete()
-        File(partsDir, "${id}_a.part").delete()
+        val vPart = File(partsDir, "${id}_v.part")
+        val aPart = File(partsDir, "${id}_a.part")
+        SegmentedDownloader.cleanupMetaFiles(vPart)
+        SegmentedDownloader.cleanupMetaFiles(aPart)
+        vPart.delete()
+        aPart.delete()
         File(partsDir, "${id}_out.mp4").delete()
         File(partsDir, "${id}_out.webm").delete()
         File(partsDir, "${id}_out.mp3").delete()
@@ -838,8 +857,8 @@ class DownloadForegroundService : Service() {
 
     private fun getExistingPartBytes(id: String): Long {
         val partsDir = File(cacheDir, "ytflow_parts")
-        return File(partsDir, "${id}_v.part").lengthIfExists() +
-            File(partsDir, "${id}_a.part").lengthIfExists()
+        return SegmentedDownloader.getSavedBytes(File(partsDir, "${id}_v.part")) +
+            SegmentedDownloader.getSavedBytes(File(partsDir, "${id}_a.part"))
     }
 
     private fun isOnWifiOrUnmetered(): Boolean {

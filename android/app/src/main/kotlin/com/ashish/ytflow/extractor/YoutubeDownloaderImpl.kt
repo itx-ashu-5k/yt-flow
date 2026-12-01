@@ -1,5 +1,10 @@
 package com.ashish.ytflow.extractor
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody
@@ -8,14 +13,20 @@ import org.schabi.newpipe.extractor.downloader.Downloader
 import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.math.max
+import kotlin.math.roundToInt
 
 class YoutubeDownloaderImpl private constructor() : Downloader() {
 
     companion object {
         private const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
+
+        // Matches libmp3lame's LAME_MAXALBUMART (128 KB) with safe ID3 header margin.
+        private const val MAX_LAME_ALBUM_ART_BYTES = 120 * 1024
 
         val instance: YoutubeDownloaderImpl by lazy { YoutubeDownloaderImpl() }
     }
@@ -27,9 +38,17 @@ class YoutubeDownloaderImpl private constructor() : Downloader() {
         .followSslRedirects(true)
         .build()
 
+    private val mediaDispatcher = Dispatcher().apply {
+        maxRequests = 32
+        maxRequestsPerHost = 16
+    }
+
     val mediaClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(25, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .dispatcher(mediaDispatcher)
+        .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+        .retryOnConnectionFailure(true)
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -91,6 +110,102 @@ class YoutubeDownloaderImpl private constructor() : Downloader() {
                 if (!resp.isSuccessful) return null
                 val bytes = resp.body?.bytes() ?: return null
                 if (bytes.size <= maxBytes) bytes else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Fetches thumbnail imagery (WebP, PNG, JPEG, GIF) and normalizes it to a compact
+     * baseline JPEG <= [MAX_LAME_ALBUM_ART_BYTES] so libmp3lame's APIC writer and Android's
+     * MediaStore/music players consistently accept and render cover art.
+     */
+    fun fetchAlbumArtJpegBytes(url: String?, pageUrl: String? = null): ByteArray? {
+        val candidates = LinkedHashSet<String>()
+        if (!url.isNullOrBlank() && url.startsWith("https://", ignoreCase = true)) {
+            candidates.add(url)
+        }
+        extractYoutubeVideoId(pageUrl)?.let { videoId ->
+            candidates.add("https://i.ytimg.com/vi/$videoId/sddefault.jpg")
+            candidates.add("https://i.ytimg.com/vi/$videoId/hqdefault.jpg")
+        }
+
+        for (candidateUrl in candidates) {
+            val raw = fetchThumbnailBytes(candidateUrl, maxBytes = 3 * 1024 * 1024) ?: continue
+            val encoded = transcodeToBaselineJpeg(raw)
+            if (encoded != null) {
+                return encoded
+            }
+        }
+        return null
+    }
+
+    private fun transcodeToBaselineJpeg(rawBytes: ByteArray): ByteArray? {
+        var decoded: Bitmap? = null
+        var scaled: Bitmap? = null
+        return try {
+            val srcBitmap = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return null
+            decoded = srcBitmap
+            val srcW = srcBitmap.width
+            val srcH = srcBitmap.height
+            if (srcW <= 0 || srcH <= 0) return null
+
+            val maxDim = 512
+            val largest = max(srcW, srcH)
+            val targetBitmap = if (largest > maxDim) {
+                val ratio = maxDim.toDouble() / largest.toDouble()
+                val dstW = max(1, (srcW * ratio).roundToInt())
+                val dstH = max(1, (srcH * ratio).roundToInt())
+                val created = Bitmap.createScaledBitmap(srcBitmap, dstW, dstH, true)
+                scaled = created
+                created
+            } else {
+                srcBitmap
+            }
+
+            val baos = ByteArrayOutputStream()
+            for (quality in intArrayOf(90, 80, 68, 55, 42)) {
+                baos.reset()
+                if (!targetBitmap.compress(Bitmap.CompressFormat.JPEG, quality, baos)) {
+                    continue
+                }
+                val bytes = baos.toByteArray()
+                val isJpegHeader = bytes.size >= 4 &&
+                    bytes[0] == 0xFF.toByte() &&
+                    bytes[1] == 0xD8.toByte()
+                if (isJpegHeader && bytes.size <= MAX_LAME_ALBUM_ART_BYTES) {
+                    return bytes
+                }
+            }
+            null
+        } catch (_: Exception) {
+            null
+        } finally {
+            if (scaled != null && scaled !== decoded) {
+                scaled.recycle()
+            }
+            decoded?.recycle()
+        }
+    }
+
+    private fun extractYoutubeVideoId(pageUrl: String?): String? {
+        if (pageUrl.isNullOrBlank()) return null
+        return try {
+            val uri = Uri.parse(pageUrl)
+            val host = (uri.host ?: "").lowercase()
+            when {
+                host == "youtu.be" || host.endsWith(".youtu.be") ->
+                    uri.pathSegments.firstOrNull()?.takeIf { it.isNotBlank() }
+                else -> {
+                    uri.getQueryParameter("v")?.takeIf { it.isNotBlank() }
+                        ?: uri.pathSegments.let { segs ->
+                            val idx = segs.indexOfFirst {
+                                it == "shorts" || it == "live" || it == "embed"
+                            }
+                            if (idx >= 0 && idx + 1 < segs.size) segs[idx + 1] else null
+                        }
+                }
             }
         } catch (_: Exception) {
             null

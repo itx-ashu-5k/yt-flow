@@ -1,5 +1,6 @@
 package com.ashish.ytflow.extractor
 
+import org.schabi.newpipe.extractor.Image
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
@@ -168,7 +169,7 @@ object ExtractorService {
                             "url" to item.url,
                             "uploader" to (item.uploaderName ?: "Unknown"),
                             "durationSeconds" to item.duration.coerceAtLeast(0L),
-                            "thumbnailUrl" to (item.thumbnails.maxByOrNull { it.height }?.url ?: ""),
+                            "thumbnailUrl" to pickThumbnailUrl(item.thumbnails),
                             "viewCount" to item.viewCount,
                         ),
                     )
@@ -181,7 +182,7 @@ object ExtractorService {
                             "url" to item.url,
                             "uploader" to (item.uploaderName ?: "Playlist"),
                             "durationSeconds" to 0L,
-                            "thumbnailUrl" to (item.thumbnails.maxByOrNull { it.height }?.url ?: ""),
+                            "thumbnailUrl" to pickThumbnailUrl(item.thumbnails),
                             "streamCount" to item.streamCount,
                         ),
                     )
@@ -212,7 +213,7 @@ object ExtractorService {
                     "url" to item.url,
                     "uploader" to (item.uploaderName ?: info.uploaderName ?: "Unknown"),
                     "durationSeconds" to item.duration.coerceAtLeast(0L),
-                    "thumbnailUrl" to (item.thumbnails.maxByOrNull { it.height }?.url ?: ""),
+                    "thumbnailUrl" to pickThumbnailUrl(item.thumbnails),
                 )
             }
 
@@ -221,7 +222,7 @@ object ExtractorService {
             "title" to info.name,
             "url" to info.url,
             "uploader" to (info.uploaderName ?: "Playlist"),
-            "thumbnailUrl" to (info.thumbnails.maxByOrNull { it.height }?.url ?: ""),
+            "thumbnailUrl" to pickThumbnailUrl(info.thumbnails),
             "streamCount" to max(info.streamCount, videos.size.toLong()),
             "items" to videos,
         )
@@ -237,7 +238,7 @@ object ExtractorService {
         }
 
         val durationSec = info.duration.coerceAtLeast(0L)
-        val thumbnailUrl = info.thumbnails.maxByOrNull { it.height }?.url ?: ""
+        val thumbnailUrl = pickThumbnailUrl(info.thumbnails)
 
         val progressiveAudio = info.audioStreams.filter {
             it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.isUrl && it.content.isNotBlank()
@@ -573,6 +574,16 @@ object ExtractorService {
         val fpsBonus = (stream.fps.coerceAtLeast(0) * 1000L)
         val brBonus = stream.bitrate.coerceAtLeast(0).toLong() / 1000L
         return codecPriority + fpsBonus + brBonus
+    }
+
+    private fun pickThumbnailUrl(thumbnails: List<Image>): String {
+        val valid = thumbnails.filter { it.url.isNotBlank() }
+        if (valid.isEmpty()) return ""
+        val nonWebp = valid.filter { !it.url.contains(".webp", ignoreCase = true) }
+        val highNonWebp = nonWebp.filter { it.height >= 360 }.maxByOrNull { it.height }
+        return (highNonWebp ?: nonWebp.maxByOrNull { it.height } ?: valid.maxByOrNull { it.height })
+            ?.url
+            ?: ""
     }
 
     private fun estimateStreamSize(

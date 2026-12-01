@@ -76,7 +76,7 @@ object Mp3Transcoder {
                     bitrateKbps = bitrateKbps,
                     title = title,
                     artist = artist,
-                    album = "YT Flow",
+                    album = title?.takeIf { it.isNotBlank() } ?: "YT Flow",
                     artworkBytes = artworkBytes,
                 )
                 if (lameHandle == 0L) {
