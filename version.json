@@ -1,11 +1,11 @@
 {
-  "latestVersion": "1.5.1",
-  "versionCode": 5009,
-  "changelog": "• Auto Clipboard Detect + 1-Tap Pro Key Activation when copying keys from Telegram or Email\n• Fixed Check for Updates & startup New Update Available dialog on arm64/split APK builds\n• Added live CDN cache-busting and GitHub Releases API fallback for update checks",
+  "latestVersion": "1.6.0",
+  "versionCode": 5010,
+  "changelog": "• Added Refer 5 Friends -> Get Lifetime Pro FREE deal with custom referral codes & 1-tap group sharing\n• Added optional Friend Referral Code support in UPI payment & Telegram screenshot flow\n• Launched official YT Flow Black & White website link in About screen",
   "apks": {
-    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.5.1/YT-Flow-v1.5.1-arm64-v8a-higher-signed.apk",
-    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.5.1/YT-Flow-v1.5.1-armeabi-v7a-lower-signed.apk",
-    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.5.1/YT-Flow-v1.5.1-x86_64-signed.apk",
-    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.5.1/YT-Flow-v1.5.1-universal-signed.apk"
+    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.6.0/YT-Flow-v1.6.0-arm64-v8a-higher-signed.apk",
+    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.6.0/YT-Flow-v1.6.0-armeabi-v7a-lower-signed.apk",
+    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.6.0/YT-Flow-v1.6.0-x86_64-signed.apk",
+    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.6.0/YT-Flow-v1.6.0-universal-signed.apk"
   }
 }
