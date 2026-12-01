@@ -1,11 +1,11 @@
 {
-  "latestVersion": "1.4.0",
-  "versionCode": 7,
-  "changelog": "• Added Multi-Audio / Dubbed Language Selector (Hindi / English / Original Track)\n• Added Selective Batch Playlist checkboxes in YouTube Share Sheet\n• Fixed intermittent UNPLAYABLE errors with multi-client InnerTube fallback\n• Removed bottom Queued Download popup\n• Added single-repo In-App Update Dialog (Install / Ignore)",
+  "latestVersion": "1.5.0",
+  "versionCode": 8,
+  "changelog": "• Added YT Flow Pro plans (Monthly ₹29, Yearly ₹199, Lifetime ₹299) with offline cryptographic key activation\n• Added Direct UPI pay & offline scannable QR support in Pro & About screens\n• Added Telegram (@Developer_ashish_007) & Email (ashishkhardah@gmail.com) support links",
   "apks": {
-    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.4.0/YT-Flow-v1.4.0-arm64-v8a-higher-signed.apk",
-    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.4.0/YT-Flow-v1.4.0-armeabi-v7a-lower-signed.apk",
-    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.4.0/YT-Flow-v1.4.0-x86_64-signed.apk",
-    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.4.0/YT-Flow-v1.4.0-universal-signed.apk"
+    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.5.0/YT-Flow-v1.5.0-arm64-v8a-higher-signed.apk",
+    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.5.0/YT-Flow-v1.5.0-armeabi-v7a-lower-signed.apk",
+    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.5.0/YT-Flow-v1.5.0-x86_64-signed.apk",
+    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.5.0/YT-Flow-v1.5.0-universal-signed.apk"
   }
 }
