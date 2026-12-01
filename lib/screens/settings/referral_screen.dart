@@ -68,61 +68,10 @@ class _ReferralScreenState extends ConsumerState<ReferralScreen> {
   }
 
   Future<void> _editCustomCode(String currentCode) async {
-    final controller = TextEditingController(
-      text: currentCode.replaceFirst('YTF-', ''),
-    );
-    String? errorMsg;
-
     final updated = await showDialog<String>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) => AlertDialog(
-          title: const Text('Customize Referral Code'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Choose an easy name or tag for college & friend groups (e.g. RAHUL24 -> YTF-RAHUL24).',
-                style: TextStyle(fontSize: 13),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: controller,
-                autofocus: true,
-                textCapitalization: TextCapitalization.characters,
-                decoration: InputDecoration(
-                  prefixText: 'YTF-',
-                  labelText: 'Custom Tag',
-                  hintText: 'RAHUL24',
-                  errorText: errorMsg,
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () {
-                final norm = AppConstants.normalizeReferralCode(controller.text);
-                if (norm.isEmpty) {
-                  setLocal(() {
-                    errorMsg = 'Use at least 2 letters or numbers.';
-                  });
-                  return;
-                }
-                Navigator.of(ctx).pop(norm);
-              },
-              child: const Text('Save Code'),
-            ),
-          ],
-        ),
-      ),
+      builder: (_) => _EditReferralCodeDialog(initialCode: currentCode),
     );
-    controller.dispose();
 
     if (updated != null && mounted) {
       final ok = await ref.read(settingsProvider.notifier).setReferralCode(updated);
@@ -439,6 +388,83 @@ class _StepTile extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ],
+    );
+  }
+}
+
+class _EditReferralCodeDialog extends StatefulWidget {
+  final String initialCode;
+
+  const _EditReferralCodeDialog({required this.initialCode});
+
+  @override
+  State<_EditReferralCodeDialog> createState() => _EditReferralCodeDialogState();
+}
+
+class _EditReferralCodeDialogState extends State<_EditReferralCodeDialog> {
+  late final TextEditingController _controller;
+  String? _errorMsg;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(
+      text: widget.initialCode.replaceFirst('YTF-', ''),
+    );
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Customize Referral Code'),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Choose an easy name or tag for college & friend groups (e.g. RAHUL24 -> YTF-RAHUL24).',
+              style: TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _controller,
+              textCapitalization: TextCapitalization.characters,
+              decoration: InputDecoration(
+                prefixText: 'YTF-',
+                labelText: 'Custom Tag',
+                hintText: 'RAHUL24',
+                errorText: _errorMsg,
+              ),
+            ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () {
+            final norm = AppConstants.normalizeReferralCode(_controller.text);
+            if (norm.isEmpty) {
+              setState(() {
+                _errorMsg = 'Use at least 2 letters or numbers.';
+              });
+              return;
+            }
+            Navigator.of(context).pop(norm);
+          },
+          child: const Text('Save Code'),
         ),
       ],
     );

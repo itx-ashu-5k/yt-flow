@@ -269,12 +269,14 @@ void main() {
       expect(find.text('App Theme'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('About YT Flow'),
-        300,
+        200,
         scrollable: find.descendant(
           of: find.byType(SettingsScreen),
           matching: find.byType(Scrollable),
         ),
       );
+      await tester.ensureVisible(find.text('About YT Flow'));
+      await tester.pumpAndSettle();
       expect(find.text('Developer Website'), findsNothing);
       expect(find.text('https://itx-ashu-5k.github.io/CV/'), findsNothing);
       expect(find.text('About YT Flow'), findsOneWidget);
@@ -432,7 +434,7 @@ void main() {
         referralCode: 'rahul24',
       );
       expect(tgUrl, contains('https://t.me/Developer_ashish_007?text='));
-      expect(Uri.decodeFull(tgUrl), contains('Referred by: YTF-RAHUL24'));
+      expect(Uri.decodeQueryComponent(tgUrl), contains('Referred by: YTF-RAHUL24'));
     });
 
     testWidgets('ReferralScreen displays code and lets user customize it', (tester) async {
@@ -487,7 +489,18 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      await tester.scrollUntilVisible(
+        find.text('Get Lifetime Pro FREE (5 Referrals)'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text('Get Lifetime Pro FREE (5 Referrals)'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text("Friend's Referral Code (Optional)"),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
       expect(find.text("Friend's Referral Code (Optional)"), findsOneWidget);
     });
   });
