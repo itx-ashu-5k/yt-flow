@@ -44,6 +44,15 @@ object ExtractorService {
     fun normalizeAndValidateUrl(raw: String): String? {
         var trimmed = raw.trim().trimEnd('.', ',', ')', ']', '"', '\'')
         if (trimmed.isEmpty()) return null
+        if (!trimmed.startsWith("https://", ignoreCase = true) &&
+            !trimmed.startsWith("http://", ignoreCase = true)
+        ) {
+            val embeddedUrl = Regex("https?://[^\\s\"'<>]+", RegexOption.IGNORE_CASE)
+                .find(trimmed)?.value?.trimEnd('.', ',', ')', ']', '"', '\'')
+            if (!embeddedUrl.isNullOrBlank()) {
+                trimmed = embeddedUrl
+            }
+        }
         if (trimmed.startsWith("www.", ignoreCase = true) ||
             trimmed.startsWith("youtube.com/", ignoreCase = true) ||
             trimmed.startsWith("m.youtube.com/", ignoreCase = true) ||

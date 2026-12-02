@@ -209,4 +209,153 @@ class SocialMediaExtractorTest {
             tmpPng.delete()
         }
     }
+
+    @Test
+    fun `parses deeply nested Polaris SSR Instagram Reel HTML instead of falling back to og image`() {
+        val deepPolarisHtml = """
+        <html>
+          <head>
+            <meta property="og:title" content="Lokesh on Instagram: &quot;Bach gya aaj to&#x1f602;&#x2026;&quot;" />
+            <meta property="og:image" content="https://scontent.cdninstagram.com/v/cropped_s640x640.jpg" />
+          </head>
+          <body>
+            <script type="application/json" data-sjs>
+            {
+              "require": [
+                ["ScheduledServerJS", "handle", null, [
+                  {"__bbox": {"require": [
+                    ["a"], ["b"], ["c"], ["d"], ["e"],
+                    ["RelayPrefetchedStreamCache", "next", [], [
+                      "key",
+                      {"__bbox": {"result": {"data": {
+                        "xig_polaris_media": {
+                          "code": "DeepReel99",
+                          "if_not_gated_logged_out": {
+                            "code": "DeepReel99",
+                            "media_type": 2,
+                            "product_type": "clips",
+                            "original_width": 720,
+                            "original_height": 1280,
+                            "user": {
+                              "username": "lilrobotboy",
+                              "polaris_ordered_timeline_connection": {
+                                "edges": [{"node": {"code": "OtherPost", "media_type": 1, "display_uri": "https://scontent.cdninstagram.com/v/other.jpg"}}]
+                              }
+                            },
+                            "caption": {"text": "Bach gya aaj to \uD83D\uDE02"},
+                            "video_versions": [
+                              {"type": 101, "url": "https://scontent.cdninstagram.com/v/full_reel.mp4?oh=abc"}
+                            ],
+                            "video_dash_manifest": "<MPD mediaPresentationDuration=\"PT0H0M19.500S\"><Period><AdaptationSet><Representation mimeType=\"video/mp4\" codecs=\"avc1.64001E\" width=\"720\" height=\"1280\" FBContentLength=\"2200000\"><BaseURL>https://scontent.cdninstagram.com/v/dash_v.mp4</BaseURL></Representation><Representation mimeType=\"audio/mp4\" bandwidth=\"96000\" FBContentLength=\"230000\"><BaseURL>https://scontent.cdninstagram.com/v/dash_a.m4a</BaseURL></Representation></AdaptationSet></Period></MPD>",
+                            "image_versions2": {
+                              "candidates": [
+                                {"width": 720, "height": 1280, "url": "https://scontent.cdninstagram.com/v/hd_poster.jpg"},
+                                {"width": 540, "height": 540, "url": "https://scontent.cdninstagram.com/v/cropped_sq.jpg"}
+                              ]
+                            }
+                          }
+                        }
+                      }}}}
+                    ]]
+                  ]}}
+                ]]
+              ]
+            }
+            </script>
+          </body>
+        </html>
+        """.trimIndent()
+
+        val parsed = SocialMediaExtractor.parseInstagramHtml(
+            deepPolarisHtml,
+            "DeepReel99",
+            "https://www.instagram.com/reel/DeepReel99/",
+            allowOgPhotoFallback = false,
+        )
+        assertNotNull(parsed)
+        assertEquals("reel", parsed!!.subType)
+        assertEquals("@lilrobotboy", parsed.uploader)
+        assertEquals("https://scontent.cdninstagram.com/v/full_reel.mp4?oh=abc", parsed.hdVideoUrl)
+        assertEquals(720, parsed.hdWidth)
+        assertEquals(1280, parsed.hdHeight)
+        assertEquals("https://scontent.cdninstagram.com/v/dash_a.m4a", parsed.audioOnlyUrl)
+        assertEquals(19L, parsed.durationSeconds)
+        assertEquals("https://scontent.cdninstagram.com/v/hd_poster.jpg", parsed.thumbnailUrl)
+        assertFalse(parsed.hdNeedsMuxing)
+
+        // Ensure og:image alone NEVER returns a fake photo for a /reel/ URL
+        val reelOgOnlyHtml = """
+        <html><head>
+          <meta property="og:title" content="Lokesh on Instagram: &quot;Bach gya&#x1f602;&quot;" />
+          <meta property="og:image" content="https://scontent.cdninstagram.com/v/play_thumb.jpg" />
+        </head></html>
+        """.trimIndent()
+        assertNull(
+            SocialMediaExtractor.parseInstagramHtml(
+                reelOgOnlyHtml,
+                "FakeReel01",
+                "https://www.instagram.com/reel/FakeReel01/",
+                allowOgPhotoFallback = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `picks unresized original resolution Instagram and Facebook photos and decodes hex HTML entities`() {
+        assertEquals("3038227208318201999", SocialMediaExtractor.shortcodeToMediaId("Cop84x6u7CP"))
+        assertEquals("Bach gya 😂…", SocialMediaExtractor.htmlUnescape("Bach gya &#x1f602;&#x2026;"))
+
+        val photoJson = """
+        {
+          "data": {
+            "xig_polaris_media": {
+              "if_not_gated_logged_out": {
+                "code": "HiResPhoto",
+                "media_type": 1,
+                "original_width": 1808,
+                "original_height": 1808,
+                "display_uri": "https://scontent.cdninstagram.com/v/img_n.jpg?stp=dst-jpg_e35_s640x640_tt6",
+                "user": {"username": "nasa"},
+                "image_versions2": {
+                  "candidates": [
+                    {"url": "https://scontent.cdninstagram.com/v/img_n.jpg?stp=dst-jpg_e35_tt6"},
+                    {"url": "https://scontent.cdninstagram.com/v/img_n.jpg?stp=dst-jpg_e35_s1080x1080_tt6"},
+                    {"url": "https://scontent.cdninstagram.com/v/img_n.jpg?stp=dst-jpg_e35_s640x640_tt6"}
+                  ]
+                }
+              }
+            }
+          }
+        }
+        """.trimIndent()
+
+        val parsedPhoto = SocialMediaExtractor.parseInstagramGraphQlJson(
+            photoJson,
+            "HiResPhoto",
+            "https://www.instagram.com/p/HiResPhoto/",
+        )
+        assertNotNull(parsedPhoto)
+        assertEquals("photo", parsedPhoto!!.subType)
+        assertEquals(1, parsedPhoto.imageItems.size)
+        assertEquals(
+            "https://scontent.cdninstagram.com/v/img_n.jpg?stp=dst-jpg_e35_tt6",
+            parsedPhoto.imageItems[0].url,
+        )
+        assertEquals(1808, parsedPhoto.imageItems[0].width)
+        assertEquals(1808, parsedPhoto.imageItems[0].height)
+
+        // Facebook HTML where scaled 480p photo appears before full 2048p photo sharing same filename
+        val fbPhotoHtml = """
+        <html>
+          <script>
+            {"photo_image":{"height":480,"width":480,"uri":"https:\/\/scontent.xx.fbcdn.net\/v\/s480x480\/pic123_n.jpg?_nc=1"}}
+            {"full_width_image":{"uri":"https:\/\/scontent.xx.fbcdn.net\/v\/pic123_n.jpg?_nc=2"}}
+          </script>
+        </html>
+        """.trimIndent()
+        val fbPhoto = SocialMediaExtractor.parseFacebookHtml(fbPhotoHtml, "https://www.facebook.com/photo/?fbid=123")
+        assertNotNull(fbPhoto)
+        assertEquals("photo", fbPhoto!!.subType)
+        assertEquals("https://scontent.xx.fbcdn.net/v/pic123_n.jpg?_nc=2", fbPhoto.imageItems[0].url)
+    }
 }

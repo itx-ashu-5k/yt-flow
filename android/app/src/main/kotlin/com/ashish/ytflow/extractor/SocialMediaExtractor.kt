@@ -10,11 +10,13 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.math.BigInteger
 import java.net.InetAddress
 import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.regex.Pattern
 import kotlin.math.max
@@ -32,8 +34,10 @@ object SocialMediaExtractor {
     private const val MOBILE_CHROME_UA =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36"
     private const val IG_APP_ID = "936619743392459"
-    private const val IG_ASBD_ID = "129477"
+    private const val IG_ASBD_ID = "359341"
     private const val DEFAULT_LSD = "AVqbxe3J_YA"
+    private const val SHORTCODE_ALPHABET =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 
     private val INSTAGRAM_HOSTS = setOf(
         "instagram.com",
@@ -87,11 +91,15 @@ object SocialMediaExtractor {
         val hdVideoUrl: String = "",
         val hdWidth: Int = 0,
         val hdHeight: Int = 0,
+        val hdNeedsMuxing: Boolean = false,
+        val hdBytes: Long = 0L,
         val sdVideoUrl: String = "",
         val sdWidth: Int = 0,
         val sdHeight: Int = 0,
+        val sdBytes: Long = 0L,
         val audioOnlyUrl: String = "",
         val audioBitrateBps: Int = 0,
+        val audioBytes: Long = 0L,
         val imageItems: List<ParsedSlideItem> = emptyList(),
         val carouselItems: List<ParsedSlideItem> = emptyList(),
     )
@@ -405,7 +413,9 @@ object SocialMediaExtractor {
             "https://www.instagram.com/p/$shortcode/"
         }
 
-        // Strategy 1: Fetch main page HTML & parse embedded JSON / meta tags (+ populate CSRF cookies)
+        // Strategy 1: Fetch SSR main page HTML with Sec-Fetch navigation headers
+        // Note: Instagram serves full `xig_polaris_media` JSON inside `<script data-sjs>` when Sec-Fetch headers match Chrome.
+        // We NEVER allow low-res `og:image` fallback here so Reels/Carousels always try GraphQL & Embed first.
         val mainPageResult = prefetchedPageHtml?.let { Pair(workingUrl, it) } ?: fetchText(
             client,
             canonicalUrl,
@@ -414,50 +424,107 @@ object SocialMediaExtractor {
                 "Sec-Fetch-Dest" to "document",
                 "Sec-Fetch-Mode" to "navigate",
                 "Sec-Fetch-Site" to "none",
+                "Sec-Fetch-User" to "?1",
+                "Upgrade-Insecure-Requests" to "1",
             ),
         )
         if (mainPageResult != null && !looksLikeInstagramLoginGate(mainPageResult.first, mainPageResult.second)) {
-            parseInstagramHtml(mainPageResult.second, shortcode, canonicalUrl)?.let { return it }
+            parseInstagramHtml(
+                html = mainPageResult.second,
+                shortcode = shortcode,
+                canonicalUrl = canonicalUrl,
+                allowOgPhotoFallback = false,
+            )?.let { return it }
         }
 
-        // Extract dynamic LSD token from page if present
-        val lsdToken = mainPageResult?.second?.let { html ->
-            Regex("\\[\"LSD\",\\[\\],\\{\"token\":\"([^\"]+)\"").find(html)?.groupValues?.getOrNull(1)
-        } ?: DEFAULT_LSD
+        // Extract dynamic LSD token from __eqmc or ScheduledServerJS payload (+ ensure homepage session if missing)
+        var lsdToken = mainPageResult?.second?.let { extractInstagramLsdToken(it) }
+        if (lsdToken.isNullOrBlank()) {
+            val homeHtml = fetchText(
+                client,
+                "https://www.instagram.com/",
+                mapOf(
+                    "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                    "Sec-Fetch-Dest" to "document",
+                    "Sec-Fetch-Mode" to "navigate",
+                ),
+            )?.second
+            lsdToken = homeHtml?.let { extractInstagramLsdToken(it) }
+        }
+        val effectiveLsd = lsdToken ?: DEFAULT_LSD
+        val mediaId = shortcodeToMediaId(shortcode)
+
+        // Probe get_ruling_for_content if csrftoken is not set yet
+        if (jar.cookieValue("instagram.com", "csrftoken").isNullOrBlank() && mediaId.isNotBlank()) {
+            fetchText(
+                client,
+                "https://www.instagram.com/api/v1/web/get_ruling_for_content/?content_type=MEDIA&target_id=$mediaId",
+                mapOf(
+                    "Accept" to "*/*",
+                    "X-IG-App-ID" to IG_APP_ID,
+                    "X-ASBD-ID" to IG_ASBD_ID,
+                    "X-IG-WWW-Claim" to "0",
+                    "Origin" to "https://www.instagram.com",
+                    "Referer" to canonicalUrl,
+                ),
+            )
+        }
         val csrfToken = jar.cookieValue("instagram.com", "csrftoken") ?: ""
 
-        // Strategy 2: Public Instagram GraphQL POST (/graphql/query & /api/graphql)
-        val variables = JSONObject().apply {
-            put("shortcode", shortcode)
-            put("fetch_tagged_user_count", JSONObject.NULL)
-            put("hoisted_comment_id", JSONObject.NULL)
-            put("hoisted_reply_id", JSONObject.NULL)
-        }.toString()
+        // Strategy 2: Public Instagram GraphQL POST (logged-out Polaris query + legacy shortcode queries)
+        val gqlPayloads = buildList {
+            if (mediaId.isNotBlank()) {
+                add(
+                    Triple(
+                        "27130156389949648",
+                        JSONObject().put("media_id", mediaId).toString(),
+                        "PolarisLoggedOutDesktopWWWPostRootContentQuery",
+                    ),
+                )
+            }
+            val scVars = JSONObject().apply {
+                put("shortcode", shortcode)
+                put("fetch_tagged_user_count", JSONObject.NULL)
+                put("hoisted_comment_id", JSONObject.NULL)
+                put("hoisted_reply_id", JSONObject.NULL)
+            }.toString()
+            add(Triple("8845758582119845", scVars, ""))
+            add(Triple("10015901848480474", scVars, ""))
+        }
 
-        val docIds = listOf("8845758582119845", "10015901848480474")
         val gqlEndpoints = listOf(
-            "https://www.instagram.com/graphql/query",
             "https://www.instagram.com/api/graphql",
+            "https://www.instagram.com/graphql/query",
         )
         for (endpoint in gqlEndpoints) {
-            for (docId in docIds) {
-                val formBody = FormBody.Builder()
-                    .add("variables", variables)
+            for ((docId, varsJson, friendlyName) in gqlPayloads) {
+                val formBuilder = FormBody.Builder()
+                    .add("variables", varsJson)
                     .add("doc_id", docId)
-                    .add("lsd", lsdToken)
-                    .build()
+                    .add("lsd", effectiveLsd)
+                if (friendlyName.isNotBlank()) {
+                    formBuilder
+                        .add("fb_api_caller_class", "RelayModern")
+                        .add("fb_api_req_friendly_name", friendlyName)
+                        .add("server_timestamps", "true")
+                }
                 val reqBuilder = Request.Builder()
                     .url(endpoint)
-                    .post(formBody)
+                    .post(formBuilder.build())
                     .header("User-Agent", DESKTOP_CHROME_UA)
                     .header("Accept", "*/*")
                     .header("Accept-Language", "en-US,en;q=0.9")
                     .header("Content-Type", "application/x-www-form-urlencoded")
                     .header("X-IG-App-ID", IG_APP_ID)
                     .header("X-ASBD-ID", IG_ASBD_ID)
-                    .header("X-FB-LSD", lsdToken)
+                    .header("X-IG-WWW-Claim", "0")
+                    .header("X-FB-LSD", effectiveLsd)
+                    .header("X-Requested-With", "XMLHttpRequest")
                     .header("Referer", canonicalUrl)
                     .header("Origin", "https://www.instagram.com")
+                if (friendlyName.isNotBlank()) {
+                    reqBuilder.header("X-FB-Friendly-Name", friendlyName)
+                }
                 if (csrfToken.isNotBlank()) {
                     reqBuilder.header("X-CSRFToken", csrfToken)
                 }
@@ -468,13 +535,13 @@ object SocialMediaExtractor {
                 } catch (_: Exception) {
                     null
                 }
-                if (!gqlText.isNullOrBlank()) {
+                if (!gqlText.isNullOrBlank() && gqlText.trimStart().startsWith("{")) {
                     parseInstagramGraphQlJson(gqlText, shortcode, canonicalUrl)?.let { return it }
                 }
             }
         }
 
-        // Strategy 3: Public Instagram Embed Captioned HTML (bypasses main page login prompts on many public posts)
+        // Strategy 3: Public Instagram Embed Captioned HTML
         val embedUrls = listOf(
             "https://www.instagram.com/p/$shortcode/embed/captioned/",
             "https://www.instagram.com/reel/$shortcode/embed/captioned/",
@@ -500,15 +567,59 @@ object SocialMediaExtractor {
             mapOf(
                 "User-Agent" to MOBILE_CHROME_UA,
                 "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Sec-Fetch-Dest" to "document",
+                "Sec-Fetch-Mode" to "navigate",
+                "Sec-Fetch-Site" to "none",
             ),
         )
         if (mobileResp != null && !looksLikeInstagramLoginGate(mobileResp.first, mobileResp.second)) {
-            parseInstagramHtml(mobileResp.second, shortcode, canonicalUrl)?.let { return it }
+            parseInstagramHtml(
+                html = mobileResp.second,
+                shortcode = shortcode,
+                canonicalUrl = canonicalUrl,
+                allowOgPhotoFallback = false,
+            )?.let { return it }
+        }
+
+        // Final photo-only og:image fallback strictly for /p/ posts without any video markers
+        if (mainPageResult != null && !looksLikeInstagramLoginGate(mainPageResult.first, mainPageResult.second)) {
+            parseInstagramHtml(
+                html = mainPageResult.second,
+                shortcode = shortcode,
+                canonicalUrl = canonicalUrl,
+                allowOgPhotoFallback = true,
+            )?.let { return it }
         }
 
         throw IllegalStateException(
             "This Instagram post is private, removed, or requires Instagram login. Only public Reels & Posts can be downloaded.",
         )
+    }
+
+    internal fun shortcodeToMediaId(shortcode: String): String {
+        val clean = shortcode.trim()
+        if (clean.isEmpty()) return ""
+        val basePart = if (clean.length > 28) clean.substring(0, clean.length - 28) else clean
+        var acc = BigInteger.ZERO
+        val base64 = BigInteger.valueOf(64L)
+        for (ch in basePart) {
+            val idx = SHORTCODE_ALPHABET.indexOf(ch)
+            if (idx < 0) return ""
+            acc = acc.multiply(base64).add(BigInteger.valueOf(idx.toLong()))
+        }
+        return if (acc > BigInteger.ZERO) acc.toString() else ""
+    }
+
+    private fun extractInstagramLsdToken(html: String): String? {
+        Regex("<script[^>]*id=[\"']__eqmc[\"'][^>]*>([\\s\\S]*?)</script>", RegexOption.IGNORE_CASE)
+            .find(html)?.groupValues?.getOrNull(1)?.let { eqJson ->
+                runCatching { JSONObject(eqJson).safeStr("l") }.getOrNull()?.takeIf { it.isNotBlank() }?.let {
+                    return it
+                }
+            }
+        return Regex("\\[\"LSD\",\\[\\],\\{\"token\":\"([^\"]+)\"")
+            .find(html)?.groupValues?.getOrNull(1)
+            ?.takeIf { it.isNotBlank() }
     }
 
     private fun looksLikeInstagramLoginGate(finalUrl: String, html: String): Boolean {
@@ -517,6 +628,7 @@ object SocialMediaExtractor {
             html.contains("\"is_logged_in\":false", ignoreCase = true)
         val hasAnyMedia = html.contains("video_url", ignoreCase = true) ||
             html.contains("video_versions", ignoreCase = true) ||
+            html.contains("if_not_gated_logged_out", ignoreCase = true) ||
             html.contains("xdt_shortcode_media", ignoreCase = true) ||
             html.contains("property=\"og:video\"", ignoreCase = true) ||
             html.contains("property=\"og:image\"", ignoreCase = true)
@@ -531,9 +643,12 @@ object SocialMediaExtractor {
         return try {
             val root = JSONObject(rawJson)
             val data = root.optJSONObject("data") ?: root
-            val media = data.optJSONObject("xdt_shortcode_media")
+            val directPolaris = data.optJSONObject("xig_polaris_media")
+                ?.optJSONObject("if_not_gated_logged_out")
+            val media = directPolaris
+                ?: data.optJSONObject("xdt_shortcode_media")
                 ?: data.optJSONObject("shortcode_media")
-                ?: findMediaObjectRecursive(data, depth = 0)
+                ?: findMediaObjectRecursive(data, depth = 0, targetShortcode = shortcode)
                 ?: return null
             parseIgMediaNode(media, shortcode, canonicalUrl)
         } catch (_: Exception) {
@@ -545,13 +660,16 @@ object SocialMediaExtractor {
         html: String,
         shortcode: String,
         canonicalUrl: String,
+        allowOgPhotoFallback: Boolean = false,
     ): ParsedPostMedia? {
-        // 1. Inspect embedded ScheduledServerJS / <script type="application/json"> payloads
+        // 1. Inspect embedded ScheduledServerJS / <script type="application/json" data-sjs> payloads
         val jsonScripts = Regex("<script[^>]*type=[\"']application/json[\"'][^>]*>([\\s\\S]*?)</script>", RegexOption.IGNORE_CASE)
             .findAll(html)
         for (match in jsonScripts) {
             val jsonText = match.groupValues[1].trim()
-            if (!jsonText.contains("video_versions") &&
+            if (!jsonText.contains("if_not_gated_logged_out") &&
+                !jsonText.contains("xig_polaris_media") &&
+                !jsonText.contains("video_versions") &&
                 !jsonText.contains("xdt_shortcode_media") &&
                 !jsonText.contains("carousel_media") &&
                 !jsonText.contains("image_versions2")
@@ -562,7 +680,7 @@ object SocialMediaExtractor {
             if (parsed != null) return parsed
         }
 
-        // 2. Fallback: direct regex extraction for escaped GraphQL/V1 video & image URLs + OpenGraph tags
+        // 2. Regex video fallback if inline JSON carries video URLs directly
         val videoUrl = extractFirstEscapedUrl(
             html,
             listOf(
@@ -601,7 +719,16 @@ object SocialMediaExtractor {
                 hdWidth = 608,
             )
         }
-        if (ogImage.isNotBlank()) {
+
+        // Only accept og:image as a standalone photo post if explicitly permitted AND no video markers exist
+        val looksLikeVideoPage = canonicalUrl.contains("/reel", ignoreCase = true) ||
+            canonicalUrl.contains("/tv/", ignoreCase = true) ||
+            html.contains("XIGPolarisVideoMedia", ignoreCase = true) ||
+            html.contains("video_versions", ignoreCase = true) ||
+            html.contains("video_dash_manifest", ignoreCase = true) ||
+            title.contains("Video by ", ignoreCase = true)
+
+        if (allowOgPhotoFallback && !looksLikeVideoPage && ogImage.isNotBlank()) {
             val slide = ParsedSlideItem(
                 index = 0,
                 mediaKind = "image",
@@ -728,6 +855,19 @@ object SocialMediaExtractor {
         return if (raw == "null") "" else raw
     }
 
+    private data class IgSlideExtended(
+        val slide: ParsedSlideItem,
+        val dashAudioUrl: String = "",
+        val dashAudioBitrate: Int = 0,
+        val dashAudioBytes: Long = 0L,
+        val dashSdVideoUrl: String = "",
+        val dashSdWidth: Int = 0,
+        val dashSdHeight: Int = 0,
+        val dashSdBytes: Long = 0L,
+        val dashDurationSeconds: Long = 0L,
+        val progVideoBytes: Long = 0L,
+    )
+
     private fun parseIgMediaNode(
         node: JSONObject,
         shortcode: String,
@@ -755,7 +895,7 @@ object SocialMediaExtractor {
             .take(96)
             .ifBlank { "$defaultLabel by $username" }
 
-        val duration = node.optDouble("video_duration", 0.0).toLong().coerceAtLeast(0L)
+        var duration = node.optDouble("video_duration", 0.0).toLong().coerceAtLeast(0L)
 
         // Case 1: Multi-item Carousel (edge_sidecar_to_children or carousel_media)
         val sidecarEdges = node.optJSONObject("edge_sidecar_to_children")?.optJSONArray("edges")
@@ -765,12 +905,18 @@ object SocialMediaExtractor {
         if (sidecarEdges != null && sidecarEdges.length() > 0) {
             for (i in 0 until sidecarEdges.length()) {
                 val child = sidecarEdges.optJSONObject(i)?.optJSONObject("node") ?: continue
-                parseIgSingleSlide(child, i)?.let { slides.add(it) }
+                parseIgSingleSlideExt(child, i)?.let {
+                    if (duration <= 0L && it.dashDurationSeconds > 0L) duration = it.dashDurationSeconds
+                    slides.add(it.slide)
+                }
             }
         } else if (carouselMedia != null && carouselMedia.length() > 0) {
             for (i in 0 until carouselMedia.length()) {
                 val child = carouselMedia.optJSONObject(i) ?: continue
-                parseIgSingleSlide(child, i)?.let { slides.add(it) }
+                parseIgSingleSlideExt(child, i)?.let {
+                    if (duration <= 0L && it.dashDurationSeconds > 0L) duration = it.dashDurationSeconds
+                    slides.add(it.slide)
+                }
             }
         }
 
@@ -788,20 +934,26 @@ object SocialMediaExtractor {
                 thumbnailUrl = thumb,
                 durationSeconds = duration,
                 hdVideoUrl = firstVideo?.url ?: "",
-                hdHeight = firstVideo?.height ?: 0,
                 hdWidth = firstVideo?.width ?: 0,
+                hdHeight = firstVideo?.height ?: 0,
+                hdNeedsMuxing = firstVideo?.needsMuxing ?: false,
+                audioOnlyUrl = firstVideo?.audioUrl ?: "",
                 imageItems = imageSlides,
                 carouselItems = slides,
             )
         }
 
         // Case 2: Single Video / Reel (or single slide parsed above)
-        val singleSlide = slides.firstOrNull() ?: parseIgSingleSlide(node, 0) ?: return null
+        val singleExt = parseIgSingleSlideExt(node, 0) ?: slides.firstOrNull()?.let { IgSlideExtended(it) } ?: return null
+        val singleSlide = singleExt.slide
+        if (duration <= 0L && singleExt.dashDurationSeconds > 0L) {
+            duration = singleExt.dashDurationSeconds
+        }
         return if (singleSlide.mediaKind == "video") {
             ParsedPostMedia(
                 id = "ig_$shortcode",
                 platform = "instagram",
-                subType = if (canonicalUrl.contains("/reel") || node.optString("product_type") == "clips") {
+                subType = if (canonicalUrl.contains("/reel") || node.safeStr("product_type") == "clips") {
                     "reel"
                 } else {
                     "video"
@@ -814,6 +966,15 @@ object SocialMediaExtractor {
                 hdVideoUrl = singleSlide.url,
                 hdWidth = singleSlide.width,
                 hdHeight = singleSlide.height,
+                hdNeedsMuxing = singleSlide.needsMuxing,
+                hdBytes = singleExt.progVideoBytes,
+                sdVideoUrl = singleExt.dashSdVideoUrl,
+                sdWidth = singleExt.dashSdWidth,
+                sdHeight = singleExt.dashSdHeight,
+                sdBytes = singleExt.dashSdBytes,
+                audioOnlyUrl = singleExt.dashAudioUrl.ifBlank { singleSlide.audioUrl },
+                audioBitrateBps = singleExt.dashAudioBitrate,
+                audioBytes = singleExt.dashAudioBytes,
             )
         } else {
             ParsedPostMedia(
@@ -831,12 +992,22 @@ object SocialMediaExtractor {
         }
     }
 
-    private fun parseIgSingleSlide(node: JSONObject, index: Int): ParsedSlideItem? {
-        val dims = node.optJSONObject("dimensions")
-        var width = dims?.optInt("width", 0) ?: node.optInt("original_width", 0)
-        var height = dims?.optInt("height", 0) ?: node.optInt("original_height", 0)
+    private fun parseIgSingleSlide(node: JSONObject, index: Int): ParsedSlideItem? =
+        parseIgSingleSlideExt(node, index)?.slide
 
-        val thumb = pickBestIgImageCandidate(node) ?: ""
+    private fun parseIgSingleSlideExt(node: JSONObject, index: Int): IgSlideExtended? {
+        val dims = node.optJSONObject("dimensions")
+        val origW = (dims?.optInt("width", 0) ?: 0).takeIf { it > 0 } ?: node.optInt("original_width", 0)
+        val origH = (dims?.optInt("height", 0) ?: 0).takeIf { it > 0 } ?: node.optInt("original_height", 0)
+        var width = origW
+        var height = origH
+
+        val bestImg = pickBestIgImageCandidate(node, origW, origH)
+        val thumb = bestImg?.first ?: ""
+
+        // Parse optional DASH XML manifest for exact duration, audio-only AAC track, and H.264 stream dimensions
+        val dashRaw = unescapeSocialUrl(node.safeStr("video_dash_manifest"))
+        val dash = if (dashRaw.isNotBlank()) parseFacebookDashManifest(dashRaw) else null
 
         // Check video_url or video_versions[]
         val directVideo = unescapeSocialUrl(node.safeStr("video_url"))
@@ -861,90 +1032,238 @@ object SocialMediaExtractor {
             }
         }
 
-        val isVideo = node.optBoolean("is_video", false) || bestVideoUrl.isNotBlank()
+        // If progressive efg tag specifies .720. (common when original reel is 1080p), match real width/height cleanly
+        val efgTag = extractIgEfgTag(bestVideoUrl)
+        if (efgTag.contains(".720.") && min(width, height) > 720) {
+            if (width <= height) {
+                width = 720
+                height = 1280
+            } else {
+                width = 1280
+                height = 720
+            }
+        } else if (dash != null && min(width, height) <= 0 && dash.videoWidth > 0 && dash.videoHeight > 0) {
+            width = dash.videoWidth
+            height = dash.videoHeight
+        }
+
+        // Fallback to DASH H.264 video+audio if progressive URL unavailable
+        var needsMuxing = false
+        var dashAudioForMux = ""
+        if (bestVideoUrl.isBlank() && dash != null && dash.videoUrl.isNotBlank() && dash.audioUrl.isNotBlank()) {
+            bestVideoUrl = dash.videoUrl
+            dashAudioForMux = dash.audioUrl
+            needsMuxing = true
+            if (dash.videoWidth > 0) width = dash.videoWidth
+            if (dash.videoHeight > 0) height = dash.videoHeight
+        }
+
+        val isVideo = node.optBoolean("is_video", false) ||
+            node.optInt("media_type", 0) == 2 ||
+            bestVideoUrl.isNotBlank()
         if (isVideo && bestVideoUrl.isNotBlank()) {
-            val hLabel = if (height > 0) min(1080, height) else 720
-            return ParsedSlideItem(
-                index = index,
-                mediaKind = "video",
-                url = bestVideoUrl,
-                thumbnailUrl = thumb,
-                width = width,
-                height = height.takeIf { it > 0 } ?: 1080,
-                format = "MP4",
-                qualityLabel = "${hLabel}p HD",
+            val shortSide = if (width > 0 && height > 0) min(width, height) else max(width, height)
+            val hLabel = when {
+                shortSide >= 1080 -> 1080
+                shortSide >= 720 -> 720
+                shortSide >= 480 -> 480
+                else -> 720
+            }
+            val progBytes = dash?.matchingProgressiveBytes(hLabel) ?: 0L
+            return IgSlideExtended(
+                slide = ParsedSlideItem(
+                    index = index,
+                    mediaKind = "video",
+                    url = bestVideoUrl,
+                    audioUrl = dashAudioForMux,
+                    needsMuxing = needsMuxing,
+                    thumbnailUrl = thumb,
+                    width = width,
+                    height = height.takeIf { it > 0 } ?: 1280,
+                    format = "MP4",
+                    qualityLabel = "${hLabel}p HD",
+                ),
+                dashAudioUrl = dash?.audioUrl ?: "",
+                dashAudioBitrate = dash?.audioBitrateBps ?: 0,
+                dashAudioBytes = dash?.audioBytes ?: 0L,
+                dashDurationSeconds = dash?.durationSeconds ?: 0L,
+                progVideoBytes = progBytes,
             )
         }
 
         if (thumb.isNotBlank()) {
+            val imgW = bestImg?.second ?: width
+            val imgH = bestImg?.third ?: height
             val fmt = inferImageFormatFromUrl(thumb)
-            val qLabel = if (width > 0 && height > 0) "${width}×${height} Photo" else "HD Photo"
-            return ParsedSlideItem(
-                index = index,
-                mediaKind = "image",
-                url = thumb,
-                thumbnailUrl = thumb,
-                width = width,
-                height = height,
-                format = fmt,
-                qualityLabel = qLabel,
+            val qLabel = if (imgW > 0 && imgH > 0) "${imgW}×${imgH} HD" else "Original HD Photo"
+            return IgSlideExtended(
+                slide = ParsedSlideItem(
+                    index = index,
+                    mediaKind = "image",
+                    url = thumb,
+                    thumbnailUrl = thumb,
+                    width = imgW,
+                    height = imgH,
+                    format = fmt,
+                    qualityLabel = qLabel,
+                ),
             )
         }
         return null
     }
 
-    private fun pickBestIgImageCandidate(node: JSONObject): String? {
-        val candidates = mutableListOf<Triple<String, Int, Int>>()
+    private fun extractIgEfgTag(url: String): String {
+        if (url.isBlank()) return ""
+        return try {
+            val efg = extractQueryParam(url, "efg") ?: return ""
+            val decoded = URLDecoder.decode(efg, StandardCharsets.UTF_8.name())
+            val padded = decoded + "=".repeat((4 - decoded.length % 4) % 4)
+            String(Base64.getDecoder().decode(padded), StandardCharsets.UTF_8)
+        } catch (_: Exception) {
+            ""
+        }
+    }
+
+    /**
+     * Picks the highest-resolution uncropped image URL from Meta candidates.
+     * Unresized original URLs (no `sWxH` / `pWxH` token in `stp=`) win automatically
+     * even when Instagram omits explicit `width`/`height` fields in logged-out JSON.
+     */
+    private fun pickBestIgImageCandidate(
+        node: JSONObject,
+        origW: Int = 0,
+        origH: Int = 0,
+    ): Triple<String, Int, Int>? {
+        data class ScoredCandidate(val url: String, val w: Int, val h: Int, val score: Long)
+
+        val candidates = mutableListOf<ScoredCandidate>()
+
+        fun addCandidate(url: String, jsonW: Int, jsonH: Int, isPrimaryList: Boolean) {
+            if (!isValidPostImageUrl(url)) return
+            val stpParam = runCatching {
+                extractQueryParam(url, "stp")?.let { URLDecoder.decode(it, StandardCharsets.UTF_8.name()) }
+            }.getOrNull() ?: url
+            val sizeMatch = Regex("(?:^|[_/])(?:s|p)(\\d+)x(\\d+)(?:$|[_&])").find(stpParam)
+            val resizeW = sizeMatch?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+            val resizeH = sizeMatch?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 0
+            val isCroppedSquare = Regex("(?:^|[_/])c\\d+\\.\\d+").containsMatchIn(stpParam)
+
+            val effW = when {
+                jsonW > 0 -> jsonW
+                resizeW > 0 -> resizeW
+                origW > 0 -> origW
+                else -> 0
+            }
+            val effH = when {
+                jsonH > 0 -> jsonH
+                resizeH > 0 -> resizeH
+                origH > 0 -> origH
+                else -> 0
+            }
+
+            val baseScore = when {
+                // Unresized, uncropped URL in candidates[] / display_resources[] / display_url = true original resolution!
+                resizeW == 0 && jsonW == 0 && isPrimaryList && !isCroppedSquare ->
+                    200_000_000L + (effW.toLong() * max(1, effH).toLong())
+                effW > 0 && effH > 0 ->
+                    effW.toLong() * effH.toLong() + if (isPrimaryList) 10_000L else 0L
+                else -> if (isPrimaryList) 500_000L else 100_000L
+            }
+            val finalScore = if (isCroppedSquare) baseScore / 2L else baseScore
+            candidates.add(ScoredCandidate(url, effW, effH, finalScore))
+        }
+
         node.optJSONArray("display_resources")?.let { arr ->
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
-                val u = unescapeSocialUrl(obj.safeStr("src"))
-                if (isValidPostImageUrl(u)) {
-                    candidates.add(Triple(u, obj.optInt("config_width", 0), obj.optInt("config_height", 0)))
-                }
+                addCandidate(
+                    unescapeSocialUrl(obj.safeStr("src")),
+                    obj.optInt("config_width", 0),
+                    obj.optInt("config_height", 0),
+                    isPrimaryList = true,
+                )
             }
         }
         node.optJSONObject("image_versions2")?.optJSONArray("candidates")?.let { arr ->
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
-                val u = unescapeSocialUrl(obj.safeStr("url"))
-                if (isValidPostImageUrl(u)) {
-                    candidates.add(Triple(u, obj.optInt("width", 0), obj.optInt("height", 0)))
-                }
+                addCandidate(
+                    unescapeSocialUrl(obj.safeStr("url")),
+                    obj.optInt("width", 0),
+                    obj.optInt("height", 0),
+                    isPrimaryList = true,
+                )
             }
         }
         val displayUrl = unescapeSocialUrl(node.safeStr("display_url"))
-        if (isValidPostImageUrl(displayUrl)) {
-            candidates.add(Triple(displayUrl, 1080, 1080))
+        if (displayUrl.isNotBlank()) {
+            addCandidate(displayUrl, 0, 0, isPrimaryList = true)
+        }
+        val displayUri = unescapeSocialUrl(node.safeStr("display_uri"))
+        if (displayUri.isNotBlank()) {
+            addCandidate(displayUri, 0, 0, isPrimaryList = false)
         }
         val thumbSrc = unescapeSocialUrl(node.safeStr("thumbnail_src"))
-        if (isValidPostImageUrl(thumbSrc)) {
-            candidates.add(Triple(thumbSrc, 640, 640))
+        if (thumbSrc.isNotBlank()) {
+            addCandidate(thumbSrc, 0, 0, isPrimaryList = false)
         }
-        return candidates.maxByOrNull { it.second.toLong() * max(1, it.third).toLong() }?.first
+
+        val best = candidates.maxByOrNull { it.score } ?: return null
+        return Triple(best.url, best.w, best.h)
     }
 
-    private fun findMediaObjectRecursive(obj: JSONObject?, depth: Int): JSONObject? {
-        if (obj == null || depth > 7) return null
-        if (obj.has("video_versions") ||
+    private fun findMediaObjectRecursive(
+        obj: JSONObject?,
+        depth: Int,
+        targetShortcode: String = "",
+    ): JSONObject? {
+        if (obj == null || depth > 32) return null
+
+        // Explicit priority check for modern Polaris SSR / GraphQL wrapper keys
+        obj.optJSONObject("xig_polaris_media")
+            ?.optJSONObject("if_not_gated_logged_out")
+            ?.let { return it }
+        obj.optJSONObject("if_not_gated_logged_out")
+            ?.takeIf {
+                it.has("video_versions") ||
+                    it.has("carousel_media") ||
+                    it.has("image_versions2")
+            }
+            ?.let { return it }
+        obj.optJSONObject("xdt_shortcode_media")?.let { return it }
+        obj.optJSONObject("shortcode_media")?.let { return it }
+
+        val hasMediaArrays = obj.has("video_versions") ||
             obj.has("video_url") ||
             obj.has("edge_sidecar_to_children") ||
             obj.has("carousel_media") ||
             obj.has("display_resources")
-        ) {
-            return obj
+        if (hasMediaArrays) {
+            val nodeCode = obj.safeStr("code").ifBlank { obj.safeStr("shortcode") }
+            if (targetShortcode.isBlank() || nodeCode.isBlank() || nodeCode == targetShortcode) {
+                return obj
+            }
         }
+
         val keys = obj.keys()
         while (keys.hasNext()) {
             val k = keys.next()
+            // Skip unrelated profile grid / user timeline feeds inside Polaris SSR JSON
+            if (k == "polaris_ordered_timeline_connection" || k == "user" || k == "comments_connection") {
+                continue
+            }
             val childObj = obj.optJSONObject(k)
             if (childObj != null) {
-                findMediaObjectRecursive(childObj, depth + 1)?.let { return it }
+                findMediaObjectRecursive(childObj, depth + 1, targetShortcode)?.let { return it }
             }
             val childArr = obj.optJSONArray(k)
             if (childArr != null) {
-                for (i in 0 until min(childArr.length(), 15)) {
-                    findMediaObjectRecursive(childArr.optJSONObject(i), depth + 1)?.let { return it }
+                for (i in 0 until min(childArr.length(), 25)) {
+                    findMediaObjectRecursive(
+                        childArr.optJSONObject(i),
+                        depth + 1,
+                        targetShortcode,
+                    )?.let { return it }
                 }
             }
         }
@@ -1065,14 +1384,19 @@ object SocialMediaExtractor {
             }
         }
 
-        // Parse adaptive DASH XML (dash_manifest) if present for HD or audio-only stream
+        // Parse adaptive DASH XML (dash_manifest / dash_manifest_xml_string) for HD, SD, duration & audio-only stream
         var dashVideoUrl = ""
         var dashVideoWidth = 0
         var dashVideoHeight = 0
+        var dashVideoBytes = 0L
         var dashAudioUrl = ""
         var dashAudioBitrate = 0
+        var dashAudioBytes = 0L
+        var dashDurationSec = 0L
 
-        val dashRaw = Regex("\"dash_manifest\"\\s*:\\s*\"([^\"]+)\"").find(html)?.groupValues?.getOrNull(1)
+        val dashRaw = (Regex("\"dash_manifest_xml_string\"\\s*:\\s*\"([^\"]+)\"").find(html)
+            ?: Regex("\"dash_manifest\"\\s*:\\s*\"([^\"]+)\"").find(html))
+            ?.groupValues?.getOrNull(1)
         if (!dashRaw.isNullOrBlank()) {
             val dashXml = unescapeSocialUrl(dashRaw)
             val parsedDash = parseFacebookDashManifest(dashXml)
@@ -1080,14 +1404,17 @@ object SocialMediaExtractor {
                 dashVideoUrl = parsedDash.videoUrl
                 dashVideoWidth = parsedDash.videoWidth
                 dashVideoHeight = parsedDash.videoHeight
+                dashVideoBytes = parsedDash.videoBytes
                 dashAudioUrl = parsedDash.audioUrl
                 dashAudioBitrate = parsedDash.audioBitrateBps
+                dashAudioBytes = parsedDash.audioBytes
+                dashDurationSec = parsedDash.durationSeconds
             }
         }
 
         val durationMs = Regex("\"playable_duration_in_ms\"\\s*:\\s*(\\d+)")
             .find(html)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
-        val durationSec = if (durationMs > 0L) durationMs / 1000L else 0L
+        val durationSec = if (durationMs > 0L) durationMs / 1000L else dashDurationSec
 
         val fbId = extractFacebookPostId(canonicalUrl)
         val rawOgTitle = extractMetaContent(html, "og:title")
@@ -1111,7 +1438,7 @@ object SocialMediaExtractor {
             ).takeIf { isValidPostImageUrl(it) }
             ?: ""
 
-        // If progressive video OR DASH video exists, return video result
+        // If progressive video OR DASH video+audio exists, return video result
         val effectiveHd = hdUrl.ifBlank {
             if (dashVideoUrl.isNotBlank() && dashAudioUrl.isNotBlank()) dashVideoUrl else ""
         }
@@ -1129,11 +1456,14 @@ object SocialMediaExtractor {
                 hdVideoUrl = effectiveHd,
                 hdWidth = if (hdUrl.isNotBlank()) 1280 else dashVideoWidth,
                 hdHeight = if (hdUrl.isNotBlank()) 720 else dashVideoHeight.takeIf { it > 0 } ?: 720,
+                hdNeedsMuxing = hdNeedsMux,
+                hdBytes = if (hdNeedsMux) dashVideoBytes + dashAudioBytes else 0L,
                 sdVideoUrl = sdUrl,
                 sdWidth = 640,
                 sdHeight = 480,
                 audioOnlyUrl = if (hdNeedsMux || dashAudioUrl.isNotBlank()) dashAudioUrl else "",
                 audioBitrateBps = dashAudioBitrate,
+                audioBytes = dashAudioBytes,
             )
         }
 
@@ -1161,21 +1491,48 @@ object SocialMediaExtractor {
         val videoUrl: String,
         val videoWidth: Int,
         val videoHeight: Int,
+        val videoBytes: Long = 0L,
         val audioUrl: String,
         val audioBitrateBps: Int,
-    )
+        val audioBytes: Long = 0L,
+        val durationSeconds: Long = 0L,
+        val sizeByShortSide: Map<Int, Long> = emptyMap(),
+    ) {
+        fun matchingProgressiveBytes(shortSide: Int): Long = sizeByShortSide[shortSide] ?: 0L
+    }
 
     internal fun parseFacebookDashManifest(xml: String): DashSelection? {
         if (!xml.contains("<Representation", ignoreCase = true)) return null
         val reps = Regex("<Representation([^>]*)>([\\s\\S]*?)</Representation>", RegexOption.IGNORE_CASE)
             .findAll(xml)
 
-        var bestVidUrl = ""
-        var bestVidH = 0
-        var bestVidW = 0
-        var bestVidBw = -1
+        val durMatch = Regex("mediaPresentationDuration=[\"']PT(?:(\\d+)H)?(?:(\\d+)M)?([\\d.]+)S[\"']", RegexOption.IGNORE_CASE)
+            .find(xml)
+        val durationSec = if (durMatch != null) {
+            val hrs = durMatch.groupValues[1].toLongOrNull() ?: 0L
+            val mins = durMatch.groupValues[2].toLongOrNull() ?: 0L
+            val secs = durMatch.groupValues[3].toDoubleOrNull()?.toLong() ?: 0L
+            (hrs * 3600L) + (mins * 60L) + secs
+        } else {
+            0L
+        }
+
+        var bestAvcUrl = ""
+        var bestAvcH = 0
+        var bestAvcW = 0
+        var bestAvcBw = -1
+        var bestAvcBytes = 0L
+
+        var bestAnyUrl = ""
+        var bestAnyH = 0
+        var bestAnyW = 0
+        var bestAnyBw = -1
+        var bestAnyBytes = 0L
+
         var bestAudUrl = ""
         var bestAudBw = -1
+        var bestAudBytes = 0L
+        val sizeByShortSide = mutableMapOf<Int, Long>()
 
         for (m in reps) {
             val attrs = m.groupValues[1]
@@ -1189,12 +1546,16 @@ object SocialMediaExtractor {
 
             val mime = Regex("mimeType=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
                 .find(attrs)?.groupValues?.getOrNull(1)?.lowercase() ?: ""
+            val codecs = Regex("codecs=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+                .find(attrs)?.groupValues?.getOrNull(1)?.lowercase() ?: ""
             val bw = Regex("bandwidth=[\"'](\\d+)[\"']", RegexOption.IGNORE_CASE)
                 .find(attrs)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
             val w = Regex("width=[\"'](\\d+)[\"']", RegexOption.IGNORE_CASE)
                 .find(attrs)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
             val h = Regex("height=[\"'](\\d+)[\"']", RegexOption.IGNORE_CASE)
                 .find(attrs)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+            val fbLen = Regex("FBContentLength=[\"'](\\d+)[\"']", RegexOption.IGNORE_CASE)
+                .find(attrs)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
 
             val looksAudio = mime.startsWith("audio/") ||
                 attrs.contains("FBQualityLabel=\"audio\"", ignoreCase = true) ||
@@ -1203,70 +1564,109 @@ object SocialMediaExtractor {
                 if (bestAudUrl.isBlank() || bw > bestAudBw) {
                     bestAudUrl = baseUrl
                     bestAudBw = bw
+                    bestAudBytes = fbLen
                 }
             } else if (mime.startsWith("video/") || h > 0) {
-                if (bestVidUrl.isBlank() || h > bestVidH || (h == bestVidH && bw > bestVidBw)) {
-                    bestVidUrl = baseUrl
-                    bestVidH = h
-                    bestVidW = w
-                    bestVidBw = bw
+                val shortSide = if (w > 0 && h > 0) min(w, h) else max(w, h)
+                if (shortSide > 0 && fbLen > 0L) {
+                    sizeByShortSide[shortSide] = max(sizeByShortSide[shortSide] ?: 0L, fbLen)
+                }
+                val isAvc = codecs.isEmpty() || codecs.startsWith("avc")
+                if (isAvc && (bestAvcUrl.isBlank() || h > bestAvcH || (h == bestAvcH && bw > bestAvcBw))) {
+                    bestAvcUrl = baseUrl
+                    bestAvcH = h
+                    bestAvcW = w
+                    bestAvcBw = bw
+                    bestAvcBytes = fbLen
+                }
+                if (bestAnyUrl.isBlank() || h > bestAnyH || (h == bestAnyH && bw > bestAnyBw)) {
+                    bestAnyUrl = baseUrl
+                    bestAnyH = h
+                    bestAnyW = w
+                    bestAnyBw = bw
+                    bestAnyBytes = fbLen
                 }
             }
         }
 
-        if (bestVidUrl.isBlank() && bestAudUrl.isBlank()) return null
+        val finalVidUrl = bestAvcUrl.ifBlank { bestAnyUrl }
+        val finalVidW = if (bestAvcUrl.isNotBlank()) bestAvcW else bestAnyW
+        val finalVidH = if (bestAvcUrl.isNotBlank()) bestAvcH else bestAnyH
+        val finalVidBytes = if (bestAvcUrl.isNotBlank()) bestAvcBytes else bestAnyBytes
+
+        if (finalVidUrl.isBlank() && bestAudUrl.isBlank()) return null
         return DashSelection(
-            videoUrl = bestVidUrl,
-            videoWidth = bestVidW,
-            videoHeight = bestVidH,
+            videoUrl = finalVidUrl,
+            videoWidth = finalVidW,
+            videoHeight = finalVidH,
+            videoBytes = finalVidBytes,
             audioUrl = bestAudUrl,
             audioBitrateBps = bestAudBw.coerceAtLeast(128_000),
+            audioBytes = bestAudBytes,
+            durationSeconds = durationSec,
+            sizeByShortSide = sizeByShortSide,
         )
     }
 
     private fun extractFacebookPhotoItems(html: String): List<ParsedSlideItem> {
-        val seenKeys = linkedSetOf<String>()
-        val items = mutableListOf<ParsedSlideItem>()
+        data class ScoredFbPhoto(val item: ParsedSlideItem, val score: Long)
+        val byKey = linkedMapOf<String, ScoredFbPhoto>()
 
         fun addPhotoCandidate(rawUrl: String, w: Int = 0, h: Int = 0) {
             val clean = unescapeSocialUrl(rawUrl)
             if (!isValidFacebookPhotoUrl(clean)) return
-            // Deduplicate scaled derivatives sharing the same image filename token
             val fileKey = URI(clean).path?.substringAfterLast('/') ?: clean
-            if (!seenKeys.add(fileKey)) return
-            val idx = items.size
-            val qLabel = if (w > 0 && h > 0) "${w}×${h} Photo" else "HD Photo"
-            items.add(
-                ParsedSlideItem(
+            val existing = byKey[fileKey]
+            val idx = existing?.item?.index ?: byKey.size
+            if (existing == null && byKey.size >= 15) return
+
+            val stpSize = Regex("[_/][sp](\\d+)x(\\d+)").find(clean)
+            val rw = stpSize?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+            val rh = stpSize?.groupValues?.getOrNull(2)?.toIntOrNull() ?: 0
+            val effW = if (w > 0) w else rw
+            val effH = if (h > 0) h else rh
+            val score = when {
+                rw == 0 && w == 0 && !clean.contains("_s") -> 100_000_000L
+                effW > 0 && effH > 0 -> effW.toLong() * effH.toLong()
+                else -> 500_000L
+            }
+            if (existing != null && score <= existing.score) return
+
+            val qLabel = if (effW > 0 && effH > 0) "${effW}×${effH} HD" else "Original HD Photo"
+            byKey[fileKey] = ScoredFbPhoto(
+                item = ParsedSlideItem(
                     index = idx,
                     mediaKind = "image",
                     url = clean,
                     thumbnailUrl = clean,
-                    width = w,
-                    height = h,
+                    width = effW,
+                    height = effH,
                     format = inferImageFormatFromUrl(clean),
                     qualityLabel = qLabel,
                 ),
+                score = score,
             )
         }
 
         val jsonPhotoPatterns = listOf(
-            Regex("\"photo_image\"\\s*:\\s*\\{[^}]*\"uri\"\\s*:\\s*\"(https:[^\"]+)\"[^}]*\"height\"\\s*:\\s*(\\d+)[^}]*\"width\"\\s*:\\s*(\\d+)"),
-            Regex("\"full_width_image\"\\s*:\\s*\\{[^}]*\"uri\"\\s*:\\s*\"(https:[^\"]+)\""),
-            Regex("\"image\"\\s*:\\s*\\{\"uri\"\\s*:\\s*\"(https:[^\"]+)\"[^}]*\"height\"\\s*:\\s*(\\d+)[^}]*\"width\"\\s*:\\s*(\\d+)"),
+            Regex("\"photo_image\"\\s*:\\s*\\{([^}]{1,800})\\}"),
+            Regex("\"viewer_image\"\\s*:\\s*\\{([^}]{1,800})\\}"),
+            Regex("\"full_width_image\"\\s*:\\s*\\{([^}]{1,800})\\}"),
+            Regex("\"image\"\\s*:\\s*\\{([^}]{1,800})\\}"),
         )
         for (pat in jsonPhotoPatterns) {
             for (m in pat.findAll(html)) {
-                val u = m.groupValues[1]
-                val h = m.groupValues.getOrNull(2)?.toIntOrNull() ?: 0
-                val w = m.groupValues.getOrNull(3)?.toIntOrNull() ?: 0
+                val block = m.groupValues[1]
+                val u = Regex("\"uri\"\\s*:\\s*\"(https:[^\"]+)\"").find(block)?.groupValues?.getOrNull(1)
+                    ?: continue
+                val w = Regex("\"width\"\\s*:\\s*(\\d+)").find(block)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+                val h = Regex("\"height\"\\s*:\\s*(\\d+)").find(block)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
                 if ((w in 1..220) || (h in 1..220)) continue
                 addPhotoCandidate(u, w, h)
-                if (items.size >= 15) break
             }
         }
 
-        if (items.isEmpty()) {
+        if (byKey.isEmpty()) {
             val ogImg = extractFirstEscapedUrl(
                 html,
                 listOf(
@@ -1277,7 +1677,9 @@ object SocialMediaExtractor {
             if (ogImg.isNotBlank()) addPhotoCandidate(ogImg)
         }
 
-        return items
+        return byKey.values.mapIndexed { newIdx, entry ->
+            entry.item.copy(index = newIdx)
+        }
     }
 
     private fun toAnalyzerResultMap(post: ParsedPostMedia): Map<String, Any?> {
@@ -1286,7 +1688,7 @@ object SocialMediaExtractor {
 
         val hasMuxedHd = post.hdVideoUrl.isNotBlank()
         val hasSd = post.sdVideoUrl.isNotBlank()
-        val hdNeedsMux = hasMuxedHd && !hasSd && post.audioOnlyUrl.isNotBlank()
+        val hdNeedsMux = post.hdNeedsMuxing && post.audioOnlyUrl.isNotBlank()
 
         if (hasMuxedHd) {
             val shortSide = when {
@@ -1310,14 +1712,14 @@ object SocialMediaExtractor {
                     "codec" to "h264",
                     "fps" to 30,
                     "bitrateBps" to 2_500_000,
-                    "estimatedBytes" to 0L,
-                    "isEstimatedSize" to true,
+                    "estimatedBytes" to post.hdBytes,
+                    "isEstimatedSize" to (post.hdBytes <= 0L),
                     "needsMuxing" to hdNeedsMux,
                     "videoUrl" to post.hdVideoUrl,
                     "audioUrl" to if (hdNeedsMux) post.audioOnlyUrl else "",
                     "videoItag" to -1,
                     "audioItag" to -1,
-                    "videoSizeBytes" to 0L,
+                    "videoSizeBytes" to post.hdBytes,
                 ),
             )
         }
@@ -1332,19 +1734,19 @@ object SocialMediaExtractor {
                     "codec" to "h264",
                     "fps" to 30,
                     "bitrateBps" to 900_000,
-                    "estimatedBytes" to 0L,
-                    "isEstimatedSize" to true,
+                    "estimatedBytes" to post.sdBytes,
+                    "isEstimatedSize" to (post.sdBytes <= 0L),
                     "needsMuxing" to false,
                     "videoUrl" to post.sdVideoUrl,
                     "audioUrl" to "",
                     "videoItag" to -1,
                     "audioItag" to -1,
-                    "videoSizeBytes" to 0L,
+                    "videoSizeBytes" to post.sdBytes,
                 ),
             )
         }
 
-        // Offer MP3 audio extraction for any Reel / Video (picks smaller stream when available)
+        // Offer MP3 audio extraction for any Reel / Video (uses standalone audio-only stream when present!)
         val audioExtractSource = post.audioOnlyUrl.takeIf { it.isNotBlank() }
             ?: post.sdVideoUrl.takeIf { it.isNotBlank() }
             ?: post.hdVideoUrl
@@ -1353,7 +1755,7 @@ object SocialMediaExtractor {
                 val estBytes = if (post.durationSeconds > 0L) {
                     (kbps * 1000L / 8L) * post.durationSeconds
                 } else {
-                    0L
+                    post.audioBytes
                 }
                 audioOptions.add(
                     mapOf(
@@ -1372,14 +1774,21 @@ object SocialMediaExtractor {
             }
             if (post.audioOnlyUrl.isNotBlank()) {
                 val kbps = (post.audioBitrateBps / 1000).coerceIn(64, 256)
+                val m4aBytes = if (post.audioBytes > 0L) {
+                    post.audioBytes
+                } else if (post.durationSeconds > 0L) {
+                    (kbps * 1000L / 8L) * post.durationSeconds
+                } else {
+                    0L
+                }
                 audioOptions.add(
                     mapOf(
                         "format" to "M4A",
                         "bitrateKbps" to kbps,
                         "qualityLabel" to "$kbps kbps",
                         "codec" to "aac",
-                        "estimatedBytes" to if (post.durationSeconds > 0L) (kbps * 1000L / 8L) * post.durationSeconds else 0L,
-                        "isEstimatedSize" to true,
+                        "estimatedBytes" to m4aBytes,
+                        "isEstimatedSize" to (post.audioBytes <= 0L),
                         "needsTranscode" to false,
                         "audioUrl" to post.audioOnlyUrl,
                         "audioItag" to -1,
@@ -1454,15 +1863,23 @@ object SocialMediaExtractor {
         return s.trim()
     }
 
-    private fun htmlUnescape(raw: String): String {
-        return raw
+    internal fun htmlUnescape(raw: String): String {
+        var s = raw
             .replace("&amp;", "&")
             .replace("&quot;", "\"")
             .replace("&#039;", "'")
             .replace("&#39;", "'")
             .replace("&lt;", "<")
             .replace("&gt;", ">")
-            .replace("&#x2026;", "...")
+        s = Regex("&#x([0-9a-fA-F]{1,6});").replace(s) { m ->
+            val cp = m.groupValues[1].toIntOrNull(16)
+            if (cp != null && Character.isValidCodePoint(cp)) String(Character.toChars(cp)) else m.value
+        }
+        s = Regex("&#(\\d{1,7});").replace(s) { m ->
+            val cp = m.groupValues[1].toIntOrNull()
+            if (cp != null && Character.isValidCodePoint(cp)) String(Character.toChars(cp)) else m.value
+        }
+        return s
     }
 
     private fun extractMetaContent(html: String, propertyName: String): String? {

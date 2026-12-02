@@ -77,6 +77,16 @@ class Formatters {
   static bool looksLikeSupportedUrl(String text) =>
       looksLikeYouTubeUrl(text) || looksLikeSocialUrl(text);
 
+  static String extractSupportedUrl(String text) {
+    final trimmed = text.trim();
+    final match = RegExp(r'https?://[^\s<>"]+').firstMatch(trimmed);
+    if (match != null) {
+      final candidate = match.group(0)!.replaceAll(RegExp(r'[.,)\]]+$'), '');
+      if (looksLikeSupportedUrl(candidate)) return candidate;
+    }
+    return trimmed;
+  }
+
   static String platformLabel(String platform, String subType) {
     final p = platform.toLowerCase();
     final t = subType.toLowerCase();

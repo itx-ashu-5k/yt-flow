@@ -108,9 +108,10 @@ class _MainShellState extends ConsumerState<MainShell>
       }
 
       if (settings.autoDetectClipboard && Formatters.looksLikeSupportedUrl(text)) {
+        final extracted = Formatters.extractSupportedUrl(text);
         final activeUrl = ref.read(analyzerProvider).activeVideo?.url;
-        if (activeUrl != text) {
-          ref.read(analyzerProvider.notifier).setClipboardCandidate(text);
+        if (activeUrl != extracted) {
+          ref.read(analyzerProvider.notifier).setClipboardCandidate(extracted);
         }
       }
     } catch (_) {

@@ -64,11 +64,14 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
       );
       return;
     }
-    _controller.text = text;
-    _controller.selection = TextSelection.collapsed(offset: text.length);
+    final cleaned = Formatters.looksLikeSupportedUrl(text)
+        ? Formatters.extractSupportedUrl(text)
+        : text;
+    _controller.text = cleaned;
+    _controller.selection = TextSelection.collapsed(offset: cleaned.length);
     setState(() {});
-    if (Formatters.looksLikeSupportedUrl(text)) {
-      widget.onAnalyze(text);
+    if (Formatters.looksLikeSupportedUrl(cleaned)) {
+      widget.onAnalyze(cleaned);
     }
   }
 
