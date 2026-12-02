@@ -1,11 +1,11 @@
 {
-  "latestVersion": "1.7.0",
-  "versionCode": 5011,
-  "changelog": "• Built-in 16:9 Mini/Theater Video Player & automatic Minimal Music Player with background queue & offline cover art\n• Full @Channel link browser with Videos & Shorts batch selection\n• Reinstall-safe Device-Locked Referral Code synced cleanly between App & Website (no custom code switching)",
+  "latestVersion": "1.8.0",
+  "versionCode": 5012,
+  "changelog": "• Organized default downloads into Download/YT Flow/Video & Music folders\n• Added Background Music Media Notification & Lock-Screen Controls + Sleep Timer\n• New Landscape Fit-to-Width Video Player with swipe Brightness (Left), Volume (Right), Slide Seek & Hold-2x Speed\n• Added automatic pause when earphones or Bluetooth disconnect",
   "apks": {
-    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.7.0/YT-Flow-v1.7.0-arm64-v8a-higher-signed.apk",
-    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.7.0/YT-Flow-v1.7.0-armeabi-v7a-lower-signed.apk",
-    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.7.0/YT-Flow-v1.7.0-x86_64-signed.apk",
-    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.7.0/YT-Flow-v1.7.0-universal-signed.apk"
+    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.8.0/YT-Flow-v1.8.0-arm64-v8a-higher-signed.apk",
+    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.8.0/YT-Flow-v1.8.0-armeabi-v7a-lower-signed.apk",
+    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.8.0/YT-Flow-v1.8.0-x86_64-signed.apk",
+    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.8.0/YT-Flow-v1.8.0-universal-signed.apk"
   }
 }
