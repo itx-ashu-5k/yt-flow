@@ -32,7 +32,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     final rng = Random.secure();
     final suffix = List.generate(
-      6,
+      8,
       (_) => alphabet[rng.nextInt(alphabet.length)],
     ).join();
     return 'YTF-$suffix';
@@ -73,9 +73,23 @@ class SettingsNotifier extends Notifier<AppSettings> {
       if (storedRef.isEmpty) {
         await _prefs.setString(_kReferralCode, myRefCode);
       }
-      await _syncServicePrefs(loaded);
+      await _syncDeviceReferralCode();
+      await _syncServicePrefs(state);
     });
     return loaded;
+  }
+
+  Future<void> _syncDeviceReferralCode() async {
+    try {
+      final raw = await NativeBridge.instance.getDeviceReferralCode();
+      final norm = AppConstants.normalizeReferralCode(raw);
+      if (norm.isNotEmpty && norm != state.referralCode) {
+        state = state.copyWith(referralCode: norm);
+        await _prefs.setString(_kReferralCode, norm);
+      }
+    } catch (_) {
+      // Ignore in widget tests without Android platform channel
+    }
   }
 
   Future<void> setThemeMode(ThemeMode mode) async {
@@ -138,14 +152,6 @@ class SettingsNotifier extends Notifier<AppSettings> {
   Future<void> setIgnoredUpdateVersionCode(int versionCode) async {
     state = state.copyWith(ignoredUpdateVersionCode: versionCode);
     await _prefs.setInt(_kIgnoredUpdateCode, versionCode);
-  }
-
-  Future<bool> setReferralCode(String rawCode) async {
-    final norm = AppConstants.normalizeReferralCode(rawCode);
-    if (norm.isEmpty) return false;
-    state = state.copyWith(referralCode: norm);
-    await _prefs.setString(_kReferralCode, norm);
-    return true;
   }
 
   Future<void> setReferredByCode(String rawCode) async {

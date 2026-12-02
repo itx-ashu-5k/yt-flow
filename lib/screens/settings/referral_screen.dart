@@ -67,19 +67,13 @@ class _ReferralScreenState extends ConsumerState<ReferralScreen> {
     }
   }
 
-  Future<void> _editCustomCode(String currentCode) async {
-    final updated = await showDialog<String>(
-      context: context,
-      builder: (_) => _EditReferralCodeDialog(initialCode: currentCode),
-    );
-
-    if (updated != null && mounted) {
-      final ok = await ref.read(settingsProvider.notifier).setReferralCode(updated);
-      if (ok && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Referral code updated to $updated')),
-        );
-      }
+  Future<void> _openSyncedWebsite(String code) async {
+    final url = AppConstants.buildWebsiteSyncUrl(code);
+    final ok = await NativeBridge.instance.openExternalUrl(url);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Could not open browser.')),
+      );
     }
   }
 
@@ -153,7 +147,7 @@ class _ReferralScreenState extends ConsumerState<ReferralScreen> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Your Referral Code',
+                          'Permanent Referral Code',
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
@@ -161,12 +155,38 @@ class _ReferralScreenState extends ConsumerState<ReferralScreen> {
                           ),
                         ),
                       ),
-                      TextButton.icon(
-                        onPressed: () => _editCustomCode(code),
-                        icon: const Icon(Icons.edit_outlined, size: 16),
-                        label: const Text('Customize'),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: c.softSurface,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: c.cardBorder),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.lock_outline_rounded, size: 13, color: c.ink),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Device Locked',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: c.ink,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Permanent for this phone — stays identical even after uninstalling or updating the app.',
+                    style: TextStyle(fontSize: 11.5, color: c.muted),
                   ),
                   const SizedBox(height: 6),
                   Container(
@@ -245,6 +265,12 @@ class _ReferralScreenState extends ConsumerState<ReferralScreen> {
                     onPressed: () => _copyText(shareLink, 'Invite link'),
                     icon: const Icon(Icons.content_copy_rounded, size: 17),
                     label: const Text('Copy Invite Link'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () => _openSyncedWebsite(code),
+                    icon: const Icon(Icons.sync_rounded, size: 17),
+                    label: const Text('Sync Same Link on Website'),
                   ),
                 ],
               ),
@@ -388,83 +414,6 @@ class _StepTile extends StatelessWidget {
               ),
             ],
           ),
-        ),
-      ],
-    );
-  }
-}
-
-class _EditReferralCodeDialog extends StatefulWidget {
-  final String initialCode;
-
-  const _EditReferralCodeDialog({required this.initialCode});
-
-  @override
-  State<_EditReferralCodeDialog> createState() => _EditReferralCodeDialogState();
-}
-
-class _EditReferralCodeDialogState extends State<_EditReferralCodeDialog> {
-  late final TextEditingController _controller;
-  String? _errorMsg;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(
-      text: widget.initialCode.replaceFirst('YTF-', ''),
-    );
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Customize Referral Code'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Choose an easy name or tag for college & friend groups (e.g. RAHUL24 -> YTF-RAHUL24).',
-              style: TextStyle(fontSize: 13),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: _controller,
-              textCapitalization: TextCapitalization.characters,
-              decoration: InputDecoration(
-                prefixText: 'YTF-',
-                labelText: 'Custom Tag',
-                hintText: 'RAHUL24',
-                errorText: _errorMsg,
-              ),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () {
-            final norm = AppConstants.normalizeReferralCode(_controller.text);
-            if (norm.isEmpty) {
-              setState(() {
-                _errorMsg = 'Use at least 2 letters or numbers.';
-              });
-              return;
-            }
-            Navigator.of(context).pop(norm);
-          },
-          child: const Text('Save Code'),
         ),
       ],
     );

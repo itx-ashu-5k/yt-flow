@@ -5,6 +5,7 @@ import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/download_item.dart';
 import '../../providers/downloads_provider.dart';
+import '../../providers/media_player_provider.dart';
 import '../../services/native_bridge.dart';
 import '../../widgets/delete_download_dialog.dart';
 import '../../widgets/download_item_tile.dart';
@@ -189,12 +190,14 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     return DownloadItemTile(
                       item: item,
                       onOpen: () async {
-                        final ok = await notifier.openItem(item);
+                        final ok = await ref
+                            .read(mediaPlayerProvider.notifier)
+                            .openItem(item, completed);
                         if (!ok && context.mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
                               content: Text(
-                                'Could not open file. It may have been moved or deleted.',
+                                'Could not play file. It may have been moved or deleted.',
                               ),
                             ),
                           );

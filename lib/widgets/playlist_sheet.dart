@@ -5,6 +5,7 @@ import '../core/constants/app_constants.dart';
 import '../core/theme/app_theme.dart';
 import '../core/utils/formatters.dart';
 import '../models/media_analysis.dart';
+import '../providers/analyzer_provider.dart';
 import '../providers/downloads_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/pro_provider.dart';
@@ -22,6 +23,7 @@ class PlaylistBatchSheet extends ConsumerStatefulWidget {
 }
 
 class _PlaylistBatchSheetState extends ConsumerState<PlaylistBatchSheet> {
+  String _channelFeed = 'videos'; // "videos" or "shorts"
   late Set<int> _selectedIndices;
   String _mediaKind = 'video';
   late int _videoRes;
@@ -30,11 +32,26 @@ class _PlaylistBatchSheetState extends ConsumerState<PlaylistBatchSheet> {
   late int _audioBitrate;
   bool _submitting = false;
 
+  List<MediaListEntry> get _activeItems {
+    if (widget.playlist.isChannel &&
+        _channelFeed == 'shorts' &&
+        widget.playlist.shortsItems.isNotEmpty) {
+      return widget.playlist.shortsItems;
+    }
+    return widget.playlist.items.isNotEmpty
+        ? widget.playlist.items
+        : widget.playlist.shortsItems;
+  }
+
   @override
   void initState() {
     super.initState();
+    if (widget.playlist.items.isEmpty &&
+        widget.playlist.shortsItems.isNotEmpty) {
+      _channelFeed = 'shorts';
+    }
     _selectedIndices = Set<int>.from(
-      List.generate(widget.playlist.items.length, (i) => i),
+      List.generate(_activeItems.length, (i) => i),
     );
     final s = ref.read(settingsProvider);
     final isPro = ref.read(proProvider).isPro;
@@ -60,8 +77,12 @@ class _PlaylistBatchSheetState extends ConsumerState<PlaylistBatchSheet> {
       return;
     }
     setState(() => _submitting = true);
+    final pool = _activeItems;
     final chosen = _selectedIndices.toList()..sort();
-    final entries = chosen.map((i) => widget.playlist.items[i]).toList();
+    final entries = chosen
+        .where((i) => i >= 0 && i < pool.length)
+        .map((i) => pool[i])
+        .toList();
 
     await ref.read(downloadsProvider.notifier).enqueuePlaylistBatch(
           items: entries,
@@ -81,7 +102,10 @@ class _PlaylistBatchSheetState extends ConsumerState<PlaylistBatchSheet> {
   Widget build(BuildContext context) {
     final c = context.ytColors;
     final isPro = ref.watch(proProvider).isPro;
-    final items = widget.playlist.items;
+    final items = _activeItems;
+    final hasChannelTabs = widget.playlist.isChannel &&
+        widget.playlist.items.isNotEmpty &&
+        widget.playlist.shortsItems.isNotEmpty;
     final allSelected = _selectedIndices.length == items.length && items.isNotEmpty;
 
     return DraggableScrollableSheet(
@@ -124,7 +148,9 @@ class _PlaylistBatchSheetState extends ConsumerState<PlaylistBatchSheet> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          '${widget.playlist.uploader} • ${items.length} videos loaded',
+                          widget.playlist.isChannel
+                              ? 'Channel • ${widget.playlist.uploader} • ${items.length} loaded'
+                              : '${widget.playlist.uploader} • ${items.length} videos loaded',
                           style: TextStyle(fontSize: 12.5, color: c.muted),
                         ),
                       ],
@@ -146,6 +172,33 @@ class _PlaylistBatchSheetState extends ConsumerState<PlaylistBatchSheet> {
                   ),
                 ],
               ),
+              if (hasChannelTabs) ...[
+                const SizedBox(height: 10),
+                SegmentedButton<String>(
+                  segments: [
+                    ButtonSegment(
+                      value: 'videos',
+                      icon: const Icon(Icons.ondemand_video_rounded, size: 17),
+                      label: Text('Videos (${widget.playlist.items.length})'),
+                    ),
+                    ButtonSegment(
+                      value: 'shorts',
+                      icon: const Icon(Icons.bolt_rounded, size: 17),
+                      label: Text('Shorts (${widget.playlist.shortsItems.length})'),
+                    ),
+                  ],
+                  selected: {_channelFeed},
+                  onSelectionChanged: (sel) {
+                    setState(() {
+                      _channelFeed = sel.first;
+                      final nextPool = _activeItems;
+                      _selectedIndices = Set<int>.from(
+                        List.generate(nextPool.length, (i) => i),
+                      );
+                    });
+                  },
+                ),
+              ],
               const SizedBox(height: 10),
               SegmentedButton<String>(
                 segments: const [
@@ -246,6 +299,14 @@ class _PlaylistBatchSheetState extends ConsumerState<PlaylistBatchSheet> {
                       subtitle: Text(
                         '${entry.uploader} • ${Formatters.duration(entry.durationSeconds)}',
                         style: TextStyle(fontSize: 12, color: c.muted),
+                      ),
+                      secondary: IconButton(
+                        tooltip: 'Open single video',
+                        icon: Icon(Icons.open_in_new_rounded, size: 18, color: c.muted),
+                        onPressed: () {
+                          Navigator.of(context).pop();
+                          ref.read(analyzerProvider.notifier).analyze(entry.url);
+                        },
                       ),
                     );
                   },

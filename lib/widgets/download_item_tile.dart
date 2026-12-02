@@ -194,8 +194,13 @@ class DownloadItemTile extends StatelessWidget {
                   ] else if (status == DownloadStatus.completed) ...[
                     TextButton.icon(
                       onPressed: onOpen,
-                      icon: const Icon(Icons.open_in_new_rounded, size: 17),
-                      label: const Text('Open'),
+                      icon: Icon(
+                        item.isAudio
+                            ? Icons.music_note_rounded
+                            : Icons.play_circle_outline_rounded,
+                        size: 17,
+                      ),
+                      label: const Text('Play'),
                     ),
                     TextButton.icon(
                       onPressed: onShare,

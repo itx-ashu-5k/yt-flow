@@ -42,7 +42,7 @@
         "name": "YT Flow",
         "operatingSystem": "Android 8.0+",
         "applicationCategory": "MultimediaApplication",
-        "softwareVersion": "1.6.0",
+        "softwareVersion": "1.7.0",
         "fileSize": "20MB",
         "url": "https://itx-ashu-5k.github.io/yt-flow/",
         "downloadUrl": "https://github.com/itx-ashu-5k/yt-flow/releases/latest",
@@ -82,7 +82,7 @@
             "name": "How does the Refer 5 Friends get Free Lifetime Pro deal work?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Share your unique YT Flow referral link or code (YTF-XXXX) with friends or college groups. When 5 friends activate any Pro plan (Monthly Rs 29, Yearly Rs 199, or Lifetime Rs 299) using your code, contact @Developer_ashish_007 on Telegram to receive your Lifetime Pro license key free."
+              "text": "Open Settings -> Refer 5 Friends inside YT Flow to copy your permanent device-locked referral link (YTF-XXXXXXXX, unchanged even after reinstall) and tap Sync Same Link on Website. When 5 friends activate any Pro plan (Monthly Rs 29, Yearly Rs 199, or Lifetime Rs 299) using your code, contact @Developer_ashish_007 on Telegram to receive your Lifetime Pro license key free."
             }
           },
           {
@@ -142,11 +142,11 @@
           <div class="eyebrow">
             <span>Android 8.0+</span>
             <span>•</span>
-            <span id="hero-version-text">Latest v1.6.0 • ~20 MB</span>
+            <span id="hero-version-text">Latest v1.7.0 • ~20 MB</span>
           </div>
           <h1>Fast, Ad-Free YouTube Video &amp; MP3 Downloader APK for Android</h1>
           <p class="hero-sub">
-            Tired of popups, fake download buttons, and 70 MB spyware apps? Save YouTube videos up to 4K, switch Hindi or English dubbed audio tracks, batch-download selective playlists, and save studio 320kbps MP3s with embedded cover art — built cleanly in monochrome Black &amp; White.
+            Tired of popups, fake download buttons, and 70 MB spyware apps? Save YouTube videos up to 4K, switch Hindi or English dubbed audio tracks, batch-download @Channels &amp; selective playlists, save 320kbps MP3s, and play offline inside the built-in 16:9 Video &amp; Minimal Music Player.
           </p>
           <div class="hero-cta-row">
             <a id="download-apk-btn" href="https://github.com/itx-ashu-5k/yt-flow/releases/latest" class="btn btn-primary">Download Official APK (Free)</a>
@@ -163,7 +163,7 @@
         <!-- Pure CSS Monochrome App Showcase Card -->
         <aside class="phone-frame" aria-label="YT Flow app interface preview">
           <div class="phone-topbar">
-            <span>YT Flow v1.6</span>
+            <span>YT Flow v1.7</span>
             <span class="phone-pill">AD-FREE</span>
           </div>
           <div class="mock-card">
@@ -178,12 +178,12 @@
             </div>
           </div>
           <div class="mock-card">
-            <div class="mock-title">Selective Batch Playlist (3 / 12 picked)</div>
-            <div class="mock-desc">☑ Lecture 01 • ☑ Lecture 04 • ☑ Full MP3 320k</div>
+            <div class="mock-title">@Channel &amp; Playlist Batch (Videos / Shorts)</div>
+            <div class="mock-desc">☑ Lecture 01 • ☑ Shorts Clip • ☑ Full MP3 320k</div>
           </div>
           <div class="mock-card" style="margin-bottom:0;">
-            <div class="mock-title">1-Tap Pro Clipboard Detection</div>
-            <div class="mock-desc">Copy key from Telegram → open YT Flow → Tap once to unlock.</div>
+            <div class="mock-title">Built-in 16:9 Video &amp; Auto Music Player</div>
+            <div class="mock-desc">Watch 16:9 mini/fullscreen videos or play MP3s automatically in-app.</div>
           </div>
         </aside>
       </div>
@@ -221,13 +221,13 @@
           </article>
           <article class="card">
             <div class="card-icon">☑</div>
-            <h3>Selective Batch Playlists</h3>
-            <p>Never waste mobile data downloading 80 unwanted clips. Checkmark only the exact videos or songs you need inside a playlist.</p>
+            <h3>@Channels &amp; Batch Playlists</h3>
+            <p>Paste any @Channel or Playlist link to browse Videos &amp; Shorts, checkmark only what you want, and queue selective downloads.</p>
           </article>
           <article class="card">
             <div class="card-icon">♫</div>
-            <h3>Studio MP3 320kbps + Cover Art</h3>
-            <p>Saves crisp MP3 (64–320 kbps), M4A, or OPUS tracks with clean ID3 title/artist metadata and auto-converted JPEG album art.</p>
+            <h3>Built-in 16:9 Video &amp; Music Player</h3>
+            <p>Tap downloaded videos for a clean 16:9 mini/fullscreen cinema player, or tap downloaded songs to auto-launch the minimal Music Player.</p>
           </article>
           <article class="card">
             <div class="card-icon">↗</div>
@@ -309,16 +309,30 @@
           </p>
 
           <div class="ref-generator">
-            <div class="input-row">
-              <input id="my-ref-input" type="text" class="input" maxlength="20" placeholder="Enter your tag (e.g. RAHUL24)" aria-label="Your referral tag">
-              <button type="button" id="gen-ref-btn" class="btn btn-contrast">Generate Link</button>
+            <div id="ref-synced-panel" hidden>
+              <div class="ref-lock-row">
+                <span class="ref-lock-pill">Device-Locked Code: <strong id="synced-ref-code">YTF-XXXXXXXX</strong></span>
+                <span style="font-size:0.82rem;opacity:0.82;">Permanent • Same across App &amp; Website</span>
+              </div>
+              <div id="my-ref-link" class="ref-output">https://itx-ashu-5k.github.io/yt-flow/?ref=YTF-XXXXXXXX</div>
+              <div class="hero-cta-row" style="margin-bottom: 0;">
+                <button type="button" id="copy-ref-link-btn" class="btn btn-contrast btn-sm">Copy Invite Link</button>
+                <a id="share-wa-btn" href="https://wa.me/" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Share on WhatsApp</a>
+                <a id="share-tg-btn" href="https://t.me/" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Share on Telegram</a>
+                <a id="claim-reward-btn" href="https://t.me/Developer_ashish_007" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Claim 5/5 Free Lifetime</a>
+              </div>
             </div>
-            <div id="my-ref-link" class="ref-output">https://itx-ashu-5k.github.io/yt-flow/?ref=YTF-XXXXXX</div>
-            <div class="hero-cta-row" style="margin-bottom: 0;">
-              <button type="button" id="copy-ref-link-btn" class="btn btn-contrast btn-sm">Copy Invite Link</button>
-              <a id="share-wa-btn" href="https://wa.me/" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Share on WhatsApp</a>
-              <a id="share-tg-btn" href="https://t.me/" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Share on Telegram</a>
-              <a id="claim-reward-btn" href="https://t.me/Developer_ashish_007" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Claim 5/5 Free Lifetime</a>
+            <div id="ref-unsynced-panel">
+              <div style="font-weight:700;font-size:1rem;margin-bottom:0.35rem;">
+                Permanent &amp; Tamper-Proof Invite Link (Locked Inside App)
+              </div>
+              <p style="margin:0 0 0.9rem;font-size:0.9rem;opacity:0.86;">
+                To stop fake or changed referral codes and ensure you never lose your 5/5 credit (even after reinstalling), your unique invite link is locked to your phone inside YT Flow. Open <strong>YT Flow → Settings → Refer 5 Friends → Sync Same Link on Website</strong> to lock your identical link here too.
+              </p>
+              <div class="hero-cta-row" style="margin-bottom:0;">
+                <a id="unsynced-download-btn" href="https://github.com/itx-ashu-5k/yt-flow/releases/latest" class="btn btn-contrast btn-sm">Download YT Flow APK</a>
+                <a href="https://t.me/Developer_ashish_007" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Already 5/5? Claim on Telegram</a>
+              </div>
             </div>
           </div>
         </div>
@@ -449,7 +463,7 @@
               <span class="faq-mark">+</span>
             </button>
             <div class="faq-body">
-              Generate your referral link in the Refer &amp; Earn section above or inside the app (Settings → Refer 5 Friends). When 5 friends purchase any Pro plan using your referral code, message <a href="https://t.me/Developer_ashish_007" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">@Developer_ashish_007</a> to unlock your Free Lifetime Key.
+              Open YT Flow (Settings → Refer 5 Friends) to get your permanent device-locked invite link (unchanged even after uninstalling) and tap Sync Same Link on Website. When 5 friends purchase any Pro plan using your code, message <a href="https://t.me/Developer_ashish_007" target="_blank" rel="noopener noreferrer" style="text-decoration:underline;">@Developer_ashish_007</a> to unlock your Free Lifetime Key.
             </div>
           </div>
           <div class="faq-item">

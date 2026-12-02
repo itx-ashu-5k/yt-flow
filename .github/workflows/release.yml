@@ -72,9 +72,9 @@ jobs:
       - name: Stage Split APKs
         run: |
           mkdir -p release-assets
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk release-assets/YT-Flow-v1.6.0-arm64-v8a-higher-signed.apk
-          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk release-assets/YT-Flow-v1.6.0-armeabi-v7a-lower-signed.apk
-          cp build/app/outputs/flutter-apk/app-x86_64-release.apk release-assets/YT-Flow-v1.6.0-x86_64-signed.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk release-assets/YT-Flow-v1.7.0-arm64-v8a-higher-signed.apk
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk release-assets/YT-Flow-v1.7.0-armeabi-v7a-lower-signed.apk
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk release-assets/YT-Flow-v1.7.0-x86_64-signed.apk
 
       - name: Run Native Android Unit Tests (ECDSA P-256 Pro License)
         run: |
@@ -90,8 +90,8 @@ jobs:
 
       - name: Stage Universal APK & Play Store AAB
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk release-assets/YT-Flow-v1.6.0-universal-signed.apk
-          cp build/app/outputs/bundle/release/app-release.aab release-assets/YT-Flow-v1.6.0-playstore.aab
+          cp build/app/outputs/flutter-apk/app-release.apk release-assets/YT-Flow-v1.7.0-universal-signed.apk
+          cp build/app/outputs/bundle/release/app-release.aab release-assets/YT-Flow-v1.7.0-playstore.aab
           ls -lh release-assets
 
       - name: Clean Up Ephemeral Signing Files
@@ -102,7 +102,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: YT-Flow-arm64-v8a-Signed-APK
-          path: release-assets/YT-Flow-v1.6.0-arm64-v8a-higher-signed.apk
+          path: release-assets/YT-Flow-v1.7.0-arm64-v8a-higher-signed.apk
 
       - name: Upload All Signed Release Artifacts
         uses: actions/upload-artifact@v4
@@ -110,16 +110,16 @@ jobs:
           name: YT-Flow-All-Release-Artifacts
           path: release-assets/*
 
-      - name: Publish to GitHub Release (v1.6.0)
+      - name: Publish to GitHub Release (v1.7.0)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view v1.6.0 >/dev/null 2>&1; then
-            gh release upload v1.6.0 release-assets/* --clobber
+          if gh release view v1.7.0 >/dev/null 2>&1; then
+            gh release upload v1.7.0 release-assets/* --clobber
           else
-            gh release create v1.6.0 release-assets/* \
-              --title "YT Flow v1.6.0" \
-              --notes "YT Flow v1.6.0: Added Refer 5 Friends -> Get Lifetime Pro FREE program (in-app unique referral code, custom tag, 1-tap college/friend group share, and UPI/Telegram referral credit), Official Website link, and SEO Landing Page."
+            gh release create v1.7.0 release-assets/* \
+              --title "YT Flow v1.7.0" \
+              --notes "YT Flow v1.7.0: Built-in 16:9 Mini/Theater Video Player & Automatic Minimal Music Player, @Channel Videos/Shorts Browser & Batch Downloader, and Reinstall-Safe Device-Locked Referral Sync across App & Website."
           fi
 
       - name: Publish In-App Update Manifest (version.json)
@@ -131,7 +131,7 @@ jobs:
           {
             "latestVersion": "${VER_NAME}",
             "versionCode": ${VER_CODE},
-            "changelog": "• Added Refer 5 Friends -> Get Lifetime Pro FREE deal with custom referral codes & 1-tap group sharing\n• Added optional Friend Referral Code support in UPI payment & Telegram screenshot flow\n• Launched official YT Flow Black & White website link in About screen",
+            "changelog": "• Built-in 16:9 Mini/Theater Video Player & automatic Minimal Music Player with background queue & offline cover art\n• Full @Channel link browser with Videos & Shorts batch selection\n• Reinstall-safe Device-Locked Referral Code synced cleanly between App & Website (no custom code switching)",
             "apks": {
               "arm64-v8a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-arm64-v8a-higher-signed.apk",
               "armeabi-v7a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-armeabi-v7a-lower-signed.apk",

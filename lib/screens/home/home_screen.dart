@@ -8,6 +8,7 @@ import '../../models/download_item.dart';
 import '../../models/media_analysis.dart';
 import '../../providers/analyzer_provider.dart';
 import '../../providers/downloads_provider.dart';
+import '../../providers/media_player_provider.dart';
 import '../../providers/navigation_provider.dart';
 import '../../providers/pro_provider.dart';
 import '../../providers/settings_provider.dart';
@@ -335,10 +336,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ? Image.network(
                             entry.thumbnailUrl,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) =>
-                                Icon(Icons.play_circle_outline, color: c.muted),
+                            errorBuilder: (_, _, _) => Icon(
+                              entry.itemType == 'channel'
+                                  ? Icons.account_circle_outlined
+                                  : Icons.play_circle_outline,
+                              color: c.muted,
+                            ),
                           )
-                        : Icon(Icons.play_circle_outline, color: c.muted),
+                        : Icon(
+                            entry.itemType == 'channel'
+                                ? Icons.account_circle_outlined
+                                : Icons.play_circle_outline,
+                            color: c.muted,
+                          ),
                   ),
                 ),
                 title: Text(
@@ -352,9 +362,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ),
                 ),
                 subtitle: Text(
-                  entry.itemType == 'playlist'
-                      ? '${entry.uploader} • Playlist (${entry.streamCount} videos)'
-                      : '${entry.uploader} • ${Formatters.duration(entry.durationSeconds)}',
+                  switch (entry.itemType) {
+                    'channel' => '${entry.uploader} • Channel (Browse & Batch)',
+                    'playlist' => '${entry.uploader} • Playlist (${entry.streamCount} videos)',
+                    _ => '${entry.uploader} • ${Formatters.duration(entry.durationSeconds)}',
+                  },
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: c.muted),
@@ -771,8 +783,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               final item = recent[index];
               return DownloadItemTile(
                 item: item,
-                onOpen: () =>
-                    ref.read(downloadsProvider.notifier).openItem(item),
+                onOpen: () async {
+                  final completedAll = ref
+                      .read(downloadsProvider)
+                      .where((d) => d.status == DownloadStatus.completed)
+                      .toList();
+                  final ok = await ref
+                      .read(mediaPlayerProvider.notifier)
+                      .openItem(item, completedAll);
+                  if (!ok && context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Could not play file. It may have been moved or deleted.',
+                        ),
+                      ),
+                    );
+                  }
+                },
                 onShare: () =>
                     ref.read(downloadsProvider.notifier).shareItem(item),
                 onDelete: () => confirmAndDeleteDownload(context, ref, item),

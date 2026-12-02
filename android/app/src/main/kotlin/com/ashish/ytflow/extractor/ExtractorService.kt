@@ -5,6 +5,11 @@ import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.NewPipe
 import org.schabi.newpipe.extractor.ServiceList
 import org.schabi.newpipe.extractor.StreamingService
+import org.schabi.newpipe.extractor.channel.ChannelInfo
+import org.schabi.newpipe.extractor.channel.ChannelInfoItem
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabInfo
+import org.schabi.newpipe.extractor.channel.tabs.ChannelTabs
+import org.schabi.newpipe.extractor.linkhandler.ListLinkHandler
 import org.schabi.newpipe.extractor.localization.ContentCountry
 import org.schabi.newpipe.extractor.localization.Localization
 import org.schabi.newpipe.extractor.playlist.PlaylistInfo
@@ -102,11 +107,7 @@ object ExtractorService {
                         }
                     }
                 }
-                StreamingService.LinkType.CHANNEL -> {
-                    throw IllegalArgumentException(
-                        "Channel URLs cannot be downloaded directly. Paste a video or playlist link, or search below.",
-                    )
-                }
+                StreamingService.LinkType.CHANNEL -> extractChannelMap(maybeUrl)
                 else -> extractStreamWithCanonicalFallback(maybeUrl)
             }
         }
@@ -205,6 +206,53 @@ object ExtractorService {
         }
     }
 
+    private fun formatSubscriberLabel(subscriberCount: Long): String {
+        if (subscriberCount <= 0L) return "YouTube Channel"
+        return when {
+            subscriberCount >= 1_000_000L -> String.format(
+                Locale.US,
+                "%.2fM subscribers",
+                subscriberCount / 1_000_000.0,
+            )
+            subscriberCount >= 1_000L -> String.format(
+                Locale.US,
+                "%.1fK subscribers",
+                subscriberCount / 1_000.0,
+            )
+            else -> "$subscriberCount subscribers"
+        }
+    }
+
+    private fun mapStreamInfoItem(
+        item: StreamInfoItem,
+        fallbackUploader: String = "Unknown",
+    ): Map<String, Any?> {
+        return mapOf(
+            "itemType" to "video",
+            "title" to item.name,
+            "url" to item.url,
+            "uploader" to (item.uploaderName ?: fallbackUploader),
+            "durationSeconds" to item.duration.coerceAtLeast(0L),
+            "thumbnailUrl" to pickThumbnailUrl(item.thumbnails),
+            "viewCount" to item.viewCount,
+        )
+    }
+
+    private fun fetchChannelTabStreams(
+        tab: ListLinkHandler?,
+        fallbackUploader: String,
+    ): List<Map<String, Any?>> {
+        if (tab == null) return emptyList()
+        val tabInfo = ChannelTabInfo.getInfo(ServiceList.YouTube, tab)
+        return tabInfo.relatedItems
+            .filterIsInstance<StreamInfoItem>()
+            .filter {
+                it.streamType != StreamType.LIVE_STREAM &&
+                    it.streamType != StreamType.AUDIO_LIVE_STREAM
+            }
+            .map { mapStreamInfoItem(it, fallbackUploader) }
+    }
+
     fun searchYouTube(query: String): Map<String, Any?> {
         ensureInitialized()
         val qh = ServiceList.YouTube.searchQHFactory.fromQuery(query)
@@ -219,17 +267,7 @@ object ExtractorService {
                     ) {
                         continue
                     }
-                    items.add(
-                        mapOf(
-                            "itemType" to "video",
-                            "title" to item.name,
-                            "url" to item.url,
-                            "uploader" to (item.uploaderName ?: "Unknown"),
-                            "durationSeconds" to item.duration.coerceAtLeast(0L),
-                            "thumbnailUrl" to pickThumbnailUrl(item.thumbnails),
-                            "viewCount" to item.viewCount,
-                        ),
-                    )
+                    items.add(mapStreamInfoItem(item))
                 }
                 is PlaylistInfoItem -> {
                     items.add(
@@ -241,6 +279,19 @@ object ExtractorService {
                             "durationSeconds" to 0L,
                             "thumbnailUrl" to pickThumbnailUrl(item.thumbnails),
                             "streamCount" to item.streamCount,
+                        ),
+                    )
+                }
+                is ChannelInfoItem -> {
+                    items.add(
+                        mapOf(
+                            "itemType" to "channel",
+                            "title" to item.name,
+                            "url" to item.url,
+                            "uploader" to formatSubscriberLabel(item.subscriberCount),
+                            "durationSeconds" to 0L,
+                            "thumbnailUrl" to pickThumbnailUrl(item.thumbnails),
+                            "streamCount" to item.streamCount.coerceAtLeast(0L),
                         ),
                     )
                 }
@@ -258,30 +309,67 @@ object ExtractorService {
     fun extractPlaylistMap(url: String): Map<String, Any?> {
         ensureInitialized()
         val info = PlaylistInfo.getInfo(url)
+        val fallbackUploader = info.uploaderName ?: "Playlist"
         val videos = info.relatedItems
             .filterIsInstance<StreamInfoItem>()
             .filter {
                 it.streamType != StreamType.LIVE_STREAM &&
                     it.streamType != StreamType.AUDIO_LIVE_STREAM
             }
-            .map { item ->
-                mapOf(
-                    "title" to item.name,
-                    "url" to item.url,
-                    "uploader" to (item.uploaderName ?: info.uploaderName ?: "Unknown"),
-                    "durationSeconds" to item.duration.coerceAtLeast(0L),
-                    "thumbnailUrl" to pickThumbnailUrl(item.thumbnails),
-                )
-            }
+            .map { mapStreamInfoItem(it, fallbackUploader) }
 
         return mapOf(
             "kind" to "playlist",
+            "collectionType" to "playlist",
             "title" to info.name,
             "url" to info.url,
-            "uploader" to (info.uploaderName ?: "Playlist"),
+            "uploader" to fallbackUploader,
             "thumbnailUrl" to pickThumbnailUrl(info.thumbnails),
             "streamCount" to max(info.streamCount, videos.size.toLong()),
             "items" to videos,
+            "shortsItems" to emptyList<Map<String, Any?>>(),
+        )
+    }
+
+    fun extractChannelMap(url: String): Map<String, Any?> {
+        ensureInitialized()
+        val info = ChannelInfo.getInfo(url)
+        val channelName = info.name.ifBlank { "YouTube Channel" }
+        val videosTab = info.tabs.firstOrNull { tab ->
+            tab.contentFilters.any { it.equals(ChannelTabs.VIDEOS, ignoreCase = true) }
+        } ?: info.tabs.firstOrNull { tab ->
+            tab.contentFilters.none {
+                it.equals(ChannelTabs.PLAYLISTS, ignoreCase = true) ||
+                    it.equals(ChannelTabs.CHANNELS, ignoreCase = true)
+            }
+        }
+        val shortsTab = info.tabs.firstOrNull { tab ->
+            tab.contentFilters.any { it.equals(ChannelTabs.SHORTS, ignoreCase = true) }
+        }
+
+        val videos = runCatching { fetchChannelTabStreams(videosTab, channelName) }
+            .getOrDefault(emptyList())
+        val shorts = if (shortsTab != null && shortsTab != videosTab) {
+            runCatching { fetchChannelTabStreams(shortsTab, channelName) }
+                .getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+
+        if (videos.isEmpty() && shorts.isEmpty()) {
+            throw IllegalStateException("No downloadable videos found on this channel.")
+        }
+
+        return mapOf(
+            "kind" to "playlist",
+            "collectionType" to "channel",
+            "title" to channelName,
+            "url" to info.url,
+            "uploader" to formatSubscriberLabel(info.subscriberCount),
+            "thumbnailUrl" to pickThumbnailUrl(info.avatars),
+            "streamCount" to (videos.size + shorts.size).toLong(),
+            "items" to videos,
+            "shortsItems" to shorts,
         )
     }
 

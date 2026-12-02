@@ -115,7 +115,7 @@ class SettingsScreen extends ConsumerWidget {
                     style: TextStyle(fontWeight: FontWeight.w700),
                   ),
                   subtitle: Text(
-                    'Your Code: ${settings.referralCode} • Share in college & friend groups',
+                    'Device Code: ${settings.referralCode} (Locked)',
                   ),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () {

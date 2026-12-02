@@ -509,6 +509,27 @@ tr:last-child td {
   margin-bottom: 0.85rem;
 }
 
+.ref-lock-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.ref-lock-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.32rem 0.72rem;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  background: color-mix(in srgb, var(--hero-fg) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--hero-fg) 26%, transparent);
+  color: var(--hero-fg);
+}
+
 /* Pro Plans & UPI QR */
 .plan-tabs {
   display: grid;

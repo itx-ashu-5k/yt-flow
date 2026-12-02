@@ -271,33 +271,45 @@ class MediaListEntry {
   }
 }
 
-/// Extracted YouTube playlist with child video items for batch download.
+/// Extracted YouTube playlist or channel feed with child video items for batch download.
 class AnalyzedPlaylist {
+  final String collectionType; // "playlist" or "channel"
   final String title;
   final String url;
   final String uploader;
   final String thumbnailUrl;
   final int streamCount;
   final List<MediaListEntry> items;
+  final List<MediaListEntry> shortsItems;
 
   const AnalyzedPlaylist({
+    this.collectionType = 'playlist',
     required this.title,
     required this.url,
     required this.uploader,
     required this.thumbnailUrl,
     required this.streamCount,
     required this.items,
+    this.shortsItems = const [],
   });
+
+  bool get isChannel => collectionType == 'channel';
 
   factory AnalyzedPlaylist.fromMap(Map<dynamic, dynamic> map) {
     final rawItems = (map['items'] as List?) ?? const [];
+    final rawShorts = (map['shortsItems'] as List?) ?? const [];
     return AnalyzedPlaylist(
+      collectionType: (map['collectionType'] as String?) ?? 'playlist',
       title: (map['title'] as String?) ?? 'Playlist',
       url: (map['url'] as String?) ?? '',
       uploader: (map['uploader'] as String?) ?? 'Playlist',
       thumbnailUrl: (map['thumbnailUrl'] as String?) ?? '',
       streamCount: (map['streamCount'] as num?)?.toInt() ?? rawItems.length,
       items: rawItems
+          .whereType<Map<dynamic, dynamic>>()
+          .map(MediaListEntry.fromMap)
+          .toList(),
+      shortsItems: rawShorts
           .whereType<Map<dynamic, dynamic>>()
           .map(MediaListEntry.fromMap)
           .toList(),

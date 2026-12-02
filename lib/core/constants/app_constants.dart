@@ -3,8 +3,8 @@ class AppConstants {
   AppConstants._();
 
   static const String appName = 'YT Flow';
-  static const String appVersion = '1.6.0';
-  static const int appBuildNumber = 5010;
+  static const String appVersion = '1.7.0';
+  static const int appBuildNumber = 5011;
   static const String developerName = 'Ashish';
   static const String landingPageUrl = 'https://itx-ashu-5k.github.io/yt-flow/';
   static const String developerWebsite = 'https://itx-ashu-5k.github.io/CV/';
@@ -39,6 +39,13 @@ class AppConstants {
     final norm = normalizeReferralCode(referralCode);
     if (norm.isEmpty) return landingPageUrl;
     return '$landingPageUrl?ref=${Uri.encodeQueryComponent(norm)}';
+  }
+
+  /// Opens the official landing page and syncs this device's locked referral code into browser storage.
+  static String buildWebsiteSyncUrl(String referralCode) {
+    final norm = normalizeReferralCode(referralCode);
+    if (norm.isEmpty) return landingPageUrl;
+    return '$landingPageUrl#sync=${Uri.encodeComponent(norm)}';
   }
 
   static String buildReferralShareMessage(String referralCode) {

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/services.dart';
 
 /// Storage summary returned by native Android layer.
@@ -21,6 +23,8 @@ class NativeBridge {
       EventChannel('com.ashish.ytflow/download_events');
   static const EventChannel _updateEvents =
       EventChannel('com.ashish.ytflow/update_events');
+  static const EventChannel _playerEvents =
+      EventChannel('com.ashish.ytflow/player_events');
 
   Stream<Map<dynamic, dynamic>> downloadEvents() {
     return _downloadEvents
@@ -34,6 +38,13 @@ class NativeBridge {
         .receiveBroadcastStream()
         .where((event) => event is num)
         .map((event) => (event as num).toInt());
+  }
+
+  Stream<Map<dynamic, dynamic>> playerEvents() {
+    return _playerEvents
+        .receiveBroadcastStream()
+        .where((event) => event is Map)
+        .cast<Map<dynamic, dynamic>>();
   }
 
   Future<Map<dynamic, dynamic>> analyzeInput(String input) async {
@@ -210,5 +221,59 @@ class NativeBridge {
           'subject': subject,
         }) ??
         false;
+  }
+
+  Future<String> getDeviceReferralCode() async {
+    return await _channel.invokeMethod<String>('getDeviceReferralCode') ?? '';
+  }
+
+  Future<Map<dynamic, dynamic>> loadMedia({
+    required String uri,
+    required bool isVideo,
+    double speed = 1.0,
+  }) async {
+    final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'playerLoad',
+      {
+        'uri': uri,
+        'isVideo': isVideo,
+        'speed': speed,
+      },
+    );
+    return result ?? const {};
+  }
+
+  Future<Map<dynamic, dynamic>> playMedia() async {
+    final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('playerPlay');
+    return result ?? const {};
+  }
+
+  Future<Map<dynamic, dynamic>> pauseMedia() async {
+    final result = await _channel.invokeMethod<Map<dynamic, dynamic>>('playerPause');
+    return result ?? const {};
+  }
+
+  Future<Map<dynamic, dynamic>> seekMedia(int positionMs) async {
+    final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'playerSeek',
+      {'positionMs': positionMs},
+    );
+    return result ?? const {};
+  }
+
+  Future<Map<dynamic, dynamic>> setMediaSpeed(double speed) async {
+    final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'playerSetSpeed',
+      {'speed': speed},
+    );
+    return result ?? const {};
+  }
+
+  Future<void> disposeMedia() async {
+    await _channel.invokeMethod<bool>('playerDispose');
+  }
+
+  Future<Uint8List?> getMediaArtwork(String uri) async {
+    return await _channel.invokeMethod<Uint8List>('getMediaArtwork', {'uri': uri});
   }
 }

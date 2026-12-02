@@ -7,10 +7,12 @@ import '../../core/utils/formatters.dart';
 import '../../models/media_analysis.dart';
 import '../../providers/analyzer_provider.dart';
 import '../../providers/downloads_provider.dart';
+import '../../providers/media_player_provider.dart';
 import '../../providers/navigation_provider.dart';
 import '../../providers/pro_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/native_bridge.dart';
+import '../../widgets/built_in_player_overlay.dart';
 import '../../widgets/playlist_sheet.dart';
 import '../../utils/pro_clipboard_helper.dart';
 import '../../widgets/pro_clipboard_dialog.dart';
@@ -166,59 +168,88 @@ class _MainShellState extends ConsumerState<MainShell>
     final tabIndex = ref.watch(navigationTabProvider);
     final downloads = ref.watch(downloadsProvider);
     final activeCount = downloads.where((d) => d.status.isActive).length;
+    final playerState = ref.watch(mediaPlayerProvider);
+    final hasExpandedPlayer = playerState.isActive &&
+        playerState.displayMode != PlayerDisplayMode.mini;
+    final hasMiniPlayer = playerState.isActive &&
+        playerState.displayMode == PlayerDisplayMode.mini;
 
     ref.listen<AnalyzedPlaylist?>(
       analyzerProvider.select((s) => s.activePlaylist),
       (_, next) => _maybeOpenPlaylistSheet(next),
     );
 
-    return Scaffold(
-      body: SafeArea(
-        child: IndexedStack(
-          index: tabIndex,
-          children: _tabs,
-        ),
-      ),
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          border: Border(top: BorderSide(color: c.cardBorder, width: 1)),
-        ),
-        child: NavigationBar(
-          selectedIndex: tabIndex,
-          onDestinationSelected: (idx) {
-            ref.read(navigationTabProvider.notifier).selectTab(idx);
-          },
-          destinations: [
-            const NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home_rounded),
-              label: 'Home',
-            ),
-            NavigationDestination(
-              icon: Badge(
-                isLabelVisible: activeCount > 0,
-                label: Text('$activeCount'),
-                child: const Icon(Icons.download_outlined),
+    return PopScope(
+      canPop: !hasExpandedPlayer,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        final playerNotifier = ref.read(mediaPlayerProvider.notifier);
+        if (playerState.displayMode == PlayerDisplayMode.fullscreen) {
+          playerNotifier.exitFullscreen();
+        } else if (hasExpandedPlayer) {
+          playerNotifier.minimize();
+        }
+      },
+      child: Stack(
+        children: [
+          Scaffold(
+            body: SafeArea(
+              child: Column(
+                children: [
+                  Expanded(
+                    child: IndexedStack(
+                      index: tabIndex,
+                      children: _tabs,
+                    ),
+                  ),
+                  if (hasMiniPlayer) const BuiltInPlayerOverlay(),
+                ],
               ),
-              selectedIcon: Badge(
-                isLabelVisible: activeCount > 0,
-                label: Text('$activeCount'),
-                child: const Icon(Icons.download_rounded),
+            ),
+            bottomNavigationBar: Container(
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: c.cardBorder, width: 1)),
               ),
-              label: 'Downloads',
+              child: NavigationBar(
+                selectedIndex: tabIndex,
+                onDestinationSelected: (idx) {
+                  ref.read(navigationTabProvider.notifier).selectTab(idx);
+                },
+                destinations: [
+                  const NavigationDestination(
+                    icon: Icon(Icons.home_outlined),
+                    selectedIcon: Icon(Icons.home_rounded),
+                    label: 'Home',
+                  ),
+                  NavigationDestination(
+                    icon: Badge(
+                      isLabelVisible: activeCount > 0,
+                      label: Text('$activeCount'),
+                      child: const Icon(Icons.download_outlined),
+                    ),
+                    selectedIcon: Badge(
+                      isLabelVisible: activeCount > 0,
+                      label: Text('$activeCount'),
+                      child: const Icon(Icons.download_rounded),
+                    ),
+                    label: 'Downloads',
+                  ),
+                  const NavigationDestination(
+                    icon: Icon(Icons.history_outlined),
+                    selectedIcon: Icon(Icons.history_rounded),
+                    label: 'History',
+                  ),
+                  const NavigationDestination(
+                    icon: Icon(Icons.settings_outlined),
+                    selectedIcon: Icon(Icons.settings_rounded),
+                    label: 'Settings',
+                  ),
+                ],
+              ),
             ),
-            const NavigationDestination(
-              icon: Icon(Icons.history_outlined),
-              selectedIcon: Icon(Icons.history_rounded),
-              label: 'History',
-            ),
-            const NavigationDestination(
-              icon: Icon(Icons.settings_outlined),
-              selectedIcon: Icon(Icons.settings_rounded),
-              label: 'Settings',
-            ),
-          ],
-        ),
+          ),
+          if (hasExpandedPlayer) const BuiltInPlayerOverlay(),
+        ],
       ),
     );
   }

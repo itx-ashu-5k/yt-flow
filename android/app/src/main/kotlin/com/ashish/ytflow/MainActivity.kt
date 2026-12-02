@@ -14,6 +14,8 @@ import com.ashish.ytflow.download.DownloadForegroundService
 import com.ashish.ytflow.download.NativePrefsStore
 import com.ashish.ytflow.extractor.ExtractorService
 import com.ashish.ytflow.media.MediaStorageHelper
+import com.ashish.ytflow.player.LocalMediaPlayerManager
+import com.ashish.ytflow.pro.DeviceIdentityHelper
 import com.ashish.ytflow.pro.ProLicenseHelper
 import com.ashish.ytflow.update.UpdateHelper
 import io.flutter.embedding.android.FlutterActivity
@@ -33,12 +35,14 @@ class MainActivity : FlutterActivity() {
         private const val METHOD_CHANNEL = "com.ashish.ytflow/native"
         private const val DOWNLOAD_EVENTS_CHANNEL = "com.ashish.ytflow/download_events"
         private const val UPDATE_EVENTS_CHANNEL = "com.ashish.ytflow/update_events"
+        private const val PLAYER_EVENTS_CHANNEL = "com.ashish.ytflow/player_events"
         private const val REQ_PERMISSIONS = 2201
     }
 
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingPermResult: MethodChannel.Result? = null
+    private var playerManager: LocalMediaPlayerManager? = null
     @Volatile
     private var updateEventSink: EventChannel.EventSink? = null
     @Volatile
@@ -59,13 +63,26 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    override fun onStop() {
+        if (!isChangingConfigurations) {
+            playerManager?.pauseIfVideo()
+        }
+        super.onStop()
+    }
+
     override fun onDestroy() {
+        playerManager?.dispose()
+        playerManager = null
         activityScope.cancel()
         super.onDestroy()
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        playerManager?.dispose()
+        val pm = LocalMediaPlayerManager(applicationContext, flutterEngine.renderer)
+        playerManager = pm
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, METHOD_CHANNEL)
             .setMethodCallHandler { call, result ->
@@ -91,6 +108,17 @@ class MainActivity : FlutterActivity() {
 
                 override fun onCancel(arguments: Any?) {
                     updateEventSink = null
+                }
+            })
+
+        EventChannel(flutterEngine.dartExecutor.binaryMessenger, PLAYER_EVENTS_CHANNEL)
+            .setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    playerManager?.attachEventSink(events)
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    playerManager?.attachEventSink(null)
                 }
             })
     }
@@ -379,6 +407,56 @@ class MainActivity : FlutterActivity() {
                     false
                 }
                 result.success(ok)
+            }
+            "getDeviceReferralCode" -> {
+                result.success(DeviceIdentityHelper.getDeviceReferralCode(applicationContext))
+            }
+            "playerLoad" -> {
+                val uri = call.argument<String>("uri") ?: ""
+                val isVideo = call.argument<Boolean>("isVideo") ?: false
+                val speed = (call.argument<Number>("speed")?.toFloat() ?: 1.0f)
+                val pm = playerManager
+                if (pm == null) {
+                    result.error("PLAYER_UNAVAILABLE", "Media player is not initialized", null)
+                    return
+                }
+                try {
+                    result.success(pm.loadMedia(uri, isVideo, speed))
+                } catch (e: Exception) {
+                    result.error("PLAYER_LOAD_ERROR", e.message ?: "Unable to load media", null)
+                }
+            }
+            "playerPlay" -> {
+                result.success(playerManager?.play() ?: emptyMap<String, Any?>())
+            }
+            "playerPause" -> {
+                result.success(playerManager?.pause() ?: emptyMap<String, Any?>())
+            }
+            "playerSeek" -> {
+                val posMs = call.argument<Number>("positionMs")?.toInt() ?: 0
+                result.success(playerManager?.seekTo(posMs) ?: emptyMap<String, Any?>())
+            }
+            "playerSetSpeed" -> {
+                val speed = call.argument<Number>("speed")?.toFloat() ?: 1.0f
+                result.success(playerManager?.setSpeed(speed) ?: emptyMap<String, Any?>())
+            }
+            "playerDispose" -> {
+                playerManager?.dispose()
+                result.success(true)
+            }
+            "getMediaArtwork" -> {
+                val uri = call.argument<String>("uri") ?: ""
+                val pm = playerManager
+                if (pm == null || uri.isBlank()) {
+                    result.success(null)
+                    return
+                }
+                activityScope.launch {
+                    val bytes = withContext(Dispatchers.IO) {
+                        pm.extractArtworkBytes(uri)
+                    }
+                    result.success(bytes)
+                }
             }
             else -> result.notImplemented()
         }

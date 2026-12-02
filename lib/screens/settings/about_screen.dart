@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
+import '../../providers/settings_provider.dart';
 import '../../services/native_bridge.dart';
 import '../../widgets/update_dialog.dart';
 import '../../widgets/upi_qr_card.dart';
@@ -179,8 +180,13 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
                   ),
                   const SizedBox(height: 12),
                   OutlinedButton.icon(
-                    onPressed: () =>
-                        _openWebsite(context, AppConstants.landingPageUrl),
+                    onPressed: () {
+                      final code = ref.read(settingsProvider).referralCode;
+                      _openWebsite(
+                        context,
+                        AppConstants.buildWebsiteSyncUrl(code),
+                      );
+                    },
                     icon: const Icon(Icons.public_rounded, size: 18),
                     label: const Text('YT Flow Official Website'),
                   ),

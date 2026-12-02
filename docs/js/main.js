@@ -123,6 +123,8 @@
         if (headerBtn) headerBtn.href = armUrl;
         const uniBtn = document.getElementById('download-universal-btn');
         if (uniBtn) uniBtn.href = uniUrl;
+        const refDownloadBtn = document.getElementById('unsynced-download-btn');
+        if (refDownloadBtn) refDownloadBtn.href = armUrl;
       }
     } catch (_) {
       // Silent fallback to releases/latest URLs
@@ -222,67 +224,81 @@
     updateProCheckout();
   }
 
-  // ---- Interactive Viral Referral Link Builder (5 Friends = Free Lifetime) ----
+  // ---- Device-Locked Referral Display (Synced Read-Only from YT Flow App) ----
+  function extractIncomingAppSyncCode() {
+    const rawHash = String(window.location.hash || '').replace(/^#/, '');
+    if (rawHash) {
+      const hashParams = new URLSearchParams(rawHash);
+      const fromHash = normalizeRefCode(hashParams.get('sync'));
+      if (fromHash) return fromHash;
+    }
+    const queryParams = new URLSearchParams(window.location.search);
+    return normalizeRefCode(queryParams.get('sync'));
+  }
+
   function initReferralBuilder() {
-    const input = document.getElementById('my-ref-input');
+    const syncedPanel = document.getElementById('ref-synced-panel');
+    const unsyncedPanel = document.getElementById('ref-unsynced-panel');
+    const codeLabel = document.getElementById('synced-ref-code');
     const outputEl = document.getElementById('my-ref-link');
-    const genBtn = document.getElementById('gen-ref-btn');
     const copyLinkBtn = document.getElementById('copy-ref-link-btn');
     const waBtn = document.getElementById('share-wa-btn');
     const tgShareBtn = document.getElementById('share-tg-btn');
     const claimBtn = document.getElementById('claim-reward-btn');
 
-    if (!input || !outputEl) return;
+    // Purge legacy mutable browser-random codes so only device-locked app codes are ever used.
+    localStorage.removeItem('ytf_my_ref_code');
 
-    const stored = normalizeRefCode(localStorage.getItem('ytf_my_ref_code'));
-    const fallbackCode =
-      stored ||
-      'YTF-' + Math.random().toString(36).substring(2, 8).toUpperCase();
-    input.value = fallbackCode;
-    localStorage.setItem('ytf_my_ref_code', fallbackCode);
-
-    const refreshLinks = () => {
-      const code = normalizeRefCode(input.value) || fallbackCode;
-      localStorage.setItem('ytf_my_ref_code', code);
-      const url = `${CONFIG.landingUrl}?ref=${encodeURIComponent(code)}`;
-      outputEl.textContent = url;
-
-      const shareText =
-        `Try YT Flow — 100% Ad-Free YouTube Video & MP3 Downloader APK for Android! ` +
-        `(4K/1080p, Hindi Dubbed Audio Selector, Selective Batch Playlist & 320kbps MP3).\n` +
-        `My Referral Code: ${code}\nDownload APK: ${url}`;
-
-      if (waBtn) {
-        waBtn.href = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
+    const incomingSync = extractIncomingAppSyncCode();
+    if (incomingSync) {
+      localStorage.setItem('ytf_synced_app_ref_code', incomingSync);
+      const qp = new URLSearchParams(window.location.search);
+      qp.delete('sync');
+      const nextSearch = qp.toString() ? `?${qp.toString()}` : '';
+      const cleanUrl = `${window.location.pathname}${nextSearch}`;
+      if (window.history && window.history.replaceState) {
+        window.history.replaceState(null, '', cleanUrl);
       }
-      if (tgShareBtn) {
-        tgShareBtn.href = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(shareText)}`;
-      }
-      if (claimBtn) {
-        const claimMsg = `Hi Ashish, I referred 5 friends to YT Flow Pro using code ${code}. Please verify and send my Free Lifetime Pro key!`;
-        claimBtn.href = `${CONFIG.telegramUrl}?text=${encodeURIComponent(claimMsg)}`;
-      }
-      return { code, url };
-    };
-
-    if (genBtn) {
-      genBtn.addEventListener('click', () => {
-        const { code } = refreshLinks();
-        input.value = code;
-        showToast(`Invite link ready (${code})`);
-      });
     }
 
-    input.addEventListener('input', refreshLinks);
+    const lockedCode = normalizeRefCode(
+      incomingSync || localStorage.getItem('ytf_synced_app_ref_code')
+    );
+
+    if (!lockedCode) {
+      if (syncedPanel) syncedPanel.hidden = true;
+      if (unsyncedPanel) unsyncedPanel.hidden = false;
+      return;
+    }
+
+    if (syncedPanel) syncedPanel.hidden = false;
+    if (unsyncedPanel) unsyncedPanel.hidden = true;
+    if (codeLabel) codeLabel.textContent = lockedCode;
+
+    const url = `${CONFIG.landingUrl}?ref=${encodeURIComponent(lockedCode)}`;
+    if (outputEl) outputEl.textContent = url;
+
+    const shareText =
+      `Try YT Flow — 100% Ad-Free YouTube Video & MP3 Downloader APK for Android! ` +
+      `(4K/1080p, @Channels & Batch Playlists, Hindi Dubbed Audio & Built-in Player).\n` +
+      `My Referral Code: ${lockedCode}\nDownload APK: ${url}`;
+
+    if (waBtn) {
+      waBtn.href = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
+    }
+    if (tgShareBtn) {
+      tgShareBtn.href = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(shareText)}`;
+    }
+    if (claimBtn) {
+      const claimMsg = `Hi Ashish, I referred 5 friends to YT Flow Pro using code ${lockedCode}. Please verify and send my Free Lifetime Pro key!`;
+      claimBtn.href = `${CONFIG.telegramUrl}?text=${encodeURIComponent(claimMsg)}`;
+    }
 
     if (copyLinkBtn) {
       copyLinkBtn.addEventListener('click', () => {
-        const { url } = refreshLinks();
         copyText(url, 'Invite link');
       });
     }
-
-    refreshLinks();
   }
 
   // ---- FAQ Accordion ----

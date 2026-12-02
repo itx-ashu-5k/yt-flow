@@ -16,6 +16,7 @@ import 'package:yt_flow/models/download_item.dart';
 import 'package:yt_flow/models/media_analysis.dart';
 import 'package:yt_flow/models/pro_status.dart';
 import 'package:yt_flow/providers/downloads_provider.dart';
+import 'package:yt_flow/providers/media_player_provider.dart';
 import 'package:yt_flow/providers/pro_provider.dart';
 import 'package:yt_flow/providers/settings_provider.dart';
 import 'package:yt_flow/screens/settings/pro_upgrade_screen.dart';
@@ -23,6 +24,8 @@ import 'package:yt_flow/screens/settings/referral_screen.dart';
 import 'package:yt_flow/screens/settings/settings_screen.dart';
 import 'package:yt_flow/screens/shell/main_shell.dart';
 import 'package:yt_flow/utils/pro_clipboard_helper.dart';
+import 'package:yt_flow/widgets/built_in_player_overlay.dart';
+import 'package:yt_flow/widgets/playlist_sheet.dart';
 import 'package:yt_flow/widgets/pro_clipboard_dialog.dart';
 import 'package:yt_flow/widgets/upi_qr_card.dart';
 
@@ -428,6 +431,9 @@ void main() {
       final link = AppConstants.buildReferralLink('rahul24');
       expect(link, 'https://itx-ashu-5k.github.io/yt-flow/?ref=YTF-RAHUL24');
 
+      final syncUrl = AppConstants.buildWebsiteSyncUrl('rahul24');
+      expect(syncUrl, 'https://itx-ashu-5k.github.io/yt-flow/#sync=YTF-RAHUL24');
+
       final tgUrl = AppConstants.buildProPaymentTelegramUrl(
         planTitle: 'Yearly',
         priceInr: 199,
@@ -437,9 +443,9 @@ void main() {
       expect(Uri.decodeQueryComponent(tgUrl), contains('Referred by: YTF-RAHUL24'));
     });
 
-    testWidgets('ReferralScreen displays code and lets user customize it', (tester) async {
+    testWidgets('ReferralScreen locks device code without Customize option', (tester) async {
       SharedPreferences.setMockInitialValues({
-        'ytf_referral_code': 'YTF-TEST24',
+        'ytf_referral_code': 'YTF-DEVLOCK8',
       });
       final prefs = await SharedPreferences.getInstance();
 
@@ -455,22 +461,215 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('YTF-TEST24'), findsOneWidget);
+      expect(find.text('YTF-DEVLOCK8'), findsOneWidget);
+      expect(find.text('Device Locked'), findsOneWidget);
+      expect(find.text('Customize'), findsNothing);
       expect(
-        find.text('https://itx-ashu-5k.github.io/yt-flow/?ref=YTF-TEST24'),
+        find.text('https://itx-ashu-5k.github.io/yt-flow/?ref=YTF-DEVLOCK8'),
         findsOneWidget,
       );
+      expect(find.text('Sync Same Link on Website'), findsOneWidget);
       expect(find.text('Share Invite to College / Friends'), findsOneWidget);
+    });
 
-      await tester.tap(find.text('Customize'));
+    test('AnalyzedPlaylist parses channel Videos and Shorts feeds', () {
+      final parsed = AnalyzedPlaylist.fromMap({
+        'collectionType': 'channel',
+        'title': 'Ashish Dev',
+        'url': 'https://www.youtube.com/@ashishdev',
+        'uploader': '125.0K subscribers',
+        'thumbnailUrl': 'https://i.ytimg.com/avatar.jpg',
+        'streamCount': 3,
+        'items': [
+          {
+            'itemType': 'video',
+            'title': 'Full Flutter Course',
+            'url': 'https://youtube.com/watch?v=v1',
+            'uploader': 'Ashish Dev',
+            'durationSeconds': 1200,
+            'thumbnailUrl': '',
+          },
+        ],
+        'shortsItems': [
+          {
+            'itemType': 'video',
+            'title': 'Quick Tip Short',
+            'url': 'https://youtube.com/shorts/s1',
+            'uploader': 'Ashish Dev',
+            'durationSeconds': 42,
+            'thumbnailUrl': '',
+          },
+        ],
+      });
+
+      expect(parsed.isChannel, isTrue);
+      expect(parsed.items.length, 1);
+      expect(parsed.shortsItems.length, 1);
+      expect(parsed.shortsItems.first.title, 'Quick Tip Short');
+    });
+
+    testWidgets('PlaylistBatchSheet switches between Channel Videos and Shorts tabs', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      const channel = AnalyzedPlaylist(
+        collectionType: 'channel',
+        title: 'Tech Creator',
+        url: 'https://youtube.com/@techcreator',
+        uploader: '50.0K subscribers',
+        thumbnailUrl: '',
+        streamCount: 2,
+        items: [
+          MediaListEntry(
+            itemType: 'video',
+            title: 'Long Tutorial Video',
+            url: 'https://youtube.com/watch?v=long1',
+            uploader: 'Tech Creator',
+            durationSeconds: 900,
+            thumbnailUrl: '',
+          ),
+        ],
+        shortsItems: [
+          MediaListEntry(
+            itemType: 'video',
+            title: 'Viral Tech Short',
+            url: 'https://youtube.com/shorts/short1',
+            uploader: 'Tech Creator',
+            durationSeconds: 30,
+            thumbnailUrl: '',
+          ),
+        ],
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            downloadsProvider.overrideWith(_FakeDownloadsNotifier.new),
+            proProvider.overrideWith(_FakeProNotifier.new),
+          ],
+          child: const YtFlowApp(
+            homeOverride: Scaffold(body: PlaylistBatchSheet(playlist: channel)),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
 
-      await tester.enterText(find.byType(TextField), 'ASHISH99');
-      await tester.tap(find.text('Save Code'));
+      expect(find.text('Videos (1)'), findsOneWidget);
+      expect(find.text('Shorts (1)'), findsOneWidget);
+      expect(find.text('Long Tutorial Video'), findsOneWidget);
+
+      await tester.tap(find.text('Shorts (1)'));
       await tester.pumpAndSettle();
 
-      expect(find.text('YTF-ASHISH99'), findsOneWidget);
-      expect(prefs.getString('ytf_referral_code'), 'YTF-ASHISH99');
+      expect(find.text('Viral Tech Short'), findsOneWidget);
+    });
+
+    testWidgets('Built-in player auto-renders 16:9 Video Theater/Mini and Minimal Music Player', (tester) async {
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      const videoItem = DownloadItem(
+        id: 'vid-1',
+        title: 'Inception Clip 1080p',
+        uploader: 'Cinema',
+        pageUrl: 'https://youtu.be/v1',
+        thumbnailUrl: '',
+        mediaKind: 'video',
+        format: 'MP4',
+        qualityLabel: '1080p',
+        resolution: 1080,
+        bitrateKbps: 0,
+        videoUrl: '',
+        audioUrl: '',
+        needsMuxing: false,
+        needsTranscode: false,
+        videoItag: 137,
+        audioItag: 140,
+        status: DownloadStatus.completed,
+        progress: 1.0,
+        downloadedBytes: 5000000,
+        totalBytes: 5000000,
+        speedBps: 0,
+        phaseText: 'Completed',
+        savedUri: 'content://media/external/video/1',
+        displayPath: 'Movies/YT Flow/Inception.mp4',
+        mimeType: 'video/mp4',
+        errorMessage: '',
+        createdAtMs: 1700000000000,
+        updatedAtMs: 1700000005000,
+      );
+
+      const audioItem = DownloadItem(
+        id: 'aud-1',
+        title: 'Night Drive Lo-Fi',
+        uploader: 'Artist',
+        pageUrl: 'https://youtu.be/a1',
+        thumbnailUrl: '',
+        mediaKind: 'audio',
+        format: 'MP3',
+        qualityLabel: '320 kbps',
+        resolution: 0,
+        bitrateKbps: 320,
+        videoUrl: '',
+        audioUrl: '',
+        needsMuxing: false,
+        needsTranscode: true,
+        videoItag: -1,
+        audioItag: 140,
+        status: DownloadStatus.completed,
+        progress: 1.0,
+        downloadedBytes: 4000000,
+        totalBytes: 4000000,
+        speedBps: 0,
+        phaseText: 'Completed',
+        savedUri: 'content://media/external/audio/2',
+        displayPath: 'Music/YT Flow/NightDrive.mp3',
+        mimeType: 'audio/mpeg',
+        errorMessage: '',
+        createdAtMs: 1700000000000,
+        updatedAtMs: 1700000005000,
+      );
+
+      final fakePlayer = _FakeMediaPlayerNotifier();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            downloadsProvider.overrideWith(_FakeDownloadsNotifier.new),
+            proProvider.overrideWith(_FakeProNotifier.new),
+            mediaPlayerProvider.overrideWith(() => fakePlayer),
+          ],
+          child: const YtFlowApp(homeOverride: MainShell()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open Video -> Opens 16:9 Video Theater Player cleanly
+      await fakePlayer.openItem(videoItem, [videoItem, audioItem]);
+      await tester.pump();
+      expect(find.byType(BuiltInPlayerOverlay), findsOneWidget);
+      expect(find.text('YT Flow Player'), findsOneWidget);
+      expect(find.text('Ratio: 16:9'), findsOneWidget);
+      expect(find.text('Mini 16:9'), findsOneWidget);
+
+      // Minimize Video -> Renders compact 16:9 Mini Bar cleanly above NavigationBar
+      await tester.tap(find.text('Mini 16:9'));
+      await tester.pump();
+      expect(find.textContaining('16:9 Mini •'), findsOneWidget);
+
+      // Open Audio -> Automatically launches Minimal Music Player
+      await fakePlayer.openItem(audioItem, [videoItem, audioItem]);
+      await tester.pump();
+      expect(find.text('NOW PLAYING'), findsOneWidget);
+      expect(find.text('Night Drive Lo-Fi'), findsOneWidget);
+      expect(find.text('MP3 • 320 kbps'), findsOneWidget);
     });
 
     testWidgets('ProUpgradeScreen attaches friend referral code to payment UI', (tester) async {
@@ -504,6 +703,35 @@ void main() {
       expect(find.text("Friend's Referral Code (Optional)"), findsOneWidget);
     });
   });
+}
+
+class _FakeMediaPlayerNotifier extends MediaPlayerNotifier {
+  @override
+  MediaPlayerState build() => const MediaPlayerState();
+
+  @override
+  Future<bool> openItem(
+    DownloadItem item,
+    List<DownloadItem> allDownloads, {
+    bool openExpanded = true,
+  }) async {
+    state = MediaPlayerState(
+      currentItem: item,
+      queue: [item],
+      displayMode: PlayerDisplayMode.theater,
+      aspectPreset: VideoAspectPreset.ratio16x9,
+      isLoading: false,
+      isPlaying: true,
+      durationMs: 180000,
+      positionMs: 15000,
+    );
+    return true;
+  }
+
+  @override
+  Future<void> close() async {
+    state = const MediaPlayerState();
+  }
 }
 
 class _FakeProNotifier extends ProNotifier {

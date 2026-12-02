@@ -1,0 +1,453 @@
+import 'dart:async';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../models/download_item.dart';
+import '../services/native_bridge.dart';
+
+enum PlayerDisplayMode { closed, mini, theater, fullscreen }
+
+enum VideoAspectPreset { ratio16x9, nativeFit, fillCrop }
+
+enum AudioRepeatMode { off, all, one }
+
+/// Unified immutable state for YT Flow's built-in 16:9 Video Player and Minimal Music Player.
+class MediaPlayerState {
+  final DownloadItem? currentItem;
+  final List<DownloadItem> queue;
+  final PlayerDisplayMode displayMode;
+  final VideoAspectPreset aspectPreset;
+  final int? textureId;
+  final int videoWidth;
+  final int videoHeight;
+  final bool isLoading;
+  final bool isPlaying;
+  final bool isCompleted;
+  final int positionMs;
+  final int durationMs;
+  final double speed;
+  final bool shuffle;
+  final AudioRepeatMode repeatMode;
+  final Uint8List? embeddedArtwork;
+  final String? errorMessage;
+
+  const MediaPlayerState({
+    this.currentItem,
+    this.queue = const [],
+    this.displayMode = PlayerDisplayMode.closed,
+    this.aspectPreset = VideoAspectPreset.ratio16x9,
+    this.textureId,
+    this.videoWidth = 0,
+    this.videoHeight = 0,
+    this.isLoading = false,
+    this.isPlaying = false,
+    this.isCompleted = false,
+    this.positionMs = 0,
+    this.durationMs = 0,
+    this.speed = 1.0,
+    this.shuffle = false,
+    this.repeatMode = AudioRepeatMode.all,
+    this.embeddedArtwork,
+    this.errorMessage,
+  });
+
+  bool get isActive =>
+      currentItem != null && displayMode != PlayerDisplayMode.closed;
+
+  int get currentIndex {
+    final cur = currentItem;
+    if (cur == null) return -1;
+    return queue.indexWhere((e) => e.id == cur.id);
+  }
+
+  double get nativeAspectRatio {
+    if (videoWidth > 0 && videoHeight > 0) {
+      return videoWidth / videoHeight;
+    }
+    return 16 / 9;
+  }
+
+  MediaPlayerState copyWith({
+    DownloadItem? currentItem,
+    bool clearCurrentItem = false,
+    List<DownloadItem>? queue,
+    PlayerDisplayMode? displayMode,
+    VideoAspectPreset? aspectPreset,
+    int? textureId,
+    bool clearTextureId = false,
+    int? videoWidth,
+    int? videoHeight,
+    bool? isLoading,
+    bool? isPlaying,
+    bool? isCompleted,
+    int? positionMs,
+    int? durationMs,
+    double? speed,
+    bool? shuffle,
+    AudioRepeatMode? repeatMode,
+    Uint8List? embeddedArtwork,
+    bool clearArtwork = false,
+    String? errorMessage,
+    bool clearError = false,
+  }) {
+    return MediaPlayerState(
+      currentItem: clearCurrentItem ? null : (currentItem ?? this.currentItem),
+      queue: queue ?? this.queue,
+      displayMode: displayMode ?? this.displayMode,
+      aspectPreset: aspectPreset ?? this.aspectPreset,
+      textureId: clearTextureId ? null : (textureId ?? this.textureId),
+      videoWidth: videoWidth ?? this.videoWidth,
+      videoHeight: videoHeight ?? this.videoHeight,
+      isLoading: isLoading ?? this.isLoading,
+      isPlaying: isPlaying ?? this.isPlaying,
+      isCompleted: isCompleted ?? this.isCompleted,
+      positionMs: positionMs ?? this.positionMs,
+      durationMs: durationMs ?? this.durationMs,
+      speed: speed ?? this.speed,
+      shuffle: shuffle ?? this.shuffle,
+      repeatMode: repeatMode ?? this.repeatMode,
+      embeddedArtwork:
+          clearArtwork ? null : (embeddedArtwork ?? this.embeddedArtwork),
+      errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
+    );
+  }
+}
+
+class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
+  StreamSubscription<Map<dynamic, dynamic>>? _eventSub;
+  bool _disposed = false;
+  int _loadGeneration = 0;
+
+  @override
+  MediaPlayerState build() {
+    _disposed = false;
+    _attachEventStream();
+    ref.onDispose(() {
+      _disposed = true;
+      _eventSub?.cancel();
+      _eventSub = null;
+    });
+    return const MediaPlayerState();
+  }
+
+  void _attachEventStream() {
+    try {
+      _eventSub = NativeBridge.instance.playerEvents().listen(
+        _handleNativeEvent,
+        onError: (_) {
+          // Ignore in unit tests without platform EventChannel
+        },
+      );
+    } catch (_) {
+      // Ignore in widget tests
+    }
+  }
+
+  void _handleNativeEvent(Map<dynamic, dynamic> event) {
+    if (_disposed || !state.isActive) return;
+    final type = (event['type'] as String?) ?? '';
+
+    if (type == 'error') {
+      state = state.copyWith(
+        isLoading: false,
+        isPlaying: false,
+        errorMessage:
+            (event['message'] as String?) ?? 'Unable to play this media file.',
+      );
+      return;
+    }
+
+    if (type == 'disposed') return;
+
+    final rawTex = (event['textureId'] as num?)?.toInt();
+    final pos = (event['positionMs'] as num?)?.toInt();
+    final dur = (event['durationMs'] as num?)?.toInt();
+    final vw = (event['videoWidth'] as num?)?.toInt();
+    final vh = (event['videoHeight'] as num?)?.toInt();
+    final spd = (event['speed'] as num?)?.toDouble();
+    final playing = event['isPlaying'] == true;
+    final completed = type == 'completed';
+
+    state = state.copyWith(
+      isLoading: type == 'prepared' ? false : state.isLoading,
+      isPlaying: completed ? false : playing,
+      isCompleted: completed,
+      textureId: rawTex ?? state.textureId,
+      positionMs: pos ?? state.positionMs,
+      durationMs: (dur != null && dur > 0) ? dur : state.durationMs,
+      videoWidth: (vw != null && vw > 0) ? vw : state.videoWidth,
+      videoHeight: (vh != null && vh > 0) ? vh : state.videoHeight,
+      speed: spd ?? state.speed,
+      clearError: true,
+    );
+
+    if (completed && (state.currentItem?.isAudio ?? false)) {
+      _onAudioTrackCompleted();
+    }
+  }
+
+  Future<void> _onAudioTrackCompleted() async {
+    if (state.repeatMode == AudioRepeatMode.one) {
+      await seekTo(0);
+      await play();
+      return;
+    }
+    await playNext(fromAutoComplete: true);
+  }
+
+  Future<bool> openItem(
+    DownloadItem item,
+    List<DownloadItem> allDownloads, {
+    bool openExpanded = true,
+  }) async {
+    if (item.savedUri.isEmpty) return false;
+
+    final pool = allDownloads
+        .where(
+          (e) =>
+              e.status == DownloadStatus.completed &&
+              e.isVideo == item.isVideo &&
+              e.savedUri.isNotEmpty,
+        )
+        .toList();
+    if (!pool.any((e) => e.id == item.id)) {
+      pool.insert(0, item);
+    }
+
+    final targetMode = openExpanded
+        ? PlayerDisplayMode.theater
+        : (state.displayMode == PlayerDisplayMode.fullscreen
+            ? PlayerDisplayMode.fullscreen
+            : (state.displayMode == PlayerDisplayMode.mini
+                ? PlayerDisplayMode.mini
+                : PlayerDisplayMode.theater));
+
+    if (!item.isVideo && state.displayMode == PlayerDisplayMode.fullscreen) {
+      await _restoreSystemUi();
+    }
+
+    final gen = ++_loadGeneration;
+    state = state.copyWith(
+      currentItem: item,
+      queue: pool,
+      displayMode: targetMode,
+      aspectPreset: item.isVideo
+          ? (state.currentItem?.isVideo == true
+              ? state.aspectPreset
+              : VideoAspectPreset.ratio16x9)
+          : state.aspectPreset,
+      clearTextureId: true,
+      clearArtwork: true,
+      clearError: true,
+      videoWidth: 0,
+      videoHeight: 0,
+      isLoading: true,
+      isPlaying: false,
+      isCompleted: false,
+      positionMs: 0,
+      durationMs: 0,
+    );
+
+    try {
+      final res = await NativeBridge.instance.loadMedia(
+        uri: item.savedUri,
+        isVideo: item.isVideo,
+        speed: state.speed,
+      );
+      if (_disposed || gen != _loadGeneration) return true;
+      final texId = (res['textureId'] as num?)?.toInt();
+      if (texId != null) {
+        state = state.copyWith(textureId: texId);
+      }
+    } catch (e) {
+      if (_disposed || gen != _loadGeneration) return false;
+      final msg = e.toString().replaceFirst('PlatformException(', '').split(',').last.trim();
+      state = state.copyWith(
+        isLoading: false,
+        isPlaying: false,
+        errorMessage: msg.isEmpty ? 'Could not play media file.' : msg,
+      );
+      return false;
+    }
+
+    if (!item.isVideo) {
+      unawaited(_loadAudioArtwork(item.savedUri, gen));
+    }
+    return true;
+  }
+
+  Future<void> _loadAudioArtwork(String uri, int gen) async {
+    try {
+      final bytes = await NativeBridge.instance.getMediaArtwork(uri);
+      if (_disposed || gen != _loadGeneration) return;
+      if (bytes != null && bytes.isNotEmpty) {
+        state = state.copyWith(embeddedArtwork: bytes);
+      }
+    } catch (_) {
+      // Fall back cleanly to thumbnailUrl / monochrome icon
+    }
+  }
+
+  Future<void> play() async {
+    if (!state.isActive) return;
+    if (state.isCompleted) {
+      await seekTo(0);
+    }
+    state = state.copyWith(isPlaying: true, isCompleted: false);
+    try {
+      await NativeBridge.instance.playMedia();
+    } catch (_) {}
+  }
+
+  Future<void> pause() async {
+    if (!state.isActive) return;
+    state = state.copyWith(isPlaying: false);
+    try {
+      await NativeBridge.instance.pauseMedia();
+    } catch (_) {}
+  }
+
+  Future<void> togglePlayPause() async {
+    if (state.isPlaying) {
+      await pause();
+    } else {
+      await play();
+    }
+  }
+
+  Future<void> seekTo(int positionMs) async {
+    if (!state.isActive) return;
+    final clamped = state.durationMs > 0
+        ? positionMs.clamp(0, state.durationMs)
+        : positionMs.clamp(0, 1 << 30);
+    state = state.copyWith(positionMs: clamped, isCompleted: false);
+    try {
+      await NativeBridge.instance.seekMedia(clamped);
+    } catch (_) {}
+  }
+
+  Future<void> seekRelative(int deltaMs) async {
+    await seekTo(state.positionMs + deltaMs);
+  }
+
+  Future<void> setSpeed(double speed) async {
+    final normalized = speed.clamp(0.5, 2.0);
+    state = state.copyWith(speed: normalized);
+    try {
+      await NativeBridge.instance.setMediaSpeed(normalized);
+    } catch (_) {}
+  }
+
+  void cycleAspectPreset() {
+    final next = switch (state.aspectPreset) {
+      VideoAspectPreset.ratio16x9 => VideoAspectPreset.nativeFit,
+      VideoAspectPreset.nativeFit => VideoAspectPreset.fillCrop,
+      VideoAspectPreset.fillCrop => VideoAspectPreset.ratio16x9,
+    };
+    state = state.copyWith(aspectPreset: next);
+  }
+
+  void toggleShuffle() {
+    state = state.copyWith(shuffle: !state.shuffle);
+  }
+
+  void cycleRepeatMode() {
+    final next = switch (state.repeatMode) {
+      AudioRepeatMode.off => AudioRepeatMode.all,
+      AudioRepeatMode.all => AudioRepeatMode.one,
+      AudioRepeatMode.one => AudioRepeatMode.off,
+    };
+    state = state.copyWith(repeatMode: next);
+  }
+
+  Future<void> playNext({bool fromAutoComplete = false}) async {
+    final q = state.queue;
+    if (q.isEmpty) return;
+    final idx = state.currentIndex;
+
+    int nextIdx;
+    if (state.shuffle && q.length > 1) {
+      final rng = Random();
+      do {
+        nextIdx = rng.nextInt(q.length);
+      } while (nextIdx == idx);
+    } else if (idx >= 0 && idx + 1 < q.length) {
+      nextIdx = idx + 1;
+    } else if (!fromAutoComplete || state.repeatMode == AudioRepeatMode.all) {
+      nextIdx = 0;
+    } else {
+      return;
+    }
+
+    await openItem(q[nextIdx], q, openExpanded: false);
+  }
+
+  Future<void> playPrevious() async {
+    final q = state.queue;
+    if (q.isEmpty) return;
+    if (state.positionMs > 4000) {
+      await seekTo(0);
+      return;
+    }
+    final idx = state.currentIndex;
+    final prevIdx = idx > 0 ? idx - 1 : q.length - 1;
+    await openItem(q[prevIdx], q, openExpanded: false);
+  }
+
+  Future<void> minimize() async {
+    if (!state.isActive) return;
+    if (state.displayMode == PlayerDisplayMode.fullscreen) {
+      await _restoreSystemUi();
+    }
+    state = state.copyWith(displayMode: PlayerDisplayMode.mini);
+  }
+
+  void expand() {
+    if (!state.isActive) return;
+    state = state.copyWith(displayMode: PlayerDisplayMode.theater);
+  }
+
+  Future<void> enterFullscreen() async {
+    if (!state.isActive || !(state.currentItem?.isVideo ?? false)) return;
+    state = state.copyWith(displayMode: PlayerDisplayMode.fullscreen);
+    try {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+      await SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]);
+    } catch (_) {}
+  }
+
+  Future<void> exitFullscreen() async {
+    if (!state.isActive) return;
+    state = state.copyWith(displayMode: PlayerDisplayMode.theater);
+    await _restoreSystemUi();
+  }
+
+  Future<void> close() async {
+    _loadGeneration++;
+    if (state.displayMode == PlayerDisplayMode.fullscreen) {
+      await _restoreSystemUi();
+    }
+    state = const MediaPlayerState();
+    try {
+      await NativeBridge.instance.disposeMedia();
+    } catch (_) {}
+  }
+
+  Future<void> _restoreSystemUi() async {
+    try {
+      await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+      await SystemChrome.setPreferredOrientations(DeviceOrientation.values);
+    } catch (_) {}
+  }
+}
+
+final mediaPlayerProvider =
+    NotifierProvider<MediaPlayerNotifier, MediaPlayerState>(
+  MediaPlayerNotifier.new,
+);
