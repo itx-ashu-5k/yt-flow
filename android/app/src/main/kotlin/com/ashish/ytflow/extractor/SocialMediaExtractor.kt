@@ -1258,13 +1258,25 @@ object SocialMediaExtractor {
             }
             val childArr = obj.optJSONArray(k)
             if (childArr != null) {
-                for (i in 0 until min(childArr.length(), 25)) {
-                    findMediaObjectRecursive(
-                        childArr.optJSONObject(i),
-                        depth + 1,
-                        targetShortcode,
-                    )?.let { return it }
-                }
+                findMediaInJsonArray(childArr, depth + 1, targetShortcode)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun findMediaInJsonArray(
+        arr: JSONArray?,
+        depth: Int,
+        targetShortcode: String = "",
+    ): JSONObject? {
+        if (arr == null || depth > 32) return null
+        val limit = min(arr.length(), 40)
+        for (i in 0 until limit) {
+            arr.optJSONObject(i)?.let { childObj ->
+                findMediaObjectRecursive(childObj, depth + 1, targetShortcode)?.let { return it }
+            }
+            arr.optJSONArray(i)?.let { nestedArr ->
+                findMediaInJsonArray(nestedArr, depth + 1, targetShortcode)?.let { return it }
             }
         }
         return null
