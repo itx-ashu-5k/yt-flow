@@ -471,7 +471,7 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
     final pos = (_scrubValueMs ?? ps.positionMs.toDouble()).clamp(0.0, dur);
     final screenW = MediaQuery.sizeOf(context).width;
 
-    return ColoredBox(
+    return Material(
       color: Colors.black,
       child: Stack(
         fit: StackFit.expand,
@@ -730,11 +730,16 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
-                              const Text(
-                                'L: Brightness • R: Volume • Slide: Seek • Hold: 2x',
-                                style: TextStyle(
-                                  color: Colors.white60,
-                                  fontSize: 11,
+                              const SizedBox(width: 12),
+                              const Flexible(
+                                child: Text(
+                                  'L: Brightness • R: Volume • Slide: Seek • Hold: 2x',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white60,
+                                    fontSize: 11,
+                                  ),
                                 ),
                               ),
                             ],
