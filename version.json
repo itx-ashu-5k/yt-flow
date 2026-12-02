@@ -1,11 +1,11 @@
 {
-  "latestVersion": "1.9.0",
-  "versionCode": 5013,
-  "changelog": "• Added public Instagram Reels, Photo Posts & Multi-Slide Carousel downloads\n• Added public Facebook Reels, Watch Videos & Photo Post downloads (HD/SD + MP3)\n• Organized photos into Download/YT Flow/Images with built-in Zoom Photo Viewer & History filter\n• Reduced arm64 APK footprint under 20 MB while adding Share Sheet support for IG & FB",
+  "latestVersion": "1.9.1",
+  "versionCode": 5014,
+  "changelog": "• Fixed Instagram Reels & Videos detected from deep Polaris SSR JSON + GraphQL so full MP4 video & MP3 audio options load properly\n• Guaranteed highest available original resolution for Instagram & Facebook photo posts without cropped thumbnails\n• Added Share caption URL cleanup and HTML emoji entity decoding",
   "apks": {
-    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.0/YT-Flow-v1.9.0-arm64-v8a-higher-signed.apk",
-    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.0/YT-Flow-v1.9.0-armeabi-v7a-lower-signed.apk",
-    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.0/YT-Flow-v1.9.0-x86_64-signed.apk",
-    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.0/YT-Flow-v1.9.0-universal-signed.apk"
+    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.1/YT-Flow-v1.9.1-arm64-v8a-higher-signed.apk",
+    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.1/YT-Flow-v1.9.1-armeabi-v7a-lower-signed.apk",
+    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.1/YT-Flow-v1.9.1-x86_64-signed.apk",
+    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.1/YT-Flow-v1.9.1-universal-signed.apk"
   }
 }
