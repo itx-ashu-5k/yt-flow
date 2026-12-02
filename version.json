@@ -1,11 +1,11 @@
 {
-  "latestVersion": "1.6.0",
-  "versionCode": 5010,
-  "changelog": "• Added Refer 5 Friends -> Get Lifetime Pro FREE deal with custom referral codes & 1-tap group sharing\n• Added optional Friend Referral Code support in UPI payment & Telegram screenshot flow\n• Launched official YT Flow Black & White website link in About screen",
+  "latestVersion": "1.7.0",
+  "versionCode": 5011,
+  "changelog": "• Built-in 16:9 Mini/Theater Video Player & automatic Minimal Music Player with background queue & offline cover art\n• Full @Channel link browser with Videos & Shorts batch selection\n• Reinstall-safe Device-Locked Referral Code synced cleanly between App & Website (no custom code switching)",
   "apks": {
-    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.6.0/YT-Flow-v1.6.0-arm64-v8a-higher-signed.apk",
-    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.6.0/YT-Flow-v1.6.0-armeabi-v7a-lower-signed.apk",
-    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.6.0/YT-Flow-v1.6.0-x86_64-signed.apk",
-    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.6.0/YT-Flow-v1.6.0-universal-signed.apk"
+    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.7.0/YT-Flow-v1.7.0-arm64-v8a-higher-signed.apk",
+    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.7.0/YT-Flow-v1.7.0-armeabi-v7a-lower-signed.apk",
+    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.7.0/YT-Flow-v1.7.0-x86_64-signed.apk",
+    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.7.0/YT-Flow-v1.7.0-universal-signed.apk"
   }
 }
