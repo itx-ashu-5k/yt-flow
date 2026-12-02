@@ -67,10 +67,11 @@ object MediaStorageHelper {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = context.contentResolver
+            val subFolder = if (isVideo) "Video" else "Music"
             val (collection, relPath) = when {
                 locationMode == "downloads" -> Pair(
                     MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
-                    "${Environment.DIRECTORY_DOWNLOADS}/$APP_FOLDER",
+                    "${Environment.DIRECTORY_DOWNLOADS}/$APP_FOLDER/$subFolder",
                 )
                 isVideo -> Pair(
                     MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
@@ -144,7 +145,11 @@ object MediaStorageHelper {
                     Environment.DIRECTORY_MUSIC,
                 )
             }
-            val destDir = File(baseDir, APP_FOLDER)
+            val destDir = if (locationMode == "downloads") {
+                File(baseDir, "$APP_FOLDER/${if (isVideo) "Video" else "Music"}")
+            } else {
+                File(baseDir, APP_FOLDER)
+            }
             destDir.mkdirs()
             val destFile = File(destDir, fileName)
             sourceFile.inputStream().use { input ->

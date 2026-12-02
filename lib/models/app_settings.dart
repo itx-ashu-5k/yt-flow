@@ -2,9 +2,21 @@ import 'package:material_ui/material_ui.dart';
 
 /// Storage destination preference for saved media files.
 enum DownloadLocationOption {
-  mediaLibrary('media_library', 'Movies & Music Folders', 'Visible directly in Gallery & Music apps'),
-  downloads('downloads', 'Downloads / YT Flow', 'Saved inside standard Downloads directory'),
-  appPrivate('app_private', 'App Private Folder', 'Isolated inside YT Flow internal folder');
+  downloads(
+    'downloads',
+    'YT Flow Folder (Internal Storage)',
+    'Download/YT Flow/Video & Music folders',
+  ),
+  mediaLibrary(
+    'media_library',
+    'Movies & Music Folders',
+    'Visible directly in system Gallery & Music folders',
+  ),
+  appPrivate(
+    'app_private',
+    'App Private Folder',
+    'Isolated inside YT Flow internal folder',
+  );
 
   final String key;
   final String label;
@@ -15,7 +27,7 @@ enum DownloadLocationOption {
   static DownloadLocationOption fromKey(String? key) {
     return DownloadLocationOption.values.firstWhere(
       (e) => e.key == key,
-      orElse: () => DownloadLocationOption.mediaLibrary,
+      orElse: () => DownloadLocationOption.downloads,
     );
   }
 }
@@ -43,7 +55,7 @@ class AppSettings {
     this.defaultVideoFormat = 'MP4',
     this.defaultAudioFormat = 'MP3',
     this.defaultAudioBitrateKbps = 192,
-    this.downloadLocation = DownloadLocationOption.mediaLibrary,
+    this.downloadLocation = DownloadLocationOption.downloads,
     this.wifiOnly = false,
     this.backgroundDownloads = true,
     this.notificationsEnabled = true,

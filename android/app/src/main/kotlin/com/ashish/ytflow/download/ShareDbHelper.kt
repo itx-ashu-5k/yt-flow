@@ -67,7 +67,7 @@ object NativePrefsStore {
             defaultVideoFormat = p.getString("defaultVideoFormat", "MP4") ?: "MP4",
             defaultAudioFormat = p.getString("defaultAudioFormat", "MP3") ?: "MP3",
             defaultAudioBitrate = p.getInt("defaultAudioBitrate", 192),
-            locationMode = p.getString("locationMode", "media_library") ?: "media_library",
+            locationMode = p.getString("locationMode", "downloads") ?: "downloads",
             wifiOnly = p.getBoolean("wifiOnly", false),
             notificationsEnabled = p.getBoolean("notificationsEnabled", true),
         )

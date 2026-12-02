@@ -61,6 +61,9 @@ class MainActivity : FlutterActivity() {
         if (intent.getBooleanExtra("openProScreen", false)) {
             pendingOpenPro = true
         }
+        if (intent.getBooleanExtra("openPlayerScreen", false)) {
+            playerManager?.emitExpandAction()
+        }
     }
 
     override fun onStop() {
@@ -71,7 +74,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
-        playerManager?.dispose()
+        playerManager?.destroyManager()
         playerManager = null
         activityScope.cancel()
         super.onDestroy()
@@ -80,7 +83,7 @@ class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
 
-        playerManager?.dispose()
+        playerManager?.destroyManager()
         val pm = LocalMediaPlayerManager(applicationContext, flutterEngine.renderer)
         playerManager = pm
 
@@ -192,7 +195,7 @@ class MainActivity : FlutterActivity() {
                     defaultVideoFormat = call.argument<String>("defaultVideoFormat") ?: "MP4",
                     defaultAudioFormat = call.argument<String>("defaultAudioFormat") ?: "MP3",
                     defaultAudioBitrate = call.argument<Int>("defaultAudioBitrate") ?: 192,
-                    locationMode = call.argument<String>("locationMode") ?: "media_library",
+                    locationMode = call.argument<String>("locationMode") ?: "downloads",
                     wifiOnly = wifiOnly,
                     notificationsEnabled = notificationsEnabled,
                 )
@@ -415,13 +418,15 @@ class MainActivity : FlutterActivity() {
                 val uri = call.argument<String>("uri") ?: ""
                 val isVideo = call.argument<Boolean>("isVideo") ?: false
                 val speed = (call.argument<Number>("speed")?.toFloat() ?: 1.0f)
+                val title = call.argument<String>("title") ?: "YT Flow Media"
+                val artist = call.argument<String>("artist") ?: "YT Flow"
                 val pm = playerManager
                 if (pm == null) {
                     result.error("PLAYER_UNAVAILABLE", "Media player is not initialized", null)
                     return
                 }
                 try {
-                    result.success(pm.loadMedia(uri, isVideo, speed))
+                    result.success(pm.loadMedia(uri, isVideo, speed, title, artist))
                 } catch (e: Exception) {
                     result.error("PLAYER_LOAD_ERROR", e.message ?: "Unable to load media", null)
                 }
@@ -440,7 +445,29 @@ class MainActivity : FlutterActivity() {
                 val speed = call.argument<Number>("speed")?.toFloat() ?: 1.0f
                 result.success(playerManager?.setSpeed(speed) ?: emptyMap<String, Any?>())
             }
+            "playerGetVolume" -> {
+                result.success(playerManager?.getMediaVolumeNormalized() ?: 0.5)
+            }
+            "playerSetVolume" -> {
+                val fraction = call.argument<Number>("volume")?.toDouble() ?: 0.5
+                result.success(playerManager?.setMediaVolumeNormalized(fraction) ?: 0.5)
+            }
+            "playerSetBrightness" -> {
+                val brightness = call.argument<Number>("brightness")?.toFloat() ?: -1.0f
+                val lp = window.attributes
+                lp.screenBrightness = if (brightness < 0f) {
+                    android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                } else {
+                    brightness.coerceIn(0.02f, 1.0f)
+                }
+                window.attributes = lp
+                result.success(true)
+            }
             "playerDispose" -> {
+                val lp = window.attributes
+                lp.screenBrightness =
+                    android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                window.attributes = lp
                 playerManager?.dispose()
                 result.success(true)
             }
@@ -485,7 +512,7 @@ class MainActivity : FlutterActivity() {
             putExtra(DownloadForegroundService.EXTRA_EXPECTED_BYTES, exp)
             putExtra(
                 DownloadForegroundService.EXTRA_LOCATION_MODE,
-                call.argument<String>("locationMode") ?: "media_library",
+                call.argument<String>("locationMode") ?: "downloads",
             )
             putExtra(DownloadForegroundService.EXTRA_WIFI_ONLY, call.argument<Boolean>("wifiOnly") ?: false)
             putExtra(

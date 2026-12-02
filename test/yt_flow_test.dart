@@ -194,6 +194,14 @@ void main() {
         DownloadLocationOption.fromKey('downloads'),
         DownloadLocationOption.downloads,
       );
+      expect(
+        DownloadLocationOption.fromKey(null),
+        DownloadLocationOption.downloads,
+      );
+      expect(
+        const AppSettings().downloadLocation,
+        DownloadLocationOption.downloads,
+      );
     });
 
     test('AppUpdateInfo parses manifest & respects ignored version code', () {
@@ -565,8 +573,8 @@ void main() {
       expect(find.text('Viral Tech Short'), findsOneWidget);
     });
 
-    testWidgets('Built-in player auto-renders 16:9 Video Theater/Mini and Minimal Music Player', (tester) async {
-      tester.view.physicalSize = const Size(412, 915);
+    testWidgets('Built-in player launches Landscape Gesture Video and Minimal Music Player with Sleep Timer', (tester) async {
+      tester.view.physicalSize = const Size(915, 412);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -597,8 +605,8 @@ void main() {
         totalBytes: 5000000,
         speedBps: 0,
         phaseText: 'Completed',
-        savedUri: 'content://media/external/video/1',
-        displayPath: 'Movies/YT Flow/Inception.mp4',
+        savedUri: 'content://media/external/downloads/1',
+        displayPath: 'Download/YT Flow/Video/Inception.mp4',
         mimeType: 'video/mp4',
         errorMessage: '',
         createdAtMs: 1700000000000,
@@ -628,8 +636,8 @@ void main() {
         totalBytes: 4000000,
         speedBps: 0,
         phaseText: 'Completed',
-        savedUri: 'content://media/external/audio/2',
-        displayPath: 'Music/YT Flow/NightDrive.mp3',
+        savedUri: 'content://media/external/downloads/2',
+        displayPath: 'Download/YT Flow/Music/NightDrive.mp3',
         mimeType: 'audio/mpeg',
         errorMessage: '',
         createdAtMs: 1700000000000,
@@ -651,25 +659,36 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Open Video -> Opens 16:9 Video Theater Player cleanly
+      // Open Video -> Launches Landscape Gesture Player directly (no Mini/Ratio/Vertical Video UI)
       await fakePlayer.openItem(videoItem, [videoItem, audioItem]);
       await tester.pump();
       expect(find.byType(BuiltInPlayerOverlay), findsOneWidget);
-      expect(find.text('YT Flow Player'), findsOneWidget);
-      expect(find.text('Ratio: 16:9'), findsOneWidget);
-      expect(find.text('Mini 16:9'), findsOneWidget);
+      expect(find.text('Inception Clip 1080p'), findsOneWidget);
+      expect(
+        find.text('L: Brightness • R: Volume • Slide: Seek • Hold: 2x'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Ratio:'), findsNothing);
+      expect(find.text('Mini 16:9'), findsNothing);
 
-      // Minimize Video -> Renders compact 16:9 Mini Bar cleanly above NavigationBar
-      await tester.tap(find.text('Mini 16:9'));
-      await tester.pump();
-      expect(find.textContaining('16:9 Mini •'), findsOneWidget);
-
-      // Open Audio -> Automatically launches Minimal Music Player
+      // Switch to portrait and open Audio -> Automatically launches Minimal Music Player + Sleep Timer
+      tester.view.physicalSize = const Size(412, 915);
       await fakePlayer.openItem(audioItem, [videoItem, audioItem]);
       await tester.pump();
       expect(find.text('NOW PLAYING'), findsOneWidget);
       expect(find.text('Night Drive Lo-Fi'), findsOneWidget);
       expect(find.text('MP3 • 320 kbps'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Sleep Timer'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('15 minutes'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sleep in 15:00'), findsOneWidget);
+
+      // Cancel timer before test disposal cleans up
+      fakePlayer.cancelSleepTimer();
+      await fakePlayer.close();
+      await tester.pumpAndSettle();
     });
 
     testWidgets('ProUpgradeScreen attaches friend referral code to payment UI', (tester) async {
@@ -718,8 +737,9 @@ class _FakeMediaPlayerNotifier extends MediaPlayerNotifier {
     state = MediaPlayerState(
       currentItem: item,
       queue: [item],
-      displayMode: PlayerDisplayMode.theater,
-      aspectPreset: VideoAspectPreset.ratio16x9,
+      displayMode: item.isVideo
+          ? PlayerDisplayMode.fullscreen
+          : PlayerDisplayMode.expanded,
       isLoading: false,
       isPlaying: true,
       durationMs: 180000,

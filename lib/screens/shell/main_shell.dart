@@ -172,7 +172,8 @@ class _MainShellState extends ConsumerState<MainShell>
     final hasExpandedPlayer = playerState.isActive &&
         playerState.displayMode != PlayerDisplayMode.mini;
     final hasMiniPlayer = playerState.isActive &&
-        playerState.displayMode == PlayerDisplayMode.mini;
+        playerState.displayMode == PlayerDisplayMode.mini &&
+        !(playerState.currentItem?.isVideo ?? false);
 
     ref.listen<AnalyzedPlaylist?>(
       analyzerProvider.select((s) => s.activePlaylist),
@@ -184,8 +185,9 @@ class _MainShellState extends ConsumerState<MainShell>
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         final playerNotifier = ref.read(mediaPlayerProvider.notifier);
-        if (playerState.displayMode == PlayerDisplayMode.fullscreen) {
-          playerNotifier.exitFullscreen();
+        if (playerState.displayMode == PlayerDisplayMode.fullscreen ||
+            (playerState.currentItem?.isVideo ?? false)) {
+          playerNotifier.close();
         } else if (hasExpandedPlayer) {
           playerNotifier.minimize();
         }

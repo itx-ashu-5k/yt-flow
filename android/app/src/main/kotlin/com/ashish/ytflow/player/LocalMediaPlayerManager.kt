@@ -1,6 +1,9 @@
 package com.ashish.ytflow.player
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.AudioAttributes
@@ -13,19 +16,47 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
+import androidx.core.content.ContextCompat
 import io.flutter.plugin.common.EventChannel
 import io.flutter.view.TextureRegistry
 import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlin.math.roundToInt
 
 /**
- * Lightweight native Video & Music player using Android MediaPlayer + Flutter SurfaceTexture.
- * Supports content:// MediaStore URIs and private file paths with zero third-party APK bloat.
+ * Unified native Video & Music player backed by Android MediaPlayer + Flutter SurfaceTexture,
+ * paired with MediaStyle background Music notifications and earphone-disconnect auto-pause.
  */
 class LocalMediaPlayerManager(
     private val context: Context,
     private val textureRegistry: TextureRegistry,
 ) {
+    companion object {
+        @Volatile
+        private var activeManager: LocalMediaPlayerManager? = null
+
+        @Volatile
+        var currentMusicSnapshot: MusicNotificationSnapshot? = null
+            private set
+
+        fun handleExternalCommand(command: String) {
+            val mgr = activeManager ?: return
+            mgr.mainHandler.post {
+                when (command) {
+                    "toggle" -> mgr.toggleFromExternal()
+                    "play" -> mgr.play()
+                    "pause" -> mgr.pause()
+                    "previous" -> mgr.emitAction("previous")
+                    "next" -> mgr.emitAction("next")
+                    "close" -> {
+                        mgr.dispose()
+                        mgr.emitAction("close")
+                    }
+                }
+            }
+        }
+    }
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
@@ -36,14 +67,33 @@ class LocalMediaPlayerManager(
     private var textureEntry: TextureRegistry.SurfaceTextureEntry? = null
     private var videoSurface: Surface? = null
     private var focusRequest: AudioFocusRequest? = null
+    private var noisyReceiverRegistered = false
 
     private var sessionToken: Long = 0L
     private var isPrepared: Boolean = false
     private var currentIsVideo: Boolean = false
+    private var currentTitle: String = "YT Flow Media"
+    private var currentArtist: String = "YT Flow"
+    private var currentArtwork: Bitmap? = null
     private var currentSpeed: Float = 1.0f
     private var cachedWidth: Int = 0
     private var cachedHeight: Int = 0
     private var cachedDurationMs: Int = 0
+
+    init {
+        activeManager = this
+    }
+
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                if (isPrepared && runCatching { mediaPlayer?.isPlaying == true }.getOrDefault(false)) {
+                    pause()
+                    emitEvent(mapOf("type" to "noisy_pause"))
+                }
+            }
+        }
+    }
 
     private val progressTicker = object : Runnable {
         override fun run() {
@@ -66,6 +116,7 @@ class LocalMediaPlayerManager(
                     runCatching { mp.pause() }
                     stopTicker()
                     emitState(eventType = "state")
+                    syncMusicNotification()
                 }
             }
         }
@@ -78,7 +129,37 @@ class LocalMediaPlayerManager(
         }
     }
 
-    fun loadMedia(uriOrPath: String, isVideo: Boolean, speed: Float = 1.0f): Map<String, Any?> {
+    fun emitExpandAction() {
+        emitAction("expand")
+    }
+
+    private fun emitAction(action: String) {
+        emitEvent(mapOf("type" to "action", "action" to action))
+    }
+
+    fun getMediaVolumeNormalized(): Double {
+        val am = audioManager ?: return 0.5
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val cur = am.getStreamVolume(AudioManager.STREAM_MUSIC).coerceIn(0, max)
+        return cur.toDouble() / max.toDouble()
+    }
+
+    fun setMediaVolumeNormalized(fraction: Double): Double {
+        val am = audioManager ?: return 0.5
+        val max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val clamped = fraction.coerceIn(0.0, 1.0)
+        val target = (clamped * max).roundToInt().coerceIn(0, max)
+        runCatching { am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0) }
+        return clamped
+    }
+
+    fun loadMedia(
+        uriOrPath: String,
+        isVideo: Boolean,
+        speed: Float = 1.0f,
+        title: String = "YT Flow Media",
+        artist: String = "YT Flow",
+    ): Map<String, Any?> {
         if (uriOrPath.isBlank()) {
             throw IllegalArgumentException("Empty media path")
         }
@@ -87,11 +168,18 @@ class LocalMediaPlayerManager(
         releaseInternal(abandonFocus = false)
 
         currentIsVideo = isVideo
+        currentTitle = title.ifBlank { "YT Flow Media" }
+        currentArtist = artist.ifBlank { "YT Flow" }
+        currentArtwork = null
         currentSpeed = speed.coerceIn(0.5f, 2.0f)
         isPrepared = false
         cachedWidth = 0
         cachedHeight = 0
         cachedDurationMs = 0
+
+        if (isVideo) {
+            clearMusicNotification()
+        }
 
         val mp = MediaPlayer()
         mediaPlayer = mp
@@ -143,22 +231,26 @@ class LocalMediaPlayerManager(
             cachedHeight = runCatching { readyMp.videoHeight }.getOrDefault(0)
             cachedDurationMs = runCatching { readyMp.duration }.getOrDefault(0).coerceAtLeast(0)
             requestAudioFocus(contentType)
+            registerNoisyReceiver()
             runCatching { readyMp.start() }
             applyPlaybackSpeed(readyMp, currentSpeed)
             startTicker()
             emitState(eventType = "prepared")
+            syncMusicNotification()
         }
 
         mp.setOnCompletionListener {
             if (token != sessionToken) return@setOnCompletionListener
             stopTicker()
             emitState(eventType = "completed", forcedPositionMs = cachedDurationMs)
+            syncMusicNotification(forcedPositionMs = cachedDurationMs.toLong())
         }
 
         mp.setOnErrorListener { _, what, extra ->
             if (token != sessionToken) return@setOnErrorListener true
             stopTicker()
             isPrepared = false
+            clearMusicNotification()
             emitEvent(
                 mapOf(
                     "type" to "error",
@@ -176,6 +268,16 @@ class LocalMediaPlayerManager(
         )
     }
 
+    private fun toggleFromExternal() {
+        val mp = mediaPlayer ?: return
+        if (!isPrepared) return
+        if (runCatching { mp.isPlaying }.getOrDefault(false)) {
+            pause()
+        } else {
+            play()
+        }
+    }
+
     fun play(): Map<String, Any?> {
         val mp = mediaPlayer ?: return currentStateMap("state")
         if (!isPrepared) return currentStateMap("state")
@@ -185,12 +287,14 @@ class LocalMediaPlayerManager(
             AudioAttributes.CONTENT_TYPE_MUSIC
         }
         requestAudioFocus(contentType)
+        registerNoisyReceiver()
         runCatching { mp.start() }
         if (currentSpeed != 1.0f) {
             applyPlaybackSpeed(mp, currentSpeed)
         }
         startTicker()
         emitState("state")
+        syncMusicNotification()
         return currentStateMap("state")
     }
 
@@ -201,6 +305,7 @@ class LocalMediaPlayerManager(
         }
         stopTicker()
         emitState("state")
+        syncMusicNotification()
         return currentStateMap("state")
     }
 
@@ -216,6 +321,7 @@ class LocalMediaPlayerManager(
             val target = positionMs.coerceIn(0, cachedDurationMs.coerceAtLeast(0))
             runCatching { mp.seekTo(target) }
             emitState("state", forcedPositionMs = target)
+            syncMusicNotification(forcedPositionMs = target.toLong())
         }
         return currentStateMap("state")
     }
@@ -226,6 +332,7 @@ class LocalMediaPlayerManager(
         if (mp != null && isPrepared) {
             applyPlaybackSpeed(mp, currentSpeed)
             emitState("state")
+            syncMusicNotification()
         }
         return currentStateMap("state")
     }
@@ -233,7 +340,18 @@ class LocalMediaPlayerManager(
     fun dispose() {
         sessionToken++
         releaseInternal(abandonFocus = true)
+        clearMusicNotification()
         emitEvent(mapOf("type" to "disposed"))
+        if (activeManager === this) {
+            // Keep reference valid while activity lives; cleared in destroy
+        }
+    }
+
+    fun destroyManager() {
+        dispose()
+        if (activeManager === this) {
+            activeManager = null
+        }
     }
 
     fun extractArtworkBytes(uriOrPath: String): ByteArray? {
@@ -248,7 +366,19 @@ class LocalMediaPlayerManager(
                 retriever.setDataSource(f.absolutePath)
             }
             val raw = retriever.embeddedPicture ?: return null
-            downsampleArtworkJpeg(raw, maxEdge = 360)
+            val jpegBytes = downsampleArtworkJpeg(raw, maxEdge = 360) ?: return null
+            if (!currentIsVideo) {
+                val bmp = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size)
+                if (bmp != null) {
+                    mainHandler.post {
+                        if (!currentIsVideo && mediaPlayer != null) {
+                            currentArtwork = bmp
+                            syncMusicNotification()
+                        }
+                    }
+                }
+            }
+            jpegBytes
         } catch (_: Exception) {
             null
         } finally {
@@ -256,12 +386,38 @@ class LocalMediaPlayerManager(
         }
     }
 
+    private fun syncMusicNotification(forcedPositionMs: Long? = null) {
+        if (currentIsVideo || mediaPlayer == null || !isPrepared) {
+            return
+        }
+        val mp = mediaPlayer ?: return
+        val playing = runCatching { mp.isPlaying }.getOrDefault(false)
+        val pos = forcedPositionMs ?: runCatching { mp.currentPosition.toLong() }.getOrDefault(0L)
+        val snap = MusicNotificationSnapshot(
+            title = currentTitle,
+            artist = currentArtist,
+            isPlaying = playing,
+            positionMs = pos.coerceAtLeast(0L),
+            durationMs = cachedDurationMs.toLong().coerceAtLeast(0L),
+            speed = currentSpeed,
+            artwork = currentArtwork,
+        )
+        currentMusicSnapshot = snap
+        runCatching { MusicPlaybackService.sync(context, snap) }
+    }
+
+    private fun clearMusicNotification() {
+        currentMusicSnapshot = null
+        currentArtwork = null
+        runCatching { MusicPlaybackService.stop(context) }
+    }
+
     private fun downsampleArtworkJpeg(rawBytes: ByteArray, maxEdge: Int): ByteArray? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, bounds)
         var sampleSize = 1
-        var w = bounds.outWidth
-        var h = bounds.outHeight
+        val w = bounds.outWidth
+        val h = bounds.outHeight
         if (w <= 0 || h <= 0) return null
         while (w / sampleSize > maxEdge * 2 || h / sampleSize > maxEdge * 2) {
             sampleSize *= 2
@@ -324,8 +480,28 @@ class LocalMediaPlayerManager(
         am.requestAudioFocus(req)
     }
 
+    private fun registerNoisyReceiver() {
+        if (noisyReceiverRegistered) return
+        runCatching {
+            ContextCompat.registerReceiver(
+                context,
+                noisyReceiver,
+                IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            noisyReceiverRegistered = true
+        }
+    }
+
+    private fun unregisterNoisyReceiver() {
+        if (!noisyReceiverRegistered) return
+        runCatching { context.unregisterReceiver(noisyReceiver) }
+        noisyReceiverRegistered = false
+    }
+
     private fun releaseInternal(abandonFocus: Boolean) {
         stopTicker()
+        unregisterNoisyReceiver()
         isPrepared = false
         val mp = mediaPlayer
         mediaPlayer = null

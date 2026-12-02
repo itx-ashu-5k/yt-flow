@@ -917,7 +917,7 @@ class DownloadForegroundService : Service() {
             videoItag = intent.getIntExtra(EXTRA_VIDEO_ITAG, -1),
             audioItag = intent.getIntExtra(EXTRA_AUDIO_ITAG, -1),
             expectedBytes = intent.getLongExtra(EXTRA_EXPECTED_BYTES, 0L),
-            locationMode = intent.getStringExtra(EXTRA_LOCATION_MODE) ?: "media_library",
+            locationMode = intent.getStringExtra(EXTRA_LOCATION_MODE) ?: "downloads",
             wifiOnly = intent.getBooleanExtra(EXTRA_WIFI_ONLY, false),
             notificationsEnabled = intent.getBooleanExtra(EXTRA_NOTIFICATIONS_ENABLED, true),
             audioTrackKey = intent.getStringExtra(EXTRA_AUDIO_TRACK_KEY)?.takeIf { it.isNotBlank() }

@@ -7,18 +7,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/download_item.dart';
 import '../services/native_bridge.dart';
 
-enum PlayerDisplayMode { closed, mini, theater, fullscreen }
-
-enum VideoAspectPreset { ratio16x9, nativeFit, fillCrop }
+enum PlayerDisplayMode { closed, mini, expanded, fullscreen }
 
 enum AudioRepeatMode { off, all, one }
 
-/// Unified immutable state for YT Flow's built-in 16:9 Video Player and Minimal Music Player.
+/// Unified state for YT Flow's Landscape Video Player and Minimal Background Music Player.
 class MediaPlayerState {
   final DownloadItem? currentItem;
   final List<DownloadItem> queue;
   final PlayerDisplayMode displayMode;
-  final VideoAspectPreset aspectPreset;
   final int? textureId;
   final int videoWidth;
   final int videoHeight;
@@ -30,6 +27,8 @@ class MediaPlayerState {
   final double speed;
   final bool shuffle;
   final AudioRepeatMode repeatMode;
+  final int? sleepRemainingSeconds;
+  final bool sleepAfterTrack;
   final Uint8List? embeddedArtwork;
   final String? errorMessage;
 
@@ -37,7 +36,6 @@ class MediaPlayerState {
     this.currentItem,
     this.queue = const [],
     this.displayMode = PlayerDisplayMode.closed,
-    this.aspectPreset = VideoAspectPreset.ratio16x9,
     this.textureId,
     this.videoWidth = 0,
     this.videoHeight = 0,
@@ -49,12 +47,17 @@ class MediaPlayerState {
     this.speed = 1.0,
     this.shuffle = false,
     this.repeatMode = AudioRepeatMode.all,
+    this.sleepRemainingSeconds,
+    this.sleepAfterTrack = false,
     this.embeddedArtwork,
     this.errorMessage,
   });
 
   bool get isActive =>
       currentItem != null && displayMode != PlayerDisplayMode.closed;
+
+  bool get hasSleepTimer =>
+      sleepAfterTrack || (sleepRemainingSeconds ?? 0) > 0;
 
   int get currentIndex {
     final cur = currentItem;
@@ -74,7 +77,6 @@ class MediaPlayerState {
     bool clearCurrentItem = false,
     List<DownloadItem>? queue,
     PlayerDisplayMode? displayMode,
-    VideoAspectPreset? aspectPreset,
     int? textureId,
     bool clearTextureId = false,
     int? videoWidth,
@@ -87,6 +89,9 @@ class MediaPlayerState {
     double? speed,
     bool? shuffle,
     AudioRepeatMode? repeatMode,
+    int? sleepRemainingSeconds,
+    bool clearSleepSeconds = false,
+    bool? sleepAfterTrack,
     Uint8List? embeddedArtwork,
     bool clearArtwork = false,
     String? errorMessage,
@@ -96,7 +101,6 @@ class MediaPlayerState {
       currentItem: clearCurrentItem ? null : (currentItem ?? this.currentItem),
       queue: queue ?? this.queue,
       displayMode: displayMode ?? this.displayMode,
-      aspectPreset: aspectPreset ?? this.aspectPreset,
       textureId: clearTextureId ? null : (textureId ?? this.textureId),
       videoWidth: videoWidth ?? this.videoWidth,
       videoHeight: videoHeight ?? this.videoHeight,
@@ -108,6 +112,10 @@ class MediaPlayerState {
       speed: speed ?? this.speed,
       shuffle: shuffle ?? this.shuffle,
       repeatMode: repeatMode ?? this.repeatMode,
+      sleepRemainingSeconds: clearSleepSeconds
+          ? null
+          : (sleepRemainingSeconds ?? this.sleepRemainingSeconds),
+      sleepAfterTrack: sleepAfterTrack ?? this.sleepAfterTrack,
       embeddedArtwork:
           clearArtwork ? null : (embeddedArtwork ?? this.embeddedArtwork),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
@@ -117,6 +125,7 @@ class MediaPlayerState {
 
 class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
   StreamSubscription<Map<dynamic, dynamic>>? _eventSub;
+  Timer? _sleepTimer;
   bool _disposed = false;
   int _loadGeneration = 0;
 
@@ -126,6 +135,8 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
     _attachEventStream();
     ref.onDispose(() {
       _disposed = true;
+      _sleepTimer?.cancel();
+      _sleepTimer = null;
       _eventSub?.cancel();
       _eventSub = null;
     });
@@ -146,8 +157,30 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
   }
 
   void _handleNativeEvent(Map<dynamic, dynamic> event) {
-    if (_disposed || !state.isActive) return;
+    if (_disposed) return;
     final type = (event['type'] as String?) ?? '';
+
+    if (type == 'action') {
+      final action = (event['action'] as String?) ?? '';
+      switch (action) {
+        case 'previous':
+          unawaited(playPrevious());
+        case 'next':
+          unawaited(playNext());
+        case 'close':
+          unawaited(close());
+        case 'expand':
+          expand();
+      }
+      return;
+    }
+
+    if (!state.isActive) return;
+
+    if (type == 'noisy_pause') {
+      state = state.copyWith(isPlaying: false);
+      return;
+    }
 
     if (type == 'error') {
       state = state.copyWith(
@@ -189,6 +222,10 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
   }
 
   Future<void> _onAudioTrackCompleted() async {
+    if (state.sleepAfterTrack) {
+      await close();
+      return;
+    }
     if (state.repeatMode == AudioRepeatMode.one) {
       await seekTo(0);
       await play();
@@ -216,16 +253,25 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
       pool.insert(0, item);
     }
 
-    final targetMode = openExpanded
-        ? PlayerDisplayMode.theater
-        : (state.displayMode == PlayerDisplayMode.fullscreen
-            ? PlayerDisplayMode.fullscreen
+    final targetMode = item.isVideo
+        ? PlayerDisplayMode.fullscreen
+        : (openExpanded
+            ? PlayerDisplayMode.expanded
             : (state.displayMode == PlayerDisplayMode.mini
                 ? PlayerDisplayMode.mini
-                : PlayerDisplayMode.theater));
+                : PlayerDisplayMode.expanded));
 
-    if (!item.isVideo && state.displayMode == PlayerDisplayMode.fullscreen) {
-      await _restoreSystemUi();
+    if (item.isVideo) {
+      // Switching to video disables audio sleep timers and locks landscape fullscreen.
+      cancelSleepTimer();
+      await _enterLandscapeSystemUi();
+    } else {
+      if (state.displayMode == PlayerDisplayMode.fullscreen) {
+        await _restoreSystemUi();
+      }
+      unawaited(
+        NativeBridge.instance.requestPermissions().catchError((_) => true),
+      );
     }
 
     final gen = ++_loadGeneration;
@@ -233,11 +279,6 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
       currentItem: item,
       queue: pool,
       displayMode: targetMode,
-      aspectPreset: item.isVideo
-          ? (state.currentItem?.isVideo == true
-              ? state.aspectPreset
-              : VideoAspectPreset.ratio16x9)
-          : state.aspectPreset,
       clearTextureId: true,
       clearArtwork: true,
       clearError: true,
@@ -255,6 +296,8 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
         uri: item.savedUri,
         isVideo: item.isVideo,
         speed: state.speed,
+        title: item.title,
+        artist: item.uploader,
       );
       if (_disposed || gen != _loadGeneration) return true;
       final texId = (res['textureId'] as num?)?.toInt();
@@ -263,7 +306,8 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
       }
     } catch (e) {
       if (_disposed || gen != _loadGeneration) return false;
-      final msg = e.toString().replaceFirst('PlatformException(', '').split(',').last.trim();
+      final msg =
+          e.toString().replaceFirst('PlatformException(', '').split(',').last.trim();
       state = state.copyWith(
         isLoading: false,
         isPlaying: false,
@@ -340,15 +384,6 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
     } catch (_) {}
   }
 
-  void cycleAspectPreset() {
-    final next = switch (state.aspectPreset) {
-      VideoAspectPreset.ratio16x9 => VideoAspectPreset.nativeFit,
-      VideoAspectPreset.nativeFit => VideoAspectPreset.fillCrop,
-      VideoAspectPreset.fillCrop => VideoAspectPreset.ratio16x9,
-    };
-    state = state.copyWith(aspectPreset: next);
-  }
-
   void toggleShuffle() {
     state = state.copyWith(shuffle: !state.shuffle);
   }
@@ -360,6 +395,48 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
       AudioRepeatMode.one => AudioRepeatMode.off,
     };
     state = state.copyWith(repeatMode: next);
+  }
+
+  void setSleepTimerMinutes(int? minutes) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    if (minutes == null || minutes <= 0) {
+      state = state.copyWith(clearSleepSeconds: true, sleepAfterTrack: false);
+      return;
+    }
+    state = state.copyWith(
+      sleepRemainingSeconds: minutes * 60,
+      sleepAfterTrack: false,
+    );
+    _sleepTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+      if (_disposed || !state.isActive || (state.currentItem?.isVideo ?? true)) {
+        timer.cancel();
+        return;
+      }
+      final rem = (state.sleepRemainingSeconds ?? 0) - 1;
+      if (rem <= 0) {
+        timer.cancel();
+        _sleepTimer = null;
+        unawaited(close());
+      } else {
+        state = state.copyWith(sleepRemainingSeconds: rem);
+      }
+    });
+  }
+
+  void setSleepAfterTrack(bool enabled) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    state = state.copyWith(
+      clearSleepSeconds: true,
+      sleepAfterTrack: enabled,
+    );
+  }
+
+  void cancelSleepTimer() {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    state = state.copyWith(clearSleepSeconds: true, sleepAfterTrack: false);
   }
 
   Future<void> playNext({bool fromAutoComplete = false}) async {
@@ -398,20 +475,39 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
 
   Future<void> minimize() async {
     if (!state.isActive) return;
-    if (state.displayMode == PlayerDisplayMode.fullscreen) {
-      await _restoreSystemUi();
+    // Video has no mini player: closing exits directly back to the library.
+    if (state.currentItem?.isVideo ?? false) {
+      await close();
+      return;
     }
     state = state.copyWith(displayMode: PlayerDisplayMode.mini);
   }
 
   void expand() {
     if (!state.isActive) return;
-    state = state.copyWith(displayMode: PlayerDisplayMode.theater);
+    if (state.currentItem?.isVideo ?? false) {
+      state = state.copyWith(displayMode: PlayerDisplayMode.fullscreen);
+    } else {
+      state = state.copyWith(displayMode: PlayerDisplayMode.expanded);
+    }
   }
 
-  Future<void> enterFullscreen() async {
-    if (!state.isActive || !(state.currentItem?.isVideo ?? false)) return;
-    state = state.copyWith(displayMode: PlayerDisplayMode.fullscreen);
+  Future<void> close() async {
+    _loadGeneration++;
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    final wasVideo = state.currentItem?.isVideo ?? false;
+    final wasFullscreen = state.displayMode == PlayerDisplayMode.fullscreen;
+    state = const MediaPlayerState();
+    if (wasVideo || wasFullscreen) {
+      await _restoreSystemUi();
+    }
+    try {
+      await NativeBridge.instance.disposeMedia();
+    } catch (_) {}
+  }
+
+  Future<void> _enterLandscapeSystemUi() async {
     try {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       await SystemChrome.setPreferredOrientations(const [
@@ -421,24 +517,10 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
     } catch (_) {}
   }
 
-  Future<void> exitFullscreen() async {
-    if (!state.isActive) return;
-    state = state.copyWith(displayMode: PlayerDisplayMode.theater);
-    await _restoreSystemUi();
-  }
-
-  Future<void> close() async {
-    _loadGeneration++;
-    if (state.displayMode == PlayerDisplayMode.fullscreen) {
-      await _restoreSystemUi();
-    }
-    state = const MediaPlayerState();
-    try {
-      await NativeBridge.instance.disposeMedia();
-    } catch (_) {}
-  }
-
   Future<void> _restoreSystemUi() async {
+    try {
+      await NativeBridge.instance.setWindowBrightness(-1.0);
+    } catch (_) {}
     try {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
       await SystemChrome.setPreferredOrientations(DeviceOrientation.values);

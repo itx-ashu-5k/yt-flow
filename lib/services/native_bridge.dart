@@ -229,6 +229,8 @@ class NativeBridge {
     required String uri,
     required bool isVideo,
     double speed = 1.0,
+    String title = 'YT Flow Media',
+    String artist = 'YT Flow',
   }) async {
     final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
       'playerLoad',
@@ -236,6 +238,8 @@ class NativeBridge {
         'uri': uri,
         'isVideo': isVideo,
         'speed': speed,
+        'title': title,
+        'artist': artist,
       },
     );
     return result ?? const {};
@@ -269,6 +273,26 @@ class NativeBridge {
 
   Future<void> disposeMedia() async {
     await _channel.invokeMethod<bool>('playerDispose');
+  }
+
+  Future<double> getMediaVolume() async {
+    return (await _channel.invokeMethod<num>('playerGetVolume'))?.toDouble() ??
+        0.5;
+  }
+
+  Future<double> setMediaVolume(double volume) async {
+    return (await _channel.invokeMethod<num>(
+          'playerSetVolume',
+          {'volume': volume},
+        ))?.toDouble() ??
+        volume;
+  }
+
+  Future<void> setWindowBrightness(double brightness) async {
+    await _channel.invokeMethod<bool>(
+      'playerSetBrightness',
+      {'brightness': brightness},
+    );
   }
 
   Future<Uint8List?> getMediaArtwork(String uri) async {
