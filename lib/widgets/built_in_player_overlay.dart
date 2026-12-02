@@ -149,7 +149,7 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
         : 0.0;
 
     return Material(
-      color: c.cardSurface,
+      color: Theme.of(context).colorScheme.surface,
       elevation: 0,
       child: InkWell(
         onTap: notifier.expand,
@@ -527,7 +527,7 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
     final pos = (_scrubValueMs ?? ps.positionMs.toDouble()).clamp(0.0, dur);
 
     return Material(
-      color: c.scaffold,
+      color: Theme.of(context).scaffoldBackgroundColor,
       child: SafeArea(
         child: Column(
           children: [
@@ -811,7 +811,7 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
     };
 
     return Material(
-      color: c.scaffold,
+      color: Theme.of(context).scaffoldBackgroundColor,
       child: SafeArea(
         child: Column(
           children: [
@@ -873,7 +873,7 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
                     child: Container(
                       padding: const EdgeInsets.all(8),
                       decoration: BoxDecoration(
-                        color: c.cardSurface,
+                        color: Theme.of(context).colorScheme.surface,
                         borderRadius: BorderRadius.circular(28),
                         border: Border.all(color: c.cardBorder),
                       ),
@@ -1159,7 +1159,8 @@ class _QueueRowTile extends StatelessWidget {
             width: active ? 1.5 : 1,
           ),
         ),
-        tileColor: active ? c.softSurface : c.cardSurface,
+        tileColor:
+            active ? c.softSurface : Theme.of(context).colorScheme.surface,
         leading: Icon(
           active
               ? Icons.equalizer_rounded
