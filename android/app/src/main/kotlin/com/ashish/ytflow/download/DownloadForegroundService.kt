@@ -219,17 +219,64 @@ class DownloadForegroundService : Service() {
             val partsDir = File(cacheDir, "ytflow_parts").apply { mkdirs() }
             val videoPart = File(partsDir, "${id}_v.part")
             val audioPart = File(partsDir, "${id}_a.part")
+            val imagePart = File(partsDir, "${id}_img.part")
             val mergedTemp = File(partsDir, "${id}_out.${outputExtension(spec)}")
 
-            // Refresh URLs if empty (e.g., queued from playlist item!)
+            // Refresh URLs if empty (e.g., queued from playlist/carousel item!)
             if ((spec.mediaKind == "video" && spec.videoUrl.isBlank()) ||
+                (spec.mediaKind == "image" && spec.videoUrl.isBlank()) ||
                 (spec.mediaKind == "audio" && spec.audioUrl.isBlank())
             ) {
                 emitStatus(id, "downloading", 0.0, 0L, spec.expectedBytes, 0L, "Resolving media streams...")
                 refreshTaskUrls(spec)
             }
 
-            if (spec.mediaKind == "video") {
+            if (spec.mediaKind == "image") {
+                val ok = downloadWithResume(
+                    spec = spec,
+                    isVideoStream = true,
+                    destFile = imagePart,
+                    isPaused = isPaused,
+                    isCancelled = isCancelled,
+                ) { dl, total, speed ->
+                    val frac = if (total > 0) dl.toDouble() / total else 0.0
+                    emitProgressAndNotify(
+                        spec,
+                        "downloading",
+                        frac.coerceIn(0.0, 0.98),
+                        dl,
+                        maxOf(spec.expectedBytes, total),
+                        speed,
+                        "Downloading photo...",
+                    )
+                }
+                if (!ok) return
+
+                val (detectedExt, detectedMime) = MediaStorageHelper.detectImageFormat(
+                    imagePart,
+                    fallbackExt = outputExtension(spec),
+                    fallbackMime = outputMime(spec),
+                )
+                val saved = MediaStorageHelper.saveCompletedFile(
+                    context = this,
+                    sourceFile = imagePart,
+                    title = spec.title,
+                    extension = detectedExt,
+                    mimeType = detectedMime,
+                    mediaKind = "image",
+                    locationMode = spec.locationMode,
+                    artist = spec.uploader,
+                    album = spec.title,
+                )
+                cleanupTaskFiles(id)
+                emitCompleted(
+                    spec,
+                    saved.uriString,
+                    saved.displayPath,
+                    saved.fileSize,
+                    overrideMime = detectedMime,
+                )
+            } else if (spec.mediaKind == "video") {
                 if (spec.needsMuxing) {
                     val mWeight = 0.10
                     val pairPauseStop = AtomicBoolean(false)
@@ -375,7 +422,7 @@ class DownloadForegroundService : Service() {
                         title = spec.title,
                         extension = outputExtension(spec),
                         mimeType = outputMime(spec),
-                        isVideo = true,
+                        mediaKind = "video",
                         locationMode = spec.locationMode,
                         artist = spec.uploader,
                         album = spec.title,
@@ -409,7 +456,7 @@ class DownloadForegroundService : Service() {
                         title = spec.title,
                         extension = outputExtension(spec),
                         mimeType = outputMime(spec),
-                        isVideo = true,
+                        mediaKind = "video",
                         locationMode = spec.locationMode,
                         artist = spec.uploader,
                         album = spec.title,
@@ -486,7 +533,7 @@ class DownloadForegroundService : Service() {
                     title = spec.title,
                     extension = outputExtension(spec),
                     mimeType = outputMime(spec),
-                    isVideo = false,
+                    mediaKind = "audio",
                     locationMode = spec.locationMode,
                     artist = spec.uploader,
                     album = spec.title,
@@ -640,8 +687,9 @@ class DownloadForegroundService : Service() {
         savedUri: String,
         displayPath: String,
         fileSize: Long,
+        overrideMime: String? = null,
     ) {
-        val mime = outputMime(spec)
+        val mime = overrideMime ?: outputMime(spec)
         if (!DownloadEventBus.hasActiveDownloadSink()) {
             ShareDbHelper.getInstance(this).updateTaskStatus(
                 id = spec.id,
@@ -851,10 +899,13 @@ class DownloadForegroundService : Service() {
         if (!partsDir.exists()) return
         val vPart = File(partsDir, "${id}_v.part")
         val aPart = File(partsDir, "${id}_a.part")
+        val iPart = File(partsDir, "${id}_img.part")
         SegmentedDownloader.cleanupMetaFiles(vPart)
         SegmentedDownloader.cleanupMetaFiles(aPart)
+        SegmentedDownloader.cleanupMetaFiles(iPart)
         vPart.delete()
         aPart.delete()
+        iPart.delete()
         File(partsDir, "${id}_out.mp4").delete()
         File(partsDir, "${id}_out.webm").delete()
         File(partsDir, "${id}_out.mp3").delete()
@@ -863,7 +914,8 @@ class DownloadForegroundService : Service() {
     private fun getExistingPartBytes(id: String): Long {
         val partsDir = File(cacheDir, "ytflow_parts")
         return SegmentedDownloader.getSavedBytes(File(partsDir, "${id}_v.part")) +
-            SegmentedDownloader.getSavedBytes(File(partsDir, "${id}_a.part"))
+            SegmentedDownloader.getSavedBytes(File(partsDir, "${id}_a.part")) +
+            SegmentedDownloader.getSavedBytes(File(partsDir, "${id}_img.part"))
     }
 
     private fun isOnWifiOrUnmetered(): Boolean {
@@ -882,7 +934,14 @@ class DownloadForegroundService : Service() {
             "MP3" -> "mp3"
             "M4A" -> "m4a"
             "OPUS" -> "webm"
-            else -> if (spec.mediaKind == "video") "mp4" else "mp3"
+            "JPG", "JPEG" -> "jpg"
+            "PNG" -> "png"
+            "WEBP" -> "webp"
+            else -> when (spec.mediaKind) {
+                "video" -> "mp4"
+                "image" -> "jpg"
+                else -> "mp3"
+            }
         }
     }
 
@@ -893,7 +952,14 @@ class DownloadForegroundService : Service() {
             "MP3" -> "audio/mpeg"
             "M4A" -> "audio/mp4"
             "OPUS" -> "audio/webm"
-            else -> if (spec.mediaKind == "video") "video/mp4" else "audio/mpeg"
+            "JPG", "JPEG" -> "image/jpeg"
+            "PNG" -> "image/png"
+            "WEBP" -> "image/webp"
+            else -> when (spec.mediaKind) {
+                "video" -> "video/mp4"
+                "image" -> "image/jpeg"
+                else -> "audio/mpeg"
+            }
         }
     }
 

@@ -67,7 +67,7 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
     _controller.text = text;
     _controller.selection = TextSelection.collapsed(offset: text.length);
     setState(() {});
-    if (Formatters.looksLikeYouTubeUrl(text)) {
+    if (Formatters.looksLikeSupportedUrl(text)) {
       widget.onAnalyze(text);
     }
   }
@@ -151,7 +151,7 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
               onSubmitted: widget.onAnalyze,
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
-                hintText: 'Paste YouTube link or search songs/videos...',
+                hintText: 'Paste YouTube, Instagram, FB link or search...',
                 prefixIcon: Icon(Icons.link_rounded, color: c.muted),
                 suffixIcon: _controller.text.isNotEmpty
                     ? IconButton(

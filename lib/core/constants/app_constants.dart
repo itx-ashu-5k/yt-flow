@@ -3,14 +3,14 @@ class AppConstants {
   AppConstants._();
 
   static const String appName = 'YT Flow';
-  static const String appVersion = '1.8.0';
-  static const int appBuildNumber = 5012;
+  static const String appVersion = '1.9.0';
+  static const int appBuildNumber = 5013;
   static const String developerName = 'Ashish';
   static const String landingPageUrl = 'https://itx-ashu-5k.github.io/yt-flow/';
   static const String developerWebsite = 'https://itx-ashu-5k.github.io/CV/';
   static const String updateManifestUrl =
       'https://raw.githubusercontent.com/itx-ashu-5k/yt-flow/main/version.json';
-  static const String appTagline = 'Lightweight Video & Audio Downloader';
+  static const String appTagline = 'YouTube, Instagram & Facebook Downloader';
 
   // Direct UPI, Pro Plans, Referral Deal & Developer Support Contacts
   static const String upiId = 'ashishkhardah-1@oksbi';
@@ -52,8 +52,8 @@ class AppConstants {
     final norm = normalizeReferralCode(referralCode);
     final link = buildReferralLink(norm);
     final codePart = norm.isNotEmpty ? '\nMy Referral Code: $norm\n' : '\n';
-    return 'Try YT Flow — 100% Ad-Free YouTube Video & MP3 Downloader APK for Android! '
-        '(4K/1080p, Hindi Dubbed Audio Selector, Batch Playlists & 320kbps MP3).'
+    return 'Try YT Flow — 100% Ad-Free YouTube, Instagram Reels & Facebook Downloader APK for Android (Under 20 MB)! '
+        '(4K Videos, Instagram Reels/Posts, FB Videos, Hindi Dubbed Audio & 320kbps MP3).'
         '$codePart'
         'Download Official APK: $link';
   }

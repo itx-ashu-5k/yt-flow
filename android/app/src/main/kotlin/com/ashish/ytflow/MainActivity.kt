@@ -139,7 +139,7 @@ class MainActivity : FlutterActivity() {
                     } catch (e: Exception) {
                         result.error(
                             "ANALYZE_ERROR",
-                            e.message ?: "Failed to analyze link or search YouTube",
+                            e.message ?: "Failed to analyze link or search",
                             null,
                         )
                     }
@@ -481,6 +481,19 @@ class MainActivity : FlutterActivity() {
                 activityScope.launch {
                     val bytes = withContext(Dispatchers.IO) {
                         pm.extractArtworkBytes(uri)
+                    }
+                    result.success(bytes)
+                }
+            }
+            "readMediaBytes" -> {
+                val uri = call.argument<String>("uri") ?: ""
+                if (uri.isBlank()) {
+                    result.success(null)
+                    return
+                }
+                activityScope.launch {
+                    val bytes = withContext(Dispatchers.IO) {
+                        MediaStorageHelper.readImageBytes(this@MainActivity, uri)
                     }
                     result.success(bytes)
                 }

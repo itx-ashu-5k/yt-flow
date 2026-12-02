@@ -10,10 +10,11 @@ import '../../services/native_bridge.dart';
 import '../../widgets/delete_download_dialog.dart';
 import '../../widgets/download_item_tile.dart';
 import '../../widgets/empty_state.dart';
+import '../../widgets/image_preview_dialog.dart';
 
-enum _HistoryFilter { all, videos, audio }
+enum _HistoryFilter { all, videos, audio, images }
 
-/// Tab 3: Completed Video & Audio History with search, media filter, Open/Share/Delete.
+/// Tab 3: Completed Video, Audio & Image History with search, media filter, Open/Share/Delete.
 class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({super.key});
 
@@ -75,11 +76,13 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
 
     final videoCount = completed.where((e) => e.isVideo).length;
     final audioCount = completed.where((e) => e.isAudio).length;
+    final imageCount = completed.where((e) => e.isImage).length;
     final totalBytes = completed.fold<int>(0, (sum, e) => sum + e.totalBytes);
 
     final filtered = completed.where((item) {
       if (_filter == _HistoryFilter.videos && !item.isVideo) return false;
       if (_filter == _HistoryFilter.audio && !item.isAudio) return false;
+      if (_filter == _HistoryFilter.images && !item.isImage) return false;
       if (_searchQuery.trim().isNotEmpty) {
         final q = _searchQuery.trim().toLowerCase();
         return item.title.toLowerCase().contains(q) ||
@@ -136,7 +139,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
               TextField(
                 onChanged: (val) => setState(() => _searchQuery = val),
                 decoration: InputDecoration(
-                  hintText: 'Search downloaded videos & songs...',
+                  hintText: 'Search downloaded videos, songs & photos...',
                   prefixIcon: Icon(Icons.search_rounded, color: c.muted),
                 ),
               ),
@@ -165,6 +168,13 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                       onSelected: (_) =>
                           setState(() => _filter = _HistoryFilter.audio),
                     ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: Text('Images ($imageCount)'),
+                      selected: _filter == _HistoryFilter.images,
+                      onSelected: (_) =>
+                          setState(() => _filter = _HistoryFilter.images),
+                    ),
                   ],
                 ),
               ),
@@ -176,7 +186,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                       ? 'No Download History Yet'
                       : 'No Matching History Items',
                   subtitle: completed.isEmpty
-                      ? 'Completed videos and MP3/M4A/OPUS songs will appear here.'
+                      ? 'Completed videos, reels, photos, and MP3/M4A/OPUS songs will appear here.'
                       : 'Try clearing your search or changing the media filter.',
                 )
               else
@@ -190,6 +200,10 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     return DownloadItemTile(
                       item: item,
                       onOpen: () async {
+                        if (item.isImage) {
+                          await showDownloadedImagePreview(context, ref, item);
+                          return;
+                        }
                         final ok = await ref
                             .read(mediaPlayerProvider.notifier)
                             .openItem(item, completed);

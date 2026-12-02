@@ -87,6 +87,7 @@ class DownloadItem {
 
   bool get isVideo => mediaKind == 'video';
   bool get isAudio => mediaKind == 'audio';
+  bool get isImage => mediaKind == 'image';
 
   String get duplicateSignature =>
       '${pageUrl.trim()}|$mediaKind|$qualityLabel|${format.toUpperCase()}';

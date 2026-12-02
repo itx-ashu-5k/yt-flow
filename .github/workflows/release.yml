@@ -71,12 +71,14 @@ jobs:
 
       - name: Stage Split APKs
         run: |
+          VER_RAW=$(grep -m1 '^version:' pubspec.yaml | awk '{print $2}')
+          VER_NAME=${VER_RAW%%+*}
           mkdir -p release-assets
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk release-assets/YT-Flow-v1.8.0-arm64-v8a-higher-signed.apk
-          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk release-assets/YT-Flow-v1.8.0-armeabi-v7a-lower-signed.apk
-          cp build/app/outputs/flutter-apk/app-x86_64-release.apk release-assets/YT-Flow-v1.8.0-x86_64-signed.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "release-assets/YT-Flow-v${VER_NAME}-arm64-v8a-higher-signed.apk"
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "release-assets/YT-Flow-v${VER_NAME}-armeabi-v7a-lower-signed.apk"
+          cp build/app/outputs/flutter-apk/app-x86_64-release.apk "release-assets/YT-Flow-v${VER_NAME}-x86_64-signed.apk"
 
-      - name: Run Native Android Unit Tests (ECDSA P-256 Pro License)
+      - name: Run Native Android Unit Tests
         run: |
           cd android
           chmod +x gradlew
@@ -90,8 +92,10 @@ jobs:
 
       - name: Stage Universal APK & Play Store AAB
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk release-assets/YT-Flow-v1.8.0-universal-signed.apk
-          cp build/app/outputs/bundle/release/app-release.aab release-assets/YT-Flow-v1.8.0-playstore.aab
+          VER_RAW=$(grep -m1 '^version:' pubspec.yaml | awk '{print $2}')
+          VER_NAME=${VER_RAW%%+*}
+          cp build/app/outputs/flutter-apk/app-release.apk "release-assets/YT-Flow-v${VER_NAME}-universal-signed.apk"
+          cp build/app/outputs/bundle/release/app-release.aab "release-assets/YT-Flow-v${VER_NAME}-playstore.aab"
           ls -lh release-assets
 
       - name: Clean Up Ephemeral Signing Files
@@ -102,7 +106,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: YT-Flow-arm64-v8a-Signed-APK
-          path: release-assets/YT-Flow-v1.8.0-arm64-v8a-higher-signed.apk
+          path: release-assets/YT-Flow-v*-arm64-v8a-higher-signed.apk
 
       - name: Upload All Signed Release Artifacts
         uses: actions/upload-artifact@v4
@@ -110,16 +114,19 @@ jobs:
           name: YT-Flow-All-Release-Artifacts
           path: release-assets/*
 
-      - name: Publish to GitHub Release (v1.8.0)
+      - name: Publish to GitHub Release (v1.9.0)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if gh release view v1.8.0 >/dev/null 2>&1; then
-            gh release upload v1.8.0 release-assets/* --clobber
+          VER_RAW=$(grep -m1 '^version:' pubspec.yaml | awk '{print $2}')
+          VER_NAME=${VER_RAW%%+*}
+          TAG="v${VER_NAME}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" release-assets/* --clobber
           else
-            gh release create v1.8.0 release-assets/* \
-              --title "YT Flow v1.8.0" \
-              --notes "YT Flow v1.8.0: Default Download/YT Flow/Video & Music folders, Native MediaStyle Background Music Notification + Lock-Screen Controls + Sleep Timer, Landscape Fit-to-Width Gesture Video Player (Brightness/Volume/Seek/Hold-2x), and Earphone Disconnect Auto-Pause."
+            gh release create "${TAG}" release-assets/* \
+              --title "YT Flow ${TAG}" \
+              --notes "YT Flow ${TAG}: Public Instagram Reels/Posts/Photos/Carousels & Facebook Reels/Videos downloader (under 20 MB APK), Download/YT Flow/Images photo folder, pinch-to-zoom Photo Viewer, and Instagram/Facebook Share Sheet support."
           fi
 
       - name: Publish In-App Update Manifest (version.json)
@@ -131,7 +138,7 @@ jobs:
           {
             "latestVersion": "${VER_NAME}",
             "versionCode": ${VER_CODE},
-            "changelog": "• Organized default downloads into Download/YT Flow/Video & Music folders\n• Added Background Music Media Notification & Lock-Screen Controls + Sleep Timer\n• New Landscape Fit-to-Width Video Player with swipe Brightness (Left), Volume (Right), Slide Seek & Hold-2x Speed\n• Added automatic pause when earphones or Bluetooth disconnect",
+            "changelog": "• Added public Instagram Reels, Photo Posts & Multi-Slide Carousel downloads\n• Added public Facebook Reels, Watch Videos & Photo Post downloads (HD/SD + MP3)\n• Organized photos into Download/YT Flow/Images with built-in Zoom Photo Viewer & History filter\n• Reduced arm64 APK footprint under 20 MB while adding Share Sheet support for IG & FB",
             "apks": {
               "arm64-v8a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-arm64-v8a-higher-signed.apk",
               "armeabi-v7a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-armeabi-v7a-lower-signed.apk",

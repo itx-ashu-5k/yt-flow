@@ -88,7 +88,9 @@ class AnalyzerNotifier extends Notifier<AnalyzerState> {
   Future<void> analyze(String rawInput) async {
     final trimmed = rawInput.trim();
     if (trimmed.isEmpty) {
-      state = state.copyWith(errorMessage: 'Paste a YouTube link or enter a search query.');
+      state = state.copyWith(
+        errorMessage: 'Paste a YouTube, Instagram, or Facebook link — or enter a search query.',
+      );
       return;
     }
 

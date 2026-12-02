@@ -173,9 +173,65 @@ class AudioStreamOption {
   }
 }
 
+/// Individual slide (photo or video) from an Instagram/Facebook photo post or carousel.
+class PostMediaItem {
+  final int index;
+  final String mediaKind; // "image" or "video"
+  final String title;
+  final String url;
+  final String audioUrl;
+  final bool needsMuxing;
+  final String thumbnailUrl;
+  final int width;
+  final int height;
+  final int resolution;
+  final String format;
+  final String qualityLabel;
+  final int estimatedBytes;
+
+  const PostMediaItem({
+    required this.index,
+    required this.mediaKind,
+    required this.title,
+    required this.url,
+    this.audioUrl = '',
+    this.needsMuxing = false,
+    required this.thumbnailUrl,
+    required this.width,
+    required this.height,
+    required this.resolution,
+    required this.format,
+    required this.qualityLabel,
+    this.estimatedBytes = 0,
+  });
+
+  bool get isImage => mediaKind == 'image';
+  bool get isVideo => mediaKind == 'video';
+
+  factory PostMediaItem.fromMap(Map<dynamic, dynamic> map) {
+    return PostMediaItem(
+      index: (map['index'] as num?)?.toInt() ?? 0,
+      mediaKind: (map['mediaKind'] as String?) ?? 'image',
+      title: (map['title'] as String?) ?? 'Post Slide',
+      url: (map['url'] as String?) ?? '',
+      audioUrl: (map['audioUrl'] as String?) ?? '',
+      needsMuxing: map['needsMuxing'] == true,
+      thumbnailUrl: (map['thumbnailUrl'] as String?) ?? '',
+      width: (map['width'] as num?)?.toInt() ?? 0,
+      height: (map['height'] as num?)?.toInt() ?? 0,
+      resolution: (map['resolution'] as num?)?.toInt() ?? 0,
+      format: (map['format'] as String?) ?? 'JPG',
+      qualityLabel: (map['qualityLabel'] as String?) ?? 'HD Photo',
+      estimatedBytes: (map['estimatedBytes'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
 /// Full analyzed metadata and stream options for a single media entry.
 class AnalyzedVideo {
   final String id;
+  final String platform; // "youtube", "instagram", "facebook"
+  final String mediaSubType; // "video", "reel", "photo", "carousel"
   final String title;
   final String url;
   final String uploader;
@@ -185,9 +241,12 @@ class AnalyzedVideo {
   final List<VideoStreamOption> videoOptions;
   final List<AudioStreamOption> audioOptions;
   final List<AudioTrackOption> audioTracks;
+  final List<PostMediaItem> postItems;
 
   const AnalyzedVideo({
     required this.id,
+    this.platform = 'youtube',
+    this.mediaSubType = 'video',
     required this.title,
     required this.url,
     required this.uploader,
@@ -197,7 +256,16 @@ class AnalyzedVideo {
     required this.videoOptions,
     required this.audioOptions,
     this.audioTracks = const [],
+    this.postItems = const [],
   });
+
+  bool get isCarousel =>
+      (mediaSubType == 'carousel' || postItems.length > 1) && postItems.isNotEmpty;
+
+  bool get isPhotoOnly =>
+      videoOptions.isEmpty && postItems.length == 1 && postItems.first.isImage;
+
+  bool get isSocialMedia => platform == 'instagram' || platform == 'facebook';
 
   AudioTrackOption? get defaultAudioTrack {
     if (audioTracks.isEmpty) return null;
@@ -211,8 +279,11 @@ class AnalyzedVideo {
     final rawVideos = (map['videoOptions'] as List?) ?? const [];
     final rawAudios = (map['audioOptions'] as List?) ?? const [];
     final rawTracks = (map['audioTracks'] as List?) ?? const [];
+    final rawPostItems = (map['postItems'] as List?) ?? const [];
     return AnalyzedVideo(
       id: (map['id'] as String?) ?? '',
+      platform: (map['platform'] as String?) ?? 'youtube',
+      mediaSubType: (map['mediaSubType'] as String?) ?? 'video',
       title: (map['title'] as String?) ?? 'Untitled Video',
       url: (map['url'] as String?) ?? '',
       uploader: (map['uploader'] as String?) ?? 'Unknown',
@@ -230,6 +301,10 @@ class AnalyzedVideo {
       audioTracks: rawTracks
           .whereType<Map<dynamic, dynamic>>()
           .map(AudioTrackOption.fromMap)
+          .toList(),
+      postItems: rawPostItems
+          .whereType<Map<dynamic, dynamic>>()
+          .map(PostMediaItem.fromMap)
           .toList(),
     );
   }

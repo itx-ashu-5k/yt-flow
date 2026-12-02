@@ -316,6 +316,82 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     return item;
   }
 
+  /// Enqueues one or more Instagram/Facebook photo or carousel video slides cleanly.
+  Future<int> enqueuePostBatch({
+    required AnalyzedVideo post,
+    required List<PostMediaItem> items,
+  }) async {
+    if (items.isEmpty) return 0;
+    await NativeBridge.instance.requestPermissions();
+    final total = post.postItems.length;
+    var queued = 0;
+
+    for (final slide in items) {
+      final fmt = slide.format.toUpperCase();
+      final slideTag = total > 1 ? ' • Slide ${slide.index + 1}' : '';
+      final slideUrl = total > 1
+          ? '${post.url}#slide=${slide.index + 1}'
+          : post.url;
+
+      if (findDuplicate(
+            pageUrl: slideUrl,
+            mediaKind: slide.mediaKind,
+            qualityLabel: slide.qualityLabel,
+            format: fmt,
+          ) !=
+          null) {
+        continue;
+      }
+
+      final id = _uuid.v4();
+      _audioTrackKeys[id] = 'social_slide:${slide.index}';
+      final now = DateTime.now().millisecondsSinceEpoch + queued;
+      final mime = switch (fmt) {
+        'MP4' => 'video/mp4',
+        'PNG' => 'image/png',
+        'WEBP' => 'image/webp',
+        _ => 'image/jpeg',
+      };
+
+      final item = DownloadItem(
+        id: id,
+        title: '${post.title}$slideTag',
+        uploader: post.uploader,
+        pageUrl: slideUrl.split('#').first,
+        thumbnailUrl: slide.thumbnailUrl.isNotEmpty
+            ? slide.thumbnailUrl
+            : post.thumbnailUrl,
+        mediaKind: slide.mediaKind,
+        format: fmt,
+        qualityLabel: slide.qualityLabel,
+        resolution: slide.isVideo ? slide.resolution : 0,
+        bitrateKbps: 0,
+        videoUrl: slide.url,
+        audioUrl: slide.audioUrl,
+        needsMuxing: slide.isVideo && slide.needsMuxing,
+        needsTranscode: false,
+        videoItag: -1,
+        audioItag: -1,
+        status: DownloadStatus.queued,
+        progress: 0.0,
+        downloadedBytes: 0,
+        totalBytes: slide.estimatedBytes,
+        speedBps: 0,
+        phaseText: slide.isImage ? 'Queued photo...' : 'Queued...',
+        savedUri: '',
+        displayPath: '',
+        mimeType: mime,
+        errorMessage: '',
+        createdAtMs: now,
+        updatedAtMs: now,
+      );
+
+      await _persistAndDispatch(item, isResume: false);
+      queued++;
+    }
+    return queued;
+  }
+
   Future<int> enqueuePlaylistBatch({
     required List<MediaListEntry> items,
     required String mediaKind,

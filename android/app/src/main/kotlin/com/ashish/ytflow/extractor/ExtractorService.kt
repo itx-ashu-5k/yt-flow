@@ -20,7 +20,6 @@ import org.schabi.newpipe.extractor.stream.DeliveryMethod
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 import org.schabi.newpipe.extractor.stream.StreamType
-import java.net.InetAddress
 import java.net.URI
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
@@ -49,7 +48,8 @@ object ExtractorService {
             trimmed.startsWith("youtube.com/", ignoreCase = true) ||
             trimmed.startsWith("m.youtube.com/", ignoreCase = true) ||
             trimmed.startsWith("music.youtube.com/", ignoreCase = true) ||
-            trimmed.startsWith("youtu.be/", ignoreCase = true)
+            trimmed.startsWith("youtu.be/", ignoreCase = true) ||
+            SocialMediaExtractor.looksLikeSocialHostPrefix(trimmed)
         ) {
             trimmed = "https://$trimmed"
         } else if (trimmed.startsWith("http://", ignoreCase = true)) {
@@ -61,23 +61,11 @@ object ExtractorService {
         return try {
             val uri = URI(trimmed)
             val host = uri.host?.lowercase() ?: return null
-            if (isPrivateOrLocalHost(host)) return null
-            trimmed
+            if (SocialMediaExtractor.isPrivateOrLocalHost(host)) return null
+            val unwrapped = SocialMediaExtractor.unwrapSocialRedirectUrl(trimmed)
+            if (SocialMediaExtractor.isSafePublicHttpsUrl(unwrapped)) unwrapped else null
         } catch (_: Exception) {
             null
-        }
-    }
-
-    private fun isPrivateOrLocalHost(host: String): Boolean {
-        if (host == "localhost" || host == "127.0.0.1" || host == "::1") return true
-        return try {
-            val addr = InetAddress.getByName(host)
-            addr.isLoopbackAddress ||
-                addr.isLinkLocalAddress ||
-                addr.isSiteLocalAddress ||
-                addr.isAnyLocalAddress
-        } catch (_: Exception) {
-            false
         }
     }
 
@@ -90,6 +78,9 @@ object ExtractorService {
 
         val maybeUrl = normalizeAndValidateUrl(trimmed)
         if (maybeUrl != null) {
+            if (SocialMediaExtractor.detectPlatform(maybeUrl) != null) {
+                return SocialMediaExtractor.extractSocialMap(maybeUrl)
+            }
             val linkType = ServiceList.YouTube.getLinkTypeByUrl(maybeUrl)
             return when (linkType) {
                 StreamingService.LinkType.STREAM -> extractStreamWithCanonicalFallback(maybeUrl)
@@ -393,6 +384,19 @@ object ExtractorService {
         preferredAudioItag: Int,
         preferredAudioTrackKey: String = "",
     ): Pair<String?, String?> {
+        if (SocialMediaExtractor.detectPlatform(pageUrl) != null) {
+            val slideIndex = if (preferredAudioTrackKey.startsWith("social_slide:")) {
+                preferredAudioTrackKey.removePrefix("social_slide:").toIntOrNull() ?: -1
+            } else {
+                -1
+            }
+            return SocialMediaExtractor.resolveFreshSocialStreams(
+                pageUrl = pageUrl,
+                targetHeight = targetHeight,
+                isAudioOnly = isAudioOnly,
+                itemIndex = slideIndex,
+            )
+        }
         ensureInitialized()
         val bundle = try {
             toNormalizedBundle(StreamInfo.getInfo(pageUrl))
@@ -540,6 +544,8 @@ object ExtractorService {
         return mapOf(
             "kind" to "video",
             "id" to bundle.id,
+            "platform" to "youtube",
+            "mediaSubType" to "video",
             "title" to bundle.title,
             "url" to bundle.url,
             "uploader" to bundle.uploader,
@@ -549,6 +555,7 @@ object ExtractorService {
             "videoOptions" to videoOptions,
             "audioOptions" to audioOptions,
             "audioTracks" to audioTracks,
+            "postItems" to emptyList<Map<String, Any?>>(),
         )
     }
 

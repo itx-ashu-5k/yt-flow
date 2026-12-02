@@ -721,6 +721,126 @@ void main() {
       );
       expect(find.text("Friend's Referral Code (Optional)"), findsOneWidget);
     });
+
+    test('detects Instagram and Facebook URLs and parses photo/carousel posts', () {
+      expect(
+        Formatters.looksLikeSupportedUrl('https://www.instagram.com/reel/AbCd123/'),
+        isTrue,
+      );
+      expect(
+        Formatters.looksLikeSocialUrl('https://fb.watch/xyz987/'),
+        isTrue,
+      );
+      expect(
+        Formatters.looksLikeSocialUrl('https://youtu.be/dQw4w9WgXcQ'),
+        isFalse,
+      );
+      expect(
+        Formatters.platformLabel('instagram', 'reel'),
+        'Instagram Reel',
+      );
+      expect(
+        Formatters.platformLabel('facebook', 'photo'),
+        'Facebook Photo',
+      );
+
+      final photoPost = AnalyzedVideo.fromMap({
+        'id': 'ig_P1',
+        'platform': 'instagram',
+        'mediaSubType': 'photo',
+        'title': 'Sunset View',
+        'url': 'https://www.instagram.com/p/P1/',
+        'uploader': '@traveler',
+        'durationSeconds': 0,
+        'thumbnailUrl': 'https://scontent.cdninstagram.com/v/p1.jpg',
+        'postItems': [
+          {
+            'index': 0,
+            'mediaKind': 'image',
+            'title': 'Sunset View',
+            'url': 'https://scontent.cdninstagram.com/v/p1.jpg',
+            'thumbnailUrl': 'https://scontent.cdninstagram.com/v/p1.jpg',
+            'width': 1080,
+            'height': 1350,
+            'resolution': 1350,
+            'format': 'JPG',
+            'qualityLabel': '1080×1350 Photo',
+          },
+        ],
+      });
+      expect(photoPost.isSocialMedia, isTrue);
+      expect(photoPost.isPhotoOnly, isTrue);
+      expect(photoPost.isCarousel, isFalse);
+
+      final carouselPost = AnalyzedVideo.fromMap({
+        'id': 'ig_Car1',
+        'platform': 'instagram',
+        'mediaSubType': 'carousel',
+        'title': 'Trip Dump',
+        'url': 'https://www.instagram.com/p/Car1/',
+        'uploader': '@traveler',
+        'durationSeconds': 0,
+        'thumbnailUrl': 'https://scontent.cdninstagram.com/v/c1.jpg',
+        'postItems': [
+          {
+            'index': 0,
+            'mediaKind': 'image',
+            'url': 'https://scontent.cdninstagram.com/v/c1.jpg',
+            'format': 'JPG',
+            'qualityLabel': 'HD Photo',
+          },
+          {
+            'index': 1,
+            'mediaKind': 'video',
+            'url': 'https://scontent.cdninstagram.com/v/c2.mp4',
+            'format': 'MP4',
+            'qualityLabel': '720p HD',
+            'resolution': 720,
+          },
+        ],
+      });
+      expect(carouselPost.isCarousel, isTrue);
+      expect(carouselPost.postItems.length, 2);
+      expect(carouselPost.postItems.first.isImage, isTrue);
+      expect(carouselPost.postItems.last.isVideo, isTrue);
+
+      const imageDownload = DownloadItem(
+        id: 'img-1',
+        title: 'IG Photo',
+        uploader: '@traveler',
+        pageUrl: 'https://www.instagram.com/p/P1/',
+        thumbnailUrl: 'https://scontent.cdninstagram.com/v/p1.jpg',
+        mediaKind: 'image',
+        format: 'JPG',
+        qualityLabel: 'HD Photo',
+        resolution: 0,
+        bitrateKbps: 0,
+        videoUrl: 'https://scontent.cdninstagram.com/v/p1.jpg',
+        audioUrl: '',
+        needsMuxing: false,
+        needsTranscode: false,
+        videoItag: -1,
+        audioItag: -1,
+        status: DownloadStatus.completed,
+        progress: 1.0,
+        downloadedBytes: 256000,
+        totalBytes: 256000,
+        speedBps: 0,
+        phaseText: 'Completed',
+        savedUri: 'content://media/external/downloads/99',
+        displayPath: 'Download/YT Flow/Images/IG Photo.jpg',
+        mimeType: 'image/jpeg',
+        errorMessage: '',
+        createdAtMs: 1700000000000,
+        updatedAtMs: 1700000002000,
+      );
+      expect(imageDownload.isImage, isTrue);
+      expect(DownloadItem.fromDbMap(imageDownload.toDbMap()).isImage, isTrue);
+      expect(
+        DownloadLocationOption.downloads.subtitle,
+        contains('Images'),
+      );
+    });
   });
 }
 

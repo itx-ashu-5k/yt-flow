@@ -64,6 +64,41 @@ class Formatters {
         trimmed.contains('music.youtube.com/');
   }
 
+  static bool looksLikeSocialUrl(String text) {
+    final trimmed = text.trim().toLowerCase();
+    return trimmed.contains('instagram.com/') ||
+        trimmed.contains('instagr.am/') ||
+        trimmed.contains('ddinstagram.com/') ||
+        trimmed.contains('facebook.com/') ||
+        trimmed.contains('fb.watch/') ||
+        trimmed.contains('fb.com/');
+  }
+
+  static bool looksLikeSupportedUrl(String text) =>
+      looksLikeYouTubeUrl(text) || looksLikeSocialUrl(text);
+
+  static String platformLabel(String platform, String subType) {
+    final p = platform.toLowerCase();
+    final t = subType.toLowerCase();
+    if (p == 'instagram') {
+      return switch (t) {
+        'reel' => 'Instagram Reel',
+        'photo' => 'Instagram Photo',
+        'carousel' => 'Instagram Carousel',
+        _ => 'Instagram Video',
+      };
+    }
+    if (p == 'facebook') {
+      return switch (t) {
+        'reel' => 'Facebook Reel',
+        'photo' => 'Facebook Photo',
+        'carousel' => 'Facebook Photos',
+        _ => 'Facebook Video',
+      };
+    }
+    return 'YouTube';
+  }
+
   static String resolutionLabel(int height) {
     if (height >= 2160) return '4K';
     return '${height}p';

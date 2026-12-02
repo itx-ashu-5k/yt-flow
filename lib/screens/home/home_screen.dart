@@ -16,11 +16,12 @@ import '../../widgets/delete_download_dialog.dart';
 import '../../widgets/download_item_tile.dart';
 import '../../widgets/duplicate_dialog.dart';
 import '../../widgets/empty_state.dart';
+import '../../widgets/image_preview_dialog.dart';
 import '../../widgets/url_analyzer_card.dart';
 import '../../widgets/yt_flow_logo.dart';
 import '../settings/pro_upgrade_screen.dart';
 
-/// Tab 1: Home dashboard with YT Flow branding, URL/search analyzer, full Video/Audio selectors & recent downloads.
+/// Tab 1: Home dashboard with YT Flow branding, URL/search analyzer, full Video/Audio/Photo selectors & recent downloads.
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
@@ -36,10 +37,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   String _selectedAudioFormat = 'MP3';
   int _selectedAudioBitrateKbps = 192;
   String _selectedAudioTrackKey = '';
+  final Set<int> _selectedSlideIndices = {};
 
   void _syncDefaults(AnalyzedVideo video) {
     if (_lastVideoUrl == video.url) return;
     _lastVideoUrl = video.url;
+    _selectedKind = 'video';
+    _selectedSlideIndices
+      ..clear()
+      ..addAll(List.generate(video.postItems.length, (i) => i));
     final s = ref.read(settingsProvider);
     _selectedAudioTrackKey = video.defaultAudioTrack?.trackKey ?? '';
 
@@ -388,11 +394,50 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
+  Future<void> _downloadCarouselSlides(
+    AnalyzedVideo post,
+    List<PostMediaItem> slides,
+  ) async {
+    if (slides.isEmpty) return;
+    final notifier = ref.read(downloadsProvider.notifier);
+    if (slides.length == 1 && post.postItems.length == 1) {
+      final only = slides.first;
+      final proceed = await confirmDuplicateIfAny(
+        context,
+        ref,
+        pageUrl: post.url,
+        mediaKind: only.mediaKind,
+        qualityLabel: only.qualityLabel,
+        format: only.format,
+      );
+      if (!proceed || !mounted) return;
+    }
+    final count = await notifier.enqueuePostBatch(post: post, items: slides);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          count > 0
+              ? (count == 1
+                  ? 'Download started in background'
+                  : 'Queued $count items in background')
+              : 'Selected items are already downloaded or queued',
+        ),
+      ),
+    );
+  }
+
   Widget _buildAnalyzedCard(BuildContext context, AnalyzedVideo video) {
     final c = context.ytColors;
     final isPro = ref.watch(proProvider).isPro;
+    final isPhotoOrCarousel = video.isPhotoOnly || video.isCarousel;
     final availableResolutions =
         video.videoOptions.map((v) => v.resolution).toSet();
+    final resolutionChips = video.isSocialMedia
+        ? (availableResolutions.toList()..sort())
+        : (({...AppConstants.standardVideoResolutions, ...availableResolutions})
+            .toList()
+          ..sort());
     final formatsAtRes = video.videoOptions
         .where((v) => v.resolution == _selectedResolution)
         .map((v) => v.format)
@@ -432,33 +477,43 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           Image.network(
                             video.thumbnailUrl,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) =>
-                                Icon(Icons.movie_rounded, color: c.muted),
+                            errorBuilder: (_, _, _) => Icon(
+                              isPhotoOrCarousel
+                                  ? Icons.photo_library_rounded
+                                  : Icons.movie_rounded,
+                              color: c.muted,
+                            ),
                           )
                         else
-                          Icon(Icons.movie_rounded, color: c.muted),
-                        Positioned(
-                          right: 5,
-                          bottom: 5,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.78),
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              Formatters.duration(video.durationSeconds),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
+                          Icon(
+                            isPhotoOrCarousel
+                                ? Icons.photo_library_rounded
+                                : Icons.movie_rounded,
+                            color: c.muted,
+                          ),
+                        if (video.durationSeconds > 0)
+                          Positioned(
+                            right: 5,
+                            bottom: 5,
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.78),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                Formatters.duration(video.durationSeconds),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ),
-                        ),
                       ],
                     ),
                   ),
@@ -468,6 +523,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (video.isSocialMedia) ...[
+                        Container(
+                          margin: const EdgeInsets.only(bottom: 5),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: c.softSurface,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: c.cardBorder),
+                          ),
+                          child: Text(
+                            Formatters.platformLabel(
+                              video.platform,
+                              video.mediaSubType,
+                            ),
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: c.ink,
+                            ),
+                          ),
+                        ),
+                      ],
                       Text(
                         video.title,
                         maxLines: 2,
@@ -498,243 +578,460 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ],
             ),
             const SizedBox(height: 14),
-            SegmentedButton<String>(
-              segments: const [
-                ButtonSegment(
-                  value: 'video',
-                  icon: Icon(Icons.videocam_rounded, size: 18),
-                  label: Text('Video'),
+            if (video.isPhotoOnly) ...[
+              _buildSinglePhotoSection(context, video, video.postItems.first),
+            ] else if (video.isCarousel) ...[
+              _buildCarouselSection(context, video),
+            ] else ...[
+              SegmentedButton<String>(
+                segments: const [
+                  ButtonSegment(
+                    value: 'video',
+                    icon: Icon(Icons.videocam_rounded, size: 18),
+                    label: Text('Video'),
+                  ),
+                  ButtonSegment(
+                    value: 'audio',
+                    icon: Icon(Icons.music_note_rounded, size: 18),
+                    label: Text('Audio'),
+                  ),
+                ],
+                selected: {_selectedKind},
+                onSelectionChanged: (set) {
+                  setState(() => _selectedKind = set.first);
+                },
+              ),
+              if (video.audioTracks.length > 1) ...[
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Icon(Icons.translate_rounded, size: 15, color: c.ink),
+                    const SizedBox(width: 6),
+                    Text(
+                      'Audio Language',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: c.ink,
+                      ),
+                    ),
+                  ],
                 ),
-                ButtonSegment(
-                  value: 'audio',
-                  icon: Icon(Icons.music_note_rounded, size: 18),
-                  label: Text('Audio'),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: video.audioTracks.map((track) {
+                    final selected = selectedTrack?.trackKey == track.trackKey;
+                    final locked = !isPro && !track.isOriginal;
+                    return ChoiceChip(
+                      label: Text(locked ? '${track.label} 🔒' : track.label),
+                      selected: selected,
+                      onSelected: (_) {
+                        if (locked) {
+                          _openProUpgrade();
+                          return;
+                        }
+                        setState(() => _selectedAudioTrackKey = track.trackKey);
+                      },
+                    );
+                  }).toList(),
                 ),
               ],
-              selected: {_selectedKind},
-              onSelectionChanged: (set) {
-                setState(() => _selectedKind = set.first);
-              },
-            ),
-            if (video.audioTracks.length > 1) ...[
               const SizedBox(height: 14),
-              Row(
-                children: [
-                  Icon(Icons.translate_rounded, size: 15, color: c.ink),
-                  const SizedBox(width: 6),
+              if (_selectedKind == 'video') ...[
+                Text(
+                  'Video Quality',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: c.ink,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: resolutionChips.map((res) {
+                    final available = availableResolutions.contains(res);
+                    final selected = available && _selectedResolution == res;
+                    final locked =
+                        available && !video.isSocialMedia && !isPro && res >= 1440;
+                    final baseLabel = Formatters.resolutionLabel(res);
+                    return ChoiceChip(
+                      label: Text(locked ? '$baseLabel 🔒' : baseLabel),
+                      selected: selected,
+                      onSelected: available
+                          ? (_) {
+                              if (locked) {
+                                _openProUpgrade();
+                                return;
+                              }
+                              setState(() {
+                                _selectedResolution = res;
+                                _selectedVideoFormat =
+                                    _pickBestVideoFormat(video, res);
+                              });
+                            }
+                          : null,
+                    );
+                  }).toList(),
+                ),
+                if (!video.isSocialMedia || formatsAtRes.length > 1) ...[
+                  const SizedBox(height: 12),
                   Text(
-                    'Audio Language',
+                    'Format',
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
                       color: c.ink,
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    children: ['MP4', 'WebM'].map((fmt) {
+                      final available = formatsAtRes.contains(fmt);
+                      final selected = available && _selectedVideoFormat == fmt;
+                      return ChoiceChip(
+                        label: Text(
+                          fmt == 'WebM' &&
+                                  _selectedResolution >= 1440 &&
+                                  !formatsAtRes.contains('MP4')
+                              ? 'WebM (VP9 High-Res)'
+                              : fmt,
+                        ),
+                        selected: selected,
+                        onSelected: available
+                            ? (_) => setState(() => _selectedVideoFormat = fmt)
+                            : null,
+                      );
+                    }).toList(),
+                  ),
                 ],
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: video.audioTracks.map((track) {
-                  final selected = selectedTrack?.trackKey == track.trackKey;
-                  final locked = !isPro && !track.isOriginal;
-                  return ChoiceChip(
-                    label: Text(locked ? '${track.label} 🔒' : track.label),
-                    selected: selected,
-                    onSelected: (_) {
-                      if (locked) {
-                        _openProUpgrade();
-                        return;
-                      }
-                      setState(() => _selectedAudioTrackKey = track.trackKey);
-                    },
-                  );
-                }).toList(),
-              ),
-            ],
-            const SizedBox(height: 14),
-            if (_selectedKind == 'video') ...[
-              Text(
-                'Video Quality',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: c.ink,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: AppConstants.standardVideoResolutions.map((res) {
-                  final available = availableResolutions.contains(res);
-                  final selected = available && _selectedResolution == res;
-                  final locked = available && !isPro && res >= 1440;
-                  final baseLabel = Formatters.resolutionLabel(res);
-                  return ChoiceChip(
-                    label: Text(locked ? '$baseLabel 🔒' : baseLabel),
-                    selected: selected,
-                    onSelected: available
-                        ? (_) {
-                            if (locked) {
-                              _openProUpgrade();
-                              return;
-                            }
-                            setState(() {
-                              _selectedResolution = res;
-                              _selectedVideoFormat =
-                                  _pickBestVideoFormat(video, res);
-                            });
-                          }
-                        : null,
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Format',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: c.ink,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                children: ['MP4', 'WebM'].map((fmt) {
-                  final available = formatsAtRes.contains(fmt);
-                  final selected = available && _selectedVideoFormat == fmt;
-                  return ChoiceChip(
-                    label: Text(
-                      fmt == 'WebM' &&
-                              _selectedResolution >= 1440 &&
-                              !formatsAtRes.contains('MP4')
-                          ? 'WebM (VP9 High-Res)'
-                          : fmt,
-                    ),
-                    selected: selected,
-                    onSelected: available
-                        ? (_) => setState(() => _selectedVideoFormat = fmt)
-                        : null,
-                  );
-                }).toList(),
-              ),
-              if (selectedVideoOpt != null) ...[
-                const SizedBox(height: 12),
-                Builder(builder: (_) {
-                  final trackAudioBytes = selectedTrack != null
-                      ? selectedTrack.bytesForVideoContainer(selectedVideoOpt.format)
-                      : 0;
-                  final displayBytes = (selectedTrack != null &&
-                          selectedVideoOpt.videoSizeBytes > 0 &&
-                          trackAudioBytes > 0)
-                      ? selectedVideoOpt.videoSizeBytes + trackAudioBytes
-                      : selectedVideoOpt.estimatedBytes;
-                  return _StreamSummaryBox(
-                    title:
-                        '${selectedVideoOpt.qualityLabel}$trackSuffix • ${selectedVideoOpt.format}',
-                    subtitle:
-                        'Codec: ${selectedVideoOpt.codec.toUpperCase()} • ${selectedVideoOpt.fps} fps${selectedVideoOpt.needsMuxing ? ' • Auto-Muxed' : ''}',
-                    sizeText: Formatters.bytes(
-                      displayBytes,
-                      estimated: selectedVideoOpt.isEstimatedSize,
-                    ),
-                  );
-                }),
-              ],
-            ] else ...[
-              Text(
-                'Audio Format',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: c.ink,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: ['MP3', 'M4A', 'OPUS'].map((fmt) {
-                  final available = availableAudioFormats.contains(fmt);
-                  final selected = available && _selectedAudioFormat == fmt;
-                  return ChoiceChip(
-                    label: Text(fmt == 'OPUS' ? 'OPUS (WebM)' : fmt),
-                    selected: selected,
-                    onSelected: available
-                        ? (_) {
-                            setState(() {
-                              _selectedAudioFormat = fmt;
-                              _selectedAudioBitrateKbps =
-                                  _pickBestAudioBitrate(video, fmt);
-                            });
-                          }
-                        : null,
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Audio Bitrate',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: c.ink,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: audioOptionsForFmt.map((opt) {
-                  final selected = selectedAudioOpt == opt;
-                  return ChoiceChip(
-                    label: Text(opt.qualityLabel),
-                    selected: selected,
-                    onSelected: (_) => setState(
-                      () => _selectedAudioBitrateKbps = opt.bitrateKbps,
-                    ),
-                  );
-                }).toList(),
-              ),
-              if (selectedAudioOpt != null) ...[
-                const SizedBox(height: 12),
-                _StreamSummaryBox(
-                  title:
-                      '${selectedAudioOpt.format} • ${selectedAudioOpt.qualityLabel}$trackSuffix',
-                  subtitle: selectedAudioOpt.needsTranscode
-                      ? 'Includes ID3 tags & cover art • ${selectedAudioOpt.codec}'
-                      : 'Direct native audio • ${selectedAudioOpt.codec.toUpperCase()}',
-                  sizeText: Formatters.bytes(
-                    selectedAudioOpt.estimatedBytes,
-                    estimated: selectedAudioOpt.isEstimatedSize,
+                if (selectedVideoOpt != null) ...[
+                  const SizedBox(height: 12),
+                  Builder(builder: (_) {
+                    final trackAudioBytes = selectedTrack != null
+                        ? selectedTrack.bytesForVideoContainer(selectedVideoOpt.format)
+                        : 0;
+                    final displayBytes = (selectedTrack != null &&
+                            selectedVideoOpt.videoSizeBytes > 0 &&
+                            trackAudioBytes > 0)
+                        ? selectedVideoOpt.videoSizeBytes + trackAudioBytes
+                        : selectedVideoOpt.estimatedBytes;
+                    return _StreamSummaryBox(
+                      title:
+                          '${selectedVideoOpt.qualityLabel}$trackSuffix • ${selectedVideoOpt.format}',
+                      subtitle:
+                          'Codec: ${selectedVideoOpt.codec.toUpperCase()} • ${selectedVideoOpt.fps} fps${selectedVideoOpt.needsMuxing ? ' • Auto-Muxed' : ''}',
+                      sizeText: Formatters.bytes(
+                        displayBytes,
+                        estimated: selectedVideoOpt.isEstimatedSize,
+                      ),
+                    );
+                  }),
+                ],
+              ] else ...[
+                Text(
+                  'Audio Format',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: c.ink,
                   ),
                 ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: (video.isSocialMedia && !availableAudioFormats.contains('M4A') && !availableAudioFormats.contains('OPUS')
+                          ? ['MP3']
+                          : ['MP3', 'M4A', 'OPUS'])
+                      .map((fmt) {
+                    final available = availableAudioFormats.contains(fmt);
+                    final selected = available && _selectedAudioFormat == fmt;
+                    return ChoiceChip(
+                      label: Text(fmt == 'OPUS' ? 'OPUS (WebM)' : fmt),
+                      selected: selected,
+                      onSelected: available
+                          ? (_) {
+                              setState(() {
+                                _selectedAudioFormat = fmt;
+                                _selectedAudioBitrateKbps =
+                                    _pickBestAudioBitrate(video, fmt);
+                              });
+                            }
+                          : null,
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Audio Bitrate',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: c.ink,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: audioOptionsForFmt.map((opt) {
+                    final selected = selectedAudioOpt == opt;
+                    return ChoiceChip(
+                      label: Text(opt.qualityLabel),
+                      selected: selected,
+                      onSelected: (_) => setState(
+                        () => _selectedAudioBitrateKbps = opt.bitrateKbps,
+                      ),
+                    );
+                  }).toList(),
+                ),
+                if (selectedAudioOpt != null) ...[
+                  const SizedBox(height: 12),
+                  _StreamSummaryBox(
+                    title:
+                        '${selectedAudioOpt.format} • ${selectedAudioOpt.qualityLabel}$trackSuffix',
+                    subtitle: selectedAudioOpt.needsTranscode
+                        ? 'Includes ID3 tags & cover art • ${selectedAudioOpt.codec}'
+                        : 'Direct native audio • ${selectedAudioOpt.codec.toUpperCase()}',
+                    sizeText: Formatters.bytes(
+                      selectedAudioOpt.estimatedBytes,
+                      estimated: selectedAudioOpt.isEstimatedSize,
+                    ),
+                  ),
+                ],
               ],
-            ],
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              onPressed: (_selectedKind == 'video'
-                      ? selectedVideoOpt == null
-                      : selectedAudioOpt == null)
-                  ? null
-                  : () => _startDownload(video),
-              icon: const Icon(Icons.download_rounded, size: 19),
-              label: Text(
-                _selectedKind == 'video'
-                    ? (selectedVideoOpt == null
-                        ? 'Unavailable'
-                        : 'Download ${selectedVideoOpt.qualityLabel} (${selectedVideoOpt.format})$trackSuffix')
-                    : (selectedAudioOpt == null
-                        ? 'Unavailable'
-                        : 'Download ${selectedAudioOpt.format} (${selectedAudioOpt.qualityLabel})$trackSuffix'),
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: (_selectedKind == 'video'
+                        ? selectedVideoOpt == null
+                        : selectedAudioOpt == null)
+                    ? null
+                    : () => _startDownload(video),
+                icon: const Icon(Icons.download_rounded, size: 19),
+                label: Text(
+                  _selectedKind == 'video'
+                      ? (selectedVideoOpt == null
+                          ? 'Unavailable'
+                          : 'Download ${selectedVideoOpt.qualityLabel} (${selectedVideoOpt.format})$trackSuffix')
+                      : (selectedAudioOpt == null
+                          ? 'Unavailable'
+                          : 'Download ${selectedAudioOpt.format} (${selectedAudioOpt.qualityLabel})$trackSuffix'),
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildSinglePhotoSection(
+    BuildContext context,
+    AnalyzedVideo post,
+    PostMediaItem photo,
+  ) {
+    final c = context.ytColors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: Container(
+            constraints: const BoxConstraints(maxHeight: 240),
+            color: c.softSurface,
+            child: Image.network(
+              photo.url,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => Container(
+                height: 120,
+                alignment: Alignment.center,
+                child: Icon(Icons.photo_rounded, size: 36, color: c.muted),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        _StreamSummaryBox(
+          title: '${photo.qualityLabel} • ${photo.format}',
+          subtitle: 'Saves cleanly into Download/YT Flow/Images',
+          sizeText: photo.format,
+        ),
+        const SizedBox(height: 14),
+        FilledButton.icon(
+          onPressed: () => _downloadCarouselSlides(post, [photo]),
+          icon: const Icon(Icons.download_rounded, size: 19),
+          label: Text('Download Photo (${photo.format})'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCarouselSection(BuildContext context, AnalyzedVideo post) {
+    final c = context.ytColors;
+    final items = post.postItems;
+    final allSelected =
+        _selectedSlideIndices.length == items.length && items.isNotEmpty;
+    final chosenSlides = items
+        .asMap()
+        .entries
+        .where((e) => _selectedSlideIndices.contains(e.key))
+        .map((e) => e.value)
+        .toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              'Carousel Post (${_selectedSlideIndices.length}/${items.length} selected)',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: c.ink,
+              ),
+            ),
+            TextButton(
+              onPressed: () {
+                setState(() {
+                  if (allSelected) {
+                    _selectedSlideIndices.clear();
+                  } else {
+                    _selectedSlideIndices
+                      ..clear()
+                      ..addAll(List.generate(items.length, (i) => i));
+                  }
+                });
+              },
+              child: Text(allSelected ? 'Deselect All' : 'Select All'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        SizedBox(
+          height: 138,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: items.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 10),
+            itemBuilder: (context, idx) {
+              final slide = items[idx];
+              final selected = _selectedSlideIndices.contains(idx);
+              final thumb = slide.thumbnailUrl.isNotEmpty
+                  ? slide.thumbnailUrl
+                  : slide.url;
+              return InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () {
+                  setState(() {
+                    if (selected) {
+                      _selectedSlideIndices.remove(idx);
+                    } else {
+                      _selectedSlideIndices.add(idx);
+                    }
+                  });
+                },
+                child: Container(
+                  width: 112,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: selected ? c.ink : c.cardBorder,
+                      width: selected ? 2 : 1,
+                    ),
+                    color: c.softSurface,
+                  ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: thumb.isNotEmpty
+                            ? Image.network(
+                                thumb,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => Icon(
+                                  slide.isVideo
+                                      ? Icons.videocam_rounded
+                                      : Icons.image_rounded,
+                                  color: c.muted,
+                                ),
+                              )
+                            : Icon(
+                                slide.isVideo
+                                    ? Icons.videocam_rounded
+                                    : Icons.image_rounded,
+                                color: c.muted,
+                              ),
+                      ),
+                      Positioned(
+                        left: 6,
+                        top: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.72),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            '${idx + 1} • ${slide.isVideo ? 'MP4' : slide.format}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: 6,
+                        bottom: 6,
+                        child: Container(
+                          width: 24,
+                          height: 24,
+                          decoration: BoxDecoration(
+                            color: selected ? c.ink : Colors.black54,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white, width: 1.5),
+                          ),
+                          child: selected
+                              ? Icon(
+                                  Icons.check_rounded,
+                                  size: 15,
+                                  color: Theme.of(context).colorScheme.surface,
+                                )
+                              : null,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 14),
+        FilledButton.icon(
+          onPressed: chosenSlides.isEmpty
+              ? null
+              : () => _downloadCarouselSlides(post, chosenSlides),
+          icon: const Icon(Icons.download_rounded, size: 19),
+          label: Text(
+            chosenSlides.isEmpty
+                ? 'Select Slides to Download'
+                : 'Download Selected (${chosenSlides.length})',
+          ),
+        ),
+      ],
     );
   }
 
@@ -771,7 +1068,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             icon: Icons.download_done_rounded,
             title: 'No Downloads Yet',
             subtitle:
-                'Paste a link above or tap Share -> YT Flow inside YouTube to download in background.',
+                'Paste a YouTube, Instagram, or Facebook link above — or tap Share -> YT Flow inside those apps.',
           )
         else
           ListView.separated(
@@ -784,6 +1081,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               return DownloadItemTile(
                 item: item,
                 onOpen: () async {
+                  if (item.isImage) {
+                    await showDownloadedImagePreview(context, ref, item);
+                    return;
+                  }
                   final completedAll = ref
                       .read(downloadsProvider)
                       .where((d) => d.status == DownloadStatus.completed)

@@ -195,12 +195,14 @@ class DownloadItemTile extends StatelessWidget {
                     TextButton.icon(
                       onPressed: onOpen,
                       icon: Icon(
-                        item.isAudio
-                            ? Icons.music_note_rounded
-                            : Icons.play_circle_outline_rounded,
+                        item.isImage
+                            ? Icons.image_rounded
+                            : (item.isAudio
+                                ? Icons.music_note_rounded
+                                : Icons.play_circle_outline_rounded),
                         size: 17,
                       ),
-                      label: const Text('Play'),
+                      label: Text(item.isImage ? 'View' : 'Play'),
                     ),
                     TextButton.icon(
                       onPressed: onShare,
@@ -267,13 +269,21 @@ class _ThumbnailBox extends StatelessWidget {
                 item.thumbnailUrl,
                 fit: BoxFit.cover,
                 errorBuilder: (_, _, _) => Icon(
-                  item.isVideo ? Icons.movie_rounded : Icons.music_note_rounded,
+                  item.isImage
+                      ? Icons.image_rounded
+                      : (item.isVideo
+                          ? Icons.movie_rounded
+                          : Icons.music_note_rounded),
                   color: c.muted,
                 ),
               )
             else
               Icon(
-                item.isVideo ? Icons.movie_rounded : Icons.music_note_rounded,
+                item.isImage
+                    ? Icons.image_rounded
+                    : (item.isVideo
+                        ? Icons.movie_rounded
+                        : Icons.music_note_rounded),
                 color: c.muted,
               ),
             Positioned(
@@ -286,7 +296,11 @@ class _ThumbnailBox extends StatelessWidget {
                   borderRadius: BorderRadius.circular(5),
                 ),
                 child: Icon(
-                  item.isVideo ? Icons.videocam_rounded : Icons.headphones_rounded,
+                  item.isImage
+                      ? Icons.photo_camera_rounded
+                      : (item.isVideo
+                          ? Icons.videocam_rounded
+                          : Icons.headphones_rounded),
                   size: 12,
                   color: Colors.white,
                 ),

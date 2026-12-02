@@ -76,6 +76,7 @@ class ShareSheetActivity : Activity() {
     private lateinit var thumbView: ImageView
     private lateinit var titleText: TextView
     private lateinit var subtitleText: TextView
+    private lateinit var toggleRow: LinearLayout
     private lateinit var videoTabBtn: Button
     private lateinit var audioTabBtn: Button
     private lateinit var trackSectionLabel: TextView
@@ -97,6 +98,7 @@ class ShareSheetActivity : Activity() {
     private var audioOptions: List<Map<String, Any?>> = emptyList()
     private var audioTracks: List<Map<String, Any?>> = emptyList()
     private var playlistItems: List<Map<String, Any?>> = emptyList()
+    private var postItems: List<Map<String, Any?>> = emptyList()
     private val selectedPlaylistIndices = LinkedHashSet<Int>()
     private var selectedVideoIdx = 0
     private var selectedAudioIdx = 0
@@ -142,7 +144,7 @@ class ShareSheetActivity : Activity() {
     private fun handleIncomingIntent(incoming: Intent?) {
         val sharedUrl = extractSharedUrl(incoming)
         if (sharedUrl.isNullOrBlank()) {
-            Toast.makeText(this, "No valid YouTube link found", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "No supported link found", Toast.LENGTH_SHORT).show()
             finish()
             return
         }
@@ -413,7 +415,7 @@ class ShareSheetActivity : Activity() {
         )
 
         // Video / Audio toggle row
-        val toggleRow = LinearLayout(this).apply {
+        toggleRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(14), 0, dp(10))
         }
@@ -587,26 +589,53 @@ class ShareSheetActivity : Activity() {
                 }
                 val kind = result["kind"] as? String
                 if (kind == "video") {
-                    analyzedKind = "video"
                     pageUrl = (result["url"] as? String) ?: url
                     mediaTitle = (result["title"] as? String) ?: "YT Flow Video"
                     mediaUploader = (result["uploader"] as? String) ?: "Unknown"
                     mediaThumbUrl = (result["thumbnailUrl"] as? String) ?: ""
                     val dur = (result["durationSeconds"] as? Number)?.toLong() ?: 0L
+                    val platform = (result["platform"] as? String) ?: "youtube"
+                    val subType = (result["mediaSubType"] as? String) ?: "video"
                     @Suppress("UNCHECKED_CAST")
                     videoOptions = (result["videoOptions"] as? List<Map<String, Any?>>) ?: emptyList()
                     @Suppress("UNCHECKED_CAST")
                     audioOptions = (result["audioOptions"] as? List<Map<String, Any?>>) ?: emptyList()
                     @Suppress("UNCHECKED_CAST")
                     audioTracks = (result["audioTracks"] as? List<Map<String, Any?>>) ?: emptyList()
+                    @Suppress("UNCHECKED_CAST")
+                    postItems = (result["postItems"] as? List<Map<String, Any?>>) ?: emptyList()
                     selectedTrackIdx = 0
                     playlistItems = emptyList()
                     selectedPlaylistIndices.clear()
 
-                    pickDefaultSelections()
-                    titleText.text = mediaTitle
-                    subtitleText.text = "$mediaUploader • ${formatDuration(dur)}"
+                    if ((subType == "carousel" || (videoOptions.isEmpty() && postItems.size > 1)) &&
+                        postItems.isNotEmpty()
+                    ) {
+                        analyzedKind = "carousel"
+                        for (i in postItems.indices) {
+                            selectedPlaylistIndices.add(i)
+                        }
+                        val sub = "${postItems.size} items • ${platform.replaceFirstChar { it.uppercase() }}"
+                        subtitleText.text = "$mediaUploader • $sub"
+                    } else if (videoOptions.isEmpty() && postItems.isNotEmpty()) {
+                        analyzedKind = "photo"
+                        val itemFmt = (postItems.first()["format"] as? String) ?: "JPG"
+                        val label = "${platform.replaceFirstChar { it.uppercase() }} Photo • $itemFmt"
+                        subtitleText.text = "$mediaUploader • $label"
+                    } else {
+                        analyzedKind = "video"
+                        pickDefaultSelections()
+                        val rightMeta = if (dur > 0L) {
+                            formatDuration(dur)
+                        } else {
+                            val platLabel = platform.replaceFirstChar { it.uppercase() }
+                            val typeLabel = subType.replaceFirstChar { it.uppercase() }
+                            "$platLabel $typeLabel"
+                        }
+                        subtitleText.text = "$mediaUploader • $rightMeta"
+                    }
                     loadThumbnailAsync(mediaThumbUrl)
+                    titleText.text = mediaTitle
                     showContent()
                 } else if (kind == "playlist") {
                     analyzedKind = "playlist"
@@ -616,6 +645,7 @@ class ShareSheetActivity : Activity() {
                     mediaThumbUrl = (result["thumbnailUrl"] as? String) ?: ""
                     @Suppress("UNCHECKED_CAST")
                     playlistItems = (result["items"] as? List<Map<String, Any?>>) ?: emptyList()
+                    postItems = emptyList()
                     audioTracks = emptyList()
                     selectedPlaylistIndices.clear()
                     for (i in playlistItems.indices) {
@@ -701,16 +731,41 @@ class ShareSheetActivity : Activity() {
         trackChipsRow.removeAllViews()
         playlistContainer.removeAllViews()
 
-        if (analyzedKind == "playlist") {
+        if (analyzedKind == "photo") {
+            toggleRow.visibility = View.GONE
+            trackSectionLabel.visibility = View.GONE
+            trackChipsScroll.visibility = View.GONE
+            playlistContainer.visibility = View.GONE
+            val photo = postItems.firstOrNull()
+            if (photo != null) {
+                val fmt = (photo["format"] as? String) ?: "JPG"
+                val qLabel = (photo["qualityLabel"] as? String) ?: "HD Photo"
+                chipsRow.addView(createChip("$qLabel • $fmt", true) {})
+                summaryText.text = "Saves cleanly to Download/YT Flow/Images"
+                downloadBtn.text = "Download Photo ($fmt)"
+                downloadBtn.isEnabled = true
+            } else {
+                summaryText.text = "Photo unavailable"
+                downloadBtn.isEnabled = false
+            }
+            return
+        }
+
+        if (analyzedKind == "playlist" || analyzedKind == "carousel") {
+            val isCarousel = analyzedKind == "carousel"
+            toggleRow.visibility = if (isCarousel) View.GONE else View.VISIBLE
             trackSectionLabel.visibility = View.GONE
             trackChipsScroll.visibility = View.GONE
             playlistContainer.visibility = View.VISIBLE
 
+            val activeItems = if (isCarousel) postItems else playlistItems
+            val requiresPro = !isCarousel && !isProActive
+
             val info = TextView(this).apply {
-                text = if (selectedKind == "video") {
-                    "Batch preset: ${prefs.defaultVideoRes}p ${prefs.defaultVideoFormat}"
-                } else {
-                    "Batch preset: ${prefs.defaultAudioFormat} (${prefs.defaultAudioBitrate} kbps)"
+                text = when {
+                    isCarousel -> "Select slides to save into Images / Video"
+                    selectedKind == "video" -> "Batch preset: ${prefs.defaultVideoRes}p ${prefs.defaultVideoFormat}"
+                    else -> "Batch preset: ${prefs.defaultAudioFormat} (${prefs.defaultAudioBitrate} kbps)"
                 }
                 setTextColor(inkColor)
                 textSize = 13f
@@ -729,14 +784,14 @@ class ShareSheetActivity : Activity() {
                 setPadding(0, dp(2), 0, dp(6))
             }
             val countLabel = TextView(this).apply {
-                text = "${selectedPlaylistIndices.size} of ${playlistItems.size} selected"
+                text = "${selectedPlaylistIndices.size} of ${activeItems.size} selected"
                 setTextColor(mutedColor)
                 textSize = 12.5f
                 typeface = Typeface.DEFAULT_BOLD
             }
             val toggleAllBtn = TextView(this).apply {
-                val allChecked = selectedPlaylistIndices.size == playlistItems.size &&
-                    playlistItems.isNotEmpty()
+                val allChecked = selectedPlaylistIndices.size == activeItems.size &&
+                    activeItems.isNotEmpty()
                 text = if (allChecked) "Deselect All" else "Select All"
                 setTextColor(inkColor)
                 textSize = 12.5f
@@ -746,7 +801,7 @@ class ShareSheetActivity : Activity() {
                     if (allChecked) {
                         selectedPlaylistIndices.clear()
                     } else {
-                        for (i in playlistItems.indices) selectedPlaylistIndices.add(i)
+                        for (i in activeItems.indices) selectedPlaylistIndices.add(i)
                     }
                     refreshOptionChips()
                 }
@@ -764,7 +819,7 @@ class ShareSheetActivity : Activity() {
             val itemsCol = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
             }
-            playlistItems.forEachIndexed { idx, item ->
+            activeItems.forEachIndexed { idx, item ->
                 val rowBox = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -784,13 +839,24 @@ class ShareSheetActivity : Activity() {
                             selectedPlaylistIndices.remove(idx)
                         }
                         countLabel.text =
-                            "${selectedPlaylistIndices.size} of ${playlistItems.size} selected"
-                        downloadBtn.text = "Download Selected (${selectedPlaylistIndices.size})"
+                            "${selectedPlaylistIndices.size} of ${activeItems.size} selected"
+                        downloadBtn.text = if (requiresPro) {
+                            "Unlock Pro • Playlists (${selectedPlaylistIndices.size})"
+                        } else {
+                            "Download Selected (${selectedPlaylistIndices.size})"
+                        }
                         downloadBtn.isEnabled = selectedPlaylistIndices.isNotEmpty()
                     }
                 }
                 val itemTitle = TextView(this).apply {
-                    text = (item["title"] as? String) ?: "Playlist Video"
+                    text = if (isCarousel) {
+                        val mk = (item["mediaKind"] as? String) ?: "image"
+                        val fmt = (item["format"] as? String) ?: "JPG"
+                        val tag = if (mk == "video") "Video ($fmt)" else "Photo ($fmt)"
+                        "Slide ${idx + 1} • $tag"
+                    } else {
+                        (item["title"] as? String) ?: "Playlist Video"
+                    }
                     setTextColor(inkColor)
                     textSize = 13f
                     maxLines = 1
@@ -819,20 +885,21 @@ class ShareSheetActivity : Activity() {
                 ),
             )
 
-            summaryText.text = if (isProActive) {
-                "Queues selected items directly in background"
-            } else {
-                "Batch Playlist downloads require YT Flow Pro"
+            summaryText.text = when {
+                isCarousel -> "Queues selected slides directly into YT Flow folders"
+                isProActive -> "Queues selected items directly in background"
+                else -> "Batch Playlist downloads require YT Flow Pro"
             }
-            downloadBtn.text = if (isProActive) {
-                "Download Selected (${selectedPlaylistIndices.size})"
-            } else {
+            downloadBtn.text = if (requiresPro) {
                 "Unlock Pro • Playlists (${selectedPlaylistIndices.size})"
+            } else {
+                "Download Selected (${selectedPlaylistIndices.size})"
             }
             downloadBtn.isEnabled = selectedPlaylistIndices.isNotEmpty()
             return
         }
 
+        toggleRow.visibility = View.VISIBLE
         playlistContainer.visibility = View.GONE
         if (audioTracks.size > 1) {
             trackSectionLabel.visibility = View.VISIBLE
@@ -994,10 +1061,11 @@ class ShareSheetActivity : Activity() {
             }
         }
         ensurePermissionsThen {
-            if (analyzedKind == "playlist") {
-                enqueuePlaylistAndClose()
-            } else {
-                enqueueSingleAndClose()
+            when (analyzedKind) {
+                "playlist" -> enqueuePlaylistAndClose()
+                "carousel" -> enqueueCarouselAndClose(selectedPlaylistIndices.toList().sorted())
+                "photo" -> enqueueCarouselAndClose(listOf(0))
+                else -> enqueueSingleAndClose()
             }
         }
     }
@@ -1183,6 +1251,58 @@ class ShareSheetActivity : Activity() {
         Toast.makeText(
             this,
             "Queued $queuedCount items in background",
+            Toast.LENGTH_SHORT,
+        ).show()
+        finish()
+    }
+
+    private fun enqueueCarouselAndClose(indices: List<Int>) {
+        val baseNow = System.currentTimeMillis()
+        var queuedCount = 0
+        for (slideIdx in indices) {
+            val item = postItems.getOrNull(slideIdx) ?: continue
+            val mk = (item["mediaKind"] as? String) ?: "image"
+            val fmt = (item["format"] as? String) ?: if (mk == "video") "MP4" else "JPG"
+            val mime = when {
+                mk == "video" -> "video/mp4"
+                fmt.equals("PNG", true) -> "image/png"
+                fmt.equals("WEBP", true) -> "image/webp"
+                else -> "image/jpeg"
+            }
+            val itemTitle = if (postItems.size > 1) {
+                "$mediaTitle • Slide ${slideIdx + 1}"
+            } else {
+                mediaTitle
+            }
+            val spec = DownloadTaskSpec(
+                id = UUID.randomUUID().toString(),
+                title = itemTitle,
+                uploader = mediaUploader,
+                pageUrl = pageUrl,
+                thumbnailUrl = (item["thumbnailUrl"] as? String) ?: mediaThumbUrl,
+                mediaKind = mk,
+                format = fmt,
+                qualityLabel = (item["qualityLabel"] as? String) ?: "HD",
+                resolution = (item["resolution"] as? Number)?.toInt() ?: 0,
+                bitrateKbps = 0,
+                videoUrl = (item["url"] as? String) ?: "",
+                audioUrl = (item["audioUrl"] as? String) ?: "",
+                needsMuxing = (item["needsMuxing"] as? Boolean) ?: false,
+                needsTranscode = false,
+                videoItag = -1,
+                audioItag = -1,
+                expectedBytes = 0L,
+                locationMode = prefs.locationMode,
+                wifiOnly = prefs.wifiOnly,
+                notificationsEnabled = prefs.notificationsEnabled,
+                audioTrackKey = "social_slide:$slideIdx",
+            )
+            dispatchSpec(spec, mime, baseNow + queuedCount)
+            queuedCount++
+        }
+        Toast.makeText(
+            this,
+            if (queuedCount > 1) "Queued $queuedCount items in background" else "Downloading in background...",
             Toast.LENGTH_SHORT,
         ).show()
         finish()

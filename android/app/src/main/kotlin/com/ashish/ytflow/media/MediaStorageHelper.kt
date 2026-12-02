@@ -33,13 +33,65 @@ object MediaStorageHelper {
         return if (base.length > maxLen) base.substring(0, maxLen).trim() else base
     }
 
+    fun detectImageFormat(
+        file: File,
+        fallbackExt: String = "jpg",
+        fallbackMime: String = "image/jpeg",
+    ): Pair<String, String> {
+        return try {
+            val header = ByteArray(12)
+            val read = FileInputStream(file).use { it.read(header) }
+            when {
+                read >= 3 &&
+                    header[0] == 0xFF.toByte() &&
+                    header[1] == 0xD8.toByte() &&
+                    header[2] == 0xFF.toByte() -> Pair("jpg", "image/jpeg")
+                read >= 8 &&
+                    header[0] == 0x89.toByte() &&
+                    header[1] == 0x50.toByte() &&
+                    header[2] == 0x4E.toByte() &&
+                    header[3] == 0x47.toByte() -> Pair("png", "image/png")
+                read >= 12 &&
+                    header[0] == 0x52.toByte() &&
+                    header[1] == 0x49.toByte() &&
+                    header[2] == 0x46.toByte() &&
+                    header[3] == 0x46.toByte() &&
+                    header[8] == 0x57.toByte() &&
+                    header[9] == 0x45.toByte() &&
+                    header[10] == 0x42.toByte() &&
+                    header[11] == 0x50.toByte() -> Pair("webp", "image/webp")
+                else -> Pair(fallbackExt, fallbackMime)
+            }
+        } catch (_: Exception) {
+            Pair(fallbackExt, fallbackMime)
+        }
+    }
+
+    fun readImageBytes(context: Context, uriOrPath: String, maxBytes: Int = 24 * 1024 * 1024): ByteArray? {
+        if (uriOrPath.isBlank()) return null
+        return try {
+            val stream = if (uriOrPath.startsWith("content://")) {
+                context.contentResolver.openInputStream(Uri.parse(uriOrPath))
+            } else {
+                val f = File(uriOrPath)
+                if (f.exists() && f.length() <= maxBytes) FileInputStream(f) else null
+            } ?: return null
+            stream.use { input ->
+                val buffer = input.readBytes()
+                if (buffer.size <= maxBytes) buffer else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun saveCompletedFile(
         context: Context,
         sourceFile: File,
         title: String,
         extension: String,
         mimeType: String,
-        isVideo: Boolean,
+        mediaKind: String,
         locationMode: String,
         artist: String? = null,
         album: String? = null,
@@ -47,9 +99,15 @@ object MediaStorageHelper {
         val cleanTitle = sanitizeFileName(title)
         val uniqueSuffix = (System.currentTimeMillis() % 100000).toString()
         val fileName = "$cleanTitle ($uniqueSuffix).$extension"
+        val isVideo = mediaKind == "video"
+        val isImage = mediaKind == "image"
 
         if (locationMode == "app_private") {
-            val subDir = if (isVideo) "videos" else "audio"
+            val subDir = when {
+                isVideo -> "videos"
+                isImage -> "images"
+                else -> "audio"
+            }
             val destDir = File(context.getExternalFilesDir(null) ?: context.filesDir, "YTFlow/$subDir")
             destDir.mkdirs()
             val destFile = File(destDir, fileName)
@@ -67,7 +125,11 @@ object MediaStorageHelper {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = context.contentResolver
-            val subFolder = if (isVideo) "Video" else "Music"
+            val subFolder = when {
+                isVideo -> "Video"
+                isImage -> "Images"
+                else -> "Music"
+            }
             val (collection, relPath) = when {
                 locationMode == "downloads" -> Pair(
                     MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
@@ -76,6 +138,10 @@ object MediaStorageHelper {
                 isVideo -> Pair(
                     MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
                     "${Environment.DIRECTORY_MOVIES}/$APP_FOLDER",
+                )
+                isImage -> Pair(
+                    MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+                    "${Environment.DIRECTORY_PICTURES}/$APP_FOLDER",
                 )
                 else -> Pair(
                     MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
@@ -88,7 +154,7 @@ object MediaStorageHelper {
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
                 put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
-                if (!isVideo && locationMode != "downloads") {
+                if (!isVideo && !isImage && locationMode != "downloads") {
                     put(
                         MediaStore.Audio.Media.TITLE,
                         title.trim().takeIf { it.isNotEmpty() } ?: cleanTitle,
@@ -141,12 +207,20 @@ object MediaStorageHelper {
                 isVideo -> Environment.getExternalStoragePublicDirectory(
                     Environment.DIRECTORY_MOVIES,
                 )
+                isImage -> Environment.getExternalStoragePublicDirectory(
+                    Environment.DIRECTORY_PICTURES,
+                )
                 else -> Environment.getExternalStoragePublicDirectory(
                     Environment.DIRECTORY_MUSIC,
                 )
             }
+            val subFolder = when {
+                isVideo -> "Video"
+                isImage -> "Images"
+                else -> "Music"
+            }
             val destDir = if (locationMode == "downloads") {
-                File(baseDir, "$APP_FOLDER/${if (isVideo) "Video" else "Music"}")
+                File(baseDir, "$APP_FOLDER/$subFolder")
             } else {
                 File(baseDir, APP_FOLDER)
             }

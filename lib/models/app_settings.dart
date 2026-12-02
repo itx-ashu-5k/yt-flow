@@ -5,11 +5,11 @@ enum DownloadLocationOption {
   downloads(
     'downloads',
     'YT Flow Folder (Internal Storage)',
-    'Download/YT Flow/Video & Music folders',
+    'Download/YT Flow/Video, Music & Images',
   ),
   mediaLibrary(
     'media_library',
-    'Movies & Music Folders',
+    'Movies, Music & Pictures Folders',
     'Visible directly in system Gallery & Music folders',
   ),
   appPrivate(

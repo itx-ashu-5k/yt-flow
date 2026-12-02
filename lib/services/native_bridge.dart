@@ -298,4 +298,8 @@ class NativeBridge {
   Future<Uint8List?> getMediaArtwork(String uri) async {
     return await _channel.invokeMethod<Uint8List>('getMediaArtwork', {'uri': uri});
   }
+
+  Future<Uint8List?> readMediaBytes(String uri) async {
+    return await _channel.invokeMethod<Uint8List>('readMediaBytes', {'uri': uri});
+  }
 }

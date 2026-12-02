@@ -98,6 +98,9 @@ class _StorageManagementScreenState
     final audioBytes = completed
         .where((e) => e.isAudio)
         .fold<int>(0, (sum, e) => sum + e.totalBytes);
+    final imageBytes = completed
+        .where((e) => e.isImage)
+        .fold<int>(0, (sum, e) => sum + e.totalBytes);
 
     return Scaffold(
       appBar: AppBar(title: const Text('Storage Management')),
@@ -122,6 +125,8 @@ class _StorageManagementScreenState
                   _StatRow('Downloaded Videos', Formatters.bytes(videoBytes)),
                   const SizedBox(height: 8),
                   _StatRow('Downloaded Audio', Formatters.bytes(audioBytes)),
+                  const SizedBox(height: 8),
+                  _StatRow('Downloaded Images', Formatters.bytes(imageBytes)),
                   const SizedBox(height: 8),
                   _StatRow(
                     'Temp Partial Cache',

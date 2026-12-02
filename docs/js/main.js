@@ -116,7 +116,7 @@
 
       if (ver) {
         const heroVer = document.getElementById('hero-version-text');
-        if (heroVer) heroVer.textContent = `Latest v${ver} • ~20 MB`;
+        if (heroVer) heroVer.textContent = `Latest v${ver} • Under 20 MB`;
         const primaryBtn = document.getElementById('download-apk-btn');
         if (primaryBtn) primaryBtn.href = armUrl;
         const headerBtn = document.getElementById('header-download-btn');
@@ -279,8 +279,8 @@
     if (outputEl) outputEl.textContent = url;
 
     const shareText =
-      `Try YT Flow — 100% Ad-Free YouTube Video & MP3 Downloader APK for Android! ` +
-      `(4K/1080p, @Channels & Batch Playlists, Hindi Dubbed Audio & Built-in Player).\n` +
+      `Try YT Flow — 100% Ad-Free YouTube, Instagram Reels & Facebook Downloader APK (Under 20 MB)! ` +
+      `(YouTube 4K, IG Reels/Photos/Carousels, FB Videos, Hindi Dubbed Audio & 320kbps MP3).\n` +
       `My Referral Code: ${lockedCode}\nDownload APK: ${url}`;
 
     if (waBtn) {
