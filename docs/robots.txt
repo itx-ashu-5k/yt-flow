@@ -1,4 +1,6 @@
 User-agent: *
 Allow: /
+Disallow: /yt-flow/admin/
+Disallow: /admin/
 
 Sitemap: https://itx-ashu-5k.github.io/yt-flow/sitemap.xml

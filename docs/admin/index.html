@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>YT Flow Admin — Zero-Server ECDSA Key Generator</title>
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <link rel="icon" type="image/svg+xml" href="../assets/icon.svg">
+  <link rel="stylesheet" href="../css/style.css">
+  <style>
+    .admin-main {
+      padding: 2rem 0 3.5rem;
+      min-height: calc(100vh - 140px);
+    }
+    .admin-shell {
+      max-width: 960px;
+      margin: 0 auto;
+      display: grid;
+      gap: 1.2rem;
+    }
+    .admin-banner {
+      background: var(--hero-bg);
+      color: var(--hero-fg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.25rem 1.4rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.9rem;
+    }
+    .admin-banner p {
+      margin: 0.25rem 0 0;
+      font-size: 0.88rem;
+      color: color-mix(in srgb, var(--hero-fg) 78%, transparent);
+    }
+    .pill-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.3rem 0.72rem;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      color: var(--ink);
+    }
+    .status-pill.contrast {
+      background: color-mix(in srgb, var(--hero-fg) 14%, transparent);
+      border-color: color-mix(in srgb, var(--hero-fg) 28%, transparent);
+      color: var(--hero-fg);
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.9rem;
+    }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.36rem;
+    }
+    .field label {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .field-hint {
+      font-size: 0.77rem;
+      color: var(--muted);
+    }
+    .textarea {
+      width: 100%;
+      min-height: 92px;
+      padding: 0.75rem 0.9rem;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.83rem;
+      resize: vertical;
+    }
+    .pw-wrap {
+      display: flex;
+      gap: 0.5rem;
+      align-items: center;
+    }
+    .plan-grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0.65rem;
+    }
+    .plan-btn {
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 0.75rem 0.8rem;
+      background: var(--surface);
+      color: var(--ink);
+      cursor: pointer;
+      text-align: left;
+      font-family: inherit;
+    }
+    .plan-btn.active {
+      background: var(--hero-bg);
+      color: var(--hero-fg);
+      border-color: var(--hero-bg);
+    }
+    .token-box {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 0.85rem 0.95rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.8rem;
+      word-break: break-all;
+      line-height: 1.5;
+    }
+    .msg-box {
+      padding: 0.78rem 0.95rem;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      font-size: 0.86rem;
+      font-weight: 600;
+    }
+    .msg-box.error {
+      border-color: #dc2626;
+      color: #dc2626;
+    }
+    [data-theme="dark"] .msg-box.error {
+      color: #f87171;
+      border-color: #ef4444;
+    }
+    .ledger-list {
+      display: grid;
+      gap: 0.65rem;
+    }
+    .ledger-row {
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 0.85rem 1rem;
+      background: var(--surface-soft);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+    }
+    .ledger-meta {
+      min-width: 220px;
+      flex: 1;
+    }
+    .ledger-title {
+      font-size: 0.9rem;
+      font-weight: 700;
+    }
+    .ledger-sub {
+      font-size: 0.79rem;
+      color: var(--muted);
+      margin-top: 0.15rem;
+      word-break: break-word;
+    }
+    .hidden-view[hidden] {
+      display: none !important;
+    }
+    @media (max-width: 720px) {
+      .form-grid, .plan-grid-4 {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="../" class="brand" aria-label="YT Flow Home">
+        <img src="../assets/yt-flow-logo.jpg" alt="YT Flow Logo" class="brand-mark" width="34" height="34">
+        <span>YT Flow Admin</span>
+      </a>
+      <div class="header-actions">
+        <span id="session-timer-pill" class="status-pill hidden-view" hidden>Locked</span>
+        <button type="button" id="lock-now-btn" class="btn btn-secondary btn-sm hidden-view" hidden>Lock Vault</button>
+        <a href="../" class="btn btn-secondary btn-sm">Public Site</a>
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Toggle dark mode">☾</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="admin-main">
+    <div class="container admin-shell">
+      <section class="admin-banner">
+        <div>
+          <span class="status-pill contrast">ZERO-SERVER WEBCRYPTO • P-256</span>
+          <h1 style="margin:0.55rem 0 0;font-size:1.38rem;letter-spacing:-0.02em;">Browser-Local Pro Key Generator (1-Device Lock)</h1>
+          <p>Zero secrets exist on GitHub. Your private key stays PBKDF2 + AES-256-GCM encrypted inside this browser only.</p>
+        </div>
+        <div class="pill-row">
+          <span class="status-pill contrast">Strict YTF-XXXXXXXX Bind</span>
+        </div>
+      </section>
+
+      <div id="crypto-warning" class="msg-box error hidden-view" hidden>
+        WebCrypto API (crypto.subtle) requires HTTPS or http://localhost. Open this page at https://itx-ashu-5k.github.io/yt-flow/admin/ to unlock signing.
+      </div>
+
+      <!-- 1. FIRST-TIME VAULT SETUP VIEW -->
+      <section id="setup-view" class="card hidden-view" hidden>
+        <h2 style="margin:0 0 0.45rem;font-size:1.2rem;">1-Time Browser Vault Setup</h2>
+        <p style="margin:0 0 1rem;color:var(--muted);font-size:0.9rem;">
+          Import your private ECDSA key JSON (<code class="mono">~/.ytflow-keygen/private_key.json</code>) or restore an encrypted <code class="mono">.ytfadmin.json</code> backup. It will be encrypted locally using your Admin Password.
+        </p>
+
+        <div id="setup-error" class="msg-box error hidden-view" hidden style="margin-bottom:0.9rem;"></div>
+
+        <div style="display:grid;gap:0.9rem;">
+          <div class="field">
+            <label for="setup-key-input">Paste <code class="mono">private_key.json</code> or Encrypted Backup JSON</label>
+            <textarea id="setup-key-input" class="textarea" placeholder='{"curve":"P-256","d_hex":"...","qx_hex":"...","qy_hex":"...","public_spki_b64":"MFkw..."}'></textarea>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.5rem;margin-top:0.25rem;">
+              <span id="setup-spki-status" class="field-hint">Waiting for key JSON — verifies against official YT Flow App Public SPKI automatically.</span>
+              <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
+                Choose JSON File
+                <input type="file" id="setup-file-input" accept=".json,application/json" hidden>
+              </label>
+            </div>
+          </div>
+
+          <div id="setup-password-fields" class="form-grid">
+            <div class="field">
+              <label for="setup-pw">Create Admin Password / PIN (min 6 chars)</label>
+              <div class="pw-wrap">
+                <input id="setup-pw" type="password" class="input" autocomplete="new-password" placeholder="Enter strong password or PIN">
+                <button type="button" class="icon-btn toggle-pw-btn" data-target="setup-pw" aria-label="Show password">👁</button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="setup-pw-confirm">Confirm Password / PIN</label>
+              <div class="pw-wrap">
+                <input id="setup-pw-confirm" type="password" class="input" autocomplete="new-password" placeholder="Re-enter password or PIN">
+                <button type="button" class="icon-btn toggle-pw-btn" data-target="setup-pw-confirm" aria-label="Show password">👁</button>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <button type="button" id="setup-save-btn" class="btn btn-primary">Encrypt &amp; Unlock Admin Vault</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. ADMIN LOGIN VIEW -->
+      <section id="login-view" class="card hidden-view" hidden>
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.6rem;margin-bottom:0.85rem;">
+          <div>
+            <h2 style="margin:0;font-size:1.2rem;">Admin Login</h2>
+            <p style="margin:0.25rem 0 0;color:var(--muted);font-size:0.88rem;">Enter your Admin Password to decrypt your local P-256 signing vault in RAM.</p>
+          </div>
+          <span class="status-pill">✓ App SPKI Vault Ready</span>
+        </div>
+
+        <div id="login-error" class="msg-box error hidden-view" hidden style="margin-bottom:0.9rem;"></div>
+
+        <form id="login-form" style="display:grid;gap:0.9rem;max-width:460px;">
+          <div class="field">
+            <label for="login-pw">Admin Password / PIN</label>
+            <div class="pw-wrap">
+              <input id="login-pw" type="password" class="input" autocomplete="current-password" placeholder="Enter Admin Password">
+              <button type="button" class="icon-btn toggle-pw-btn" data-target="login-pw" aria-label="Show password">👁</button>
+            </div>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:0.6rem;">
+            <button type="submit" id="login-submit-btn" class="btn btn-primary">Unlock Key Generator</button>
+            <button type="button" id="reset-vault-btn" class="btn btn-secondary btn-sm">Reset / Replace Browser Vault</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- 3. UNLOCKED ADMIN CONSOLE VIEW -->
+      <section id="console-view" class="admin-shell hidden-view" hidden>
+        <!-- Smart Telegram Paste -->
+        <div class="card">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.6rem;margin-bottom:0.6rem;">
+            <h2 style="margin:0;font-size:1.05rem;">Quick Parse Telegram Payment Message</h2>
+            <button type="button" id="parse-tg-btn" class="btn btn-secondary btn-sm">Auto-Extract Details</button>
+          </div>
+          <textarea id="tg-paste-input" class="textarea" style="min-height:66px;" placeholder="Paste buyer's Telegram message here, e.g.: Hi Ashish, I paid ₹299 for YT Flow Lifetime Pro | Device ID: YTF-ZEFSU5VM | Referred by: YTF-RAHUL24"></textarea>
+        </div>
+
+        <!-- Key Generator Form -->
+        <div class="card">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.6rem;margin-bottom:0.9rem;">
+            <div>
+              <h2 style="margin:0;font-size:1.15rem;">Generate 1-Device Locked Pro Key</h2>
+              <span class="field-hint">Signed in-browser with ECDSA P-256 (Canonical Low-S DER) • Tested 100% Android compatible</span>
+            </div>
+            <span id="vault-key-badge" class="status-pill">✓ SPKI Verified</span>
+          </div>
+
+          <div id="gen-error" class="msg-box error hidden-view" hidden style="margin-bottom:0.9rem;"></div>
+
+          <div style="display:grid;gap:0.95rem;">
+            <div class="field">
+              <label>1. Select Plan</label>
+              <div class="plan-grid-4" id="admin-plan-tabs">
+                <button type="button" class="plan-btn" data-plan="monthly">
+                  <div style="font-weight:800;font-size:0.9rem;">Monthly</div>
+                  <div style="font-size:0.77rem;opacity:0.8;">30 Days • ₹29</div>
+                </button>
+                <button type="button" class="plan-btn" data-plan="yearly">
+                  <div style="font-weight:800;font-size:0.9rem;">Yearly</div>
+                  <div style="font-size:0.77rem;opacity:0.8;">365 Days • ₹199</div>
+                </button>
+                <button type="button" class="plan-btn active" data-plan="lifetime">
+                  <div style="font-weight:800;font-size:0.9rem;">Lifetime</div>
+                  <div style="font-size:0.77rem;opacity:0.8;">Never Expires • ₹299</div>
+                </button>
+                <button type="button" class="plan-btn" data-plan="custom">
+                  <div style="font-weight:800;font-size:0.9rem;">Custom</div>
+                  <div style="font-size:0.77rem;opacity:0.8;">Custom Days</div>
+                </button>
+              </div>
+            </div>
+
+            <div id="custom-days-wrap" class="field hidden-view" hidden>
+              <label for="gen-custom-days">Custom Validity (Days)</label>
+              <input id="gen-custom-days" type="number" min="1" max="3650" value="90" class="input" style="max-width:220px;">
+            </div>
+
+            <div class="form-grid">
+              <div class="field">
+                <label for="gen-device">Buyer Device ID (Required for 1-Device Lock)</label>
+                <input id="gen-device" type="text" class="input mono" placeholder="e.g. YTF-ZEFSU5VM" style="text-transform:uppercase;">
+                <span class="field-hint">Key will ONLY unlock on this exact phone (reinstall-safe).</span>
+              </div>
+              <div class="field">
+                <label for="gen-ref">Credited Referrer Code (Optional • Counts toward 5/5)</label>
+                <input id="gen-ref" type="text" class="input mono" placeholder="e.g. YTF-RAHUL24" style="text-transform:uppercase;">
+                <span id="gen-reward-tag" class="field-hint">Leave blank if buyer had no friend referral code.</span>
+              </div>
+            </div>
+
+            <div class="form-grid">
+              <div class="field">
+                <label for="gen-note">Buyer Name / Telegram / UTR Note (Optional)</label>
+                <input id="gen-note" type="text" class="input" placeholder="e.g. @rahul • UPI 412398...">
+              </div>
+              <div class="field">
+                <label for="gen-key-id">Custom Key ID (Optional, auto-random if blank)</label>
+                <input id="gen-key-id" type="text" class="input mono" maxlength="16" placeholder="Auto 8-char hex">
+              </div>
+            </div>
+
+            <div>
+              <button type="button" id="generate-key-btn" class="btn btn-primary">Generate Locked Key</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Output Card -->
+        <div id="gen-output-card" class="card hidden-view" hidden>
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.6rem;margin-bottom:0.75rem;">
+            <h3 style="margin:0;">Generated 1-Device Locked Key</h3>
+            <span id="out-meta-pill" class="status-pill">✓ Verified Signature</span>
+          </div>
+          <div id="out-token-box" class="token-box" style="margin-bottom:0.75rem;"></div>
+          <div style="display:flex;flex-wrap:wrap;gap:0.6rem;margin-bottom:1rem;">
+            <button type="button" id="copy-raw-key-btn" class="btn btn-primary btn-sm">Copy Key Only</button>
+            <button type="button" id="copy-reply-btn" class="btn btn-secondary btn-sm">Copy Full Buyer Reply Message</button>
+            <a id="send-tg-reply-btn" href="https://t.me/share/url" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">Share on Telegram</a>
+          </div>
+          <div class="field">
+            <label for="out-reply-preview">Ready Telegram Reply Message Preview</label>
+            <textarea id="out-reply-preview" class="textarea" readonly style="min-height:94px;"></textarea>
+          </div>
+        </div>
+
+        <!-- Verifier Card -->
+        <div class="card">
+          <h3 style="margin:0 0 0.55rem;">Offline Key Verifier &amp; Decoder</h3>
+          <div style="display:grid;gap:0.7rem;">
+            <textarea id="verify-input" class="textarea" style="min-height:66px;" placeholder="Paste any YTF1... key or Telegram message to inspect & verify ECDSA P-256 signature..."></textarea>
+            <div style="display:flex;flex-wrap:wrap;gap:0.6rem;align-items:center;">
+              <button type="button" id="verify-key-btn" class="btn btn-secondary btn-sm">Verify &amp; Decode Key</button>
+            </div>
+            <div id="verify-result" class="msg-box hidden-view" hidden></div>
+          </div>
+        </div>
+
+        <!-- Local Encrypted Ledger & Referrals -->
+        <div class="card">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.75rem;margin-bottom:0.9rem;">
+            <div>
+              <h3 style="margin:0;">Encrypted Local Sales &amp; 5/5 Referral Ledger</h3>
+              <span class="field-hint">Stored AES-256-GCM encrypted in this browser • Export regularly to keep backups across devices.</span>
+            </div>
+            <div style="display:flex;flex-wrap:wrap;gap:0.5rem;">
+              <button type="button" id="export-backup-btn" class="btn btn-secondary btn-sm">Export Encrypted Backup</button>
+              <label class="btn btn-secondary btn-sm" style="cursor:pointer;">
+                Import Backup
+                <input type="file" id="import-backup-input" accept=".json,application/json" hidden>
+              </label>
+            </div>
+          </div>
+
+          <h4 style="margin:0 0 0.5rem;font-size:0.9rem;">Referral Milestones (5 Pro Sales = Free Lifetime Reward)</h4>
+          <div id="referral-list" class="ledger-list" style="margin-bottom:1.1rem;"></div>
+
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0.6rem;margin-bottom:0.6rem;">
+            <h4 style="margin:0;font-size:0.9rem;">Recent Issued Keys</h4>
+            <input id="ledger-search" type="text" class="input" style="max-width:260px;padding:0.45rem 0.75rem;font-size:0.84rem;" placeholder="Filter Device ID / Key ID / Note">
+          </div>
+          <div id="sales-list" class="ledger-list"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div id="toast" class="toast" hidden>Copied!</div>
+
+  <script src="admin.js" defer></script>
+</body>
+</html>
