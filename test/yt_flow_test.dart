@@ -436,6 +436,17 @@ void main() {
           .replaceAll('=', '');
       final fakeToken = 'YTF1.$payload.ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789';
 
+      const nativeChannel = MethodChannel('com.ashish.ytflow/native');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(nativeChannel, (call) async {
+        if (call.method == 'getDeviceReferralCode') {
+          return 'YTF-DEVTEST1';
+        }
+        if (call.method == 'consumePendingProRoute') {
+          return false;
+        }
+        return null;
+      });
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(SystemChannels.platform, (call) async {
         if (call.method == 'Clipboard.getData') {
@@ -444,6 +455,8 @@ void main() {
         return null;
       });
       addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(nativeChannel, null);
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(SystemChannels.platform, null);
       });

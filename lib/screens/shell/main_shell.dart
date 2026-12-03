@@ -92,7 +92,9 @@ class _MainShellState extends ConsumerState<MainShell>
       var deviceCode = settings.referralCode;
       try {
         final nativeCode = AppConstants.normalizeReferralCode(
-          await NativeBridge.instance.getDeviceReferralCode(),
+          await NativeBridge.instance
+              .getDeviceReferralCode()
+              .timeout(const Duration(milliseconds: 500), onTimeout: () => ''),
         );
         if (nativeCode.isNotEmpty) {
           deviceCode = nativeCode;
