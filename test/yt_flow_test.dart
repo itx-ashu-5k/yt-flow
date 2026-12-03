@@ -738,7 +738,7 @@ void main() {
       );
       await tester.pump();
       expect(find.text('NOW PLAYING'), findsOneWidget);
-      expect(find.text('Night Drive Lo-Fi'), findsOneWidget);
+      expect(find.text('Night Drive Lo-Fi'), findsNWidgets(2));
       expect(find.text('MP3 • 320 kbps'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Midnight Rain Lo-Fi'),
