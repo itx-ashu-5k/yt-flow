@@ -1,11 +1,11 @@
 {
-  "latestVersion": "1.9.2",
-  "versionCode": 5015,
-  "changelog": "• Fixed Music Library Queue so only Music/Audio tracks appear and downloaded photos or videos are excluded\n• Fixed Instagram Reels & Videos extraction + highest-resolution original photo downloads\n• Added pinch-to-zoom Photo Viewer and Download/YT Flow/Images folder support",
+  "latestVersion": "1.9.3",
+  "versionCode": 5016,
+  "changelog": "• Added Strict 1-Device Lock for Pro License Keys (each key unlocks 1 Device ID only; uninstall/reinstall stays valid on the same phone)\n• Added Device ID display & auto-attach in YT Flow Pro checkout & Clipboard 1-Tap preview\n• Fixed Music Library Queue so only Music/Audio tracks play",
   "apks": {
-    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.2/YT-Flow-v1.9.2-arm64-v8a-higher-signed.apk",
-    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.2/YT-Flow-v1.9.2-armeabi-v7a-lower-signed.apk",
-    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.2/YT-Flow-v1.9.2-x86_64-signed.apk",
-    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.2/YT-Flow-v1.9.2-universal-signed.apk"
+    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.3/YT-Flow-v1.9.3-arm64-v8a-higher-signed.apk",
+    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.3/YT-Flow-v1.9.3-armeabi-v7a-lower-signed.apk",
+    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.3/YT-Flow-v1.9.3-x86_64-signed.apk",
+    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.3/YT-Flow-v1.9.3-universal-signed.apk"
   }
 }
