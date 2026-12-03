@@ -234,26 +234,42 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
     await playNext(fromAutoComplete: true);
   }
 
-  Future<bool> openItem(
+  /// Builds a strict same-category playback pool (Music-only for audio, Video-only for video).
+  static List<DownloadItem> filterQueueFor(
     DownloadItem item,
-    List<DownloadItem> allDownloads, {
-    bool openExpanded = true,
-  }) async {
-    if (item.savedUri.isEmpty) return false;
-
+    List<DownloadItem> allDownloads,
+  ) {
+    if (!item.isPlayableVideo && !item.isPlayableAudio) {
+      return const [];
+    }
     final pool = allDownloads
         .where(
           (e) =>
               e.status == DownloadStatus.completed &&
-              e.isVideo == item.isVideo &&
-              e.savedUri.isNotEmpty,
+              e.savedUri.isNotEmpty &&
+              (item.isPlayableVideo ? e.isPlayableVideo : e.isPlayableAudio),
         )
         .toList();
     if (!pool.any((e) => e.id == item.id)) {
       pool.insert(0, item);
     }
+    return pool;
+  }
 
-    final targetMode = item.isVideo
+  Future<bool> openItem(
+    DownloadItem item,
+    List<DownloadItem> allDownloads, {
+    bool openExpanded = true,
+  }) async {
+    if (item.savedUri.isEmpty ||
+        (!item.isPlayableVideo && !item.isPlayableAudio)) {
+      return false;
+    }
+
+    final isVideoItem = item.isPlayableVideo;
+    final pool = filterQueueFor(item, allDownloads);
+
+    final targetMode = isVideoItem
         ? PlayerDisplayMode.fullscreen
         : (openExpanded
             ? PlayerDisplayMode.expanded
@@ -261,7 +277,7 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
                 ? PlayerDisplayMode.mini
                 : PlayerDisplayMode.expanded));
 
-    if (item.isVideo) {
+    if (isVideoItem) {
       // Switching to video disables audio sleep timers and locks landscape fullscreen.
       cancelSleepTimer();
       await _enterLandscapeSystemUi();
@@ -294,7 +310,7 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
     try {
       final res = await NativeBridge.instance.loadMedia(
         uri: item.savedUri,
-        isVideo: item.isVideo,
+        isVideo: isVideoItem,
         speed: state.speed,
         title: item.title,
         artist: item.uploader,
@@ -316,7 +332,7 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
       return false;
     }
 
-    if (!item.isVideo) {
+    if (!isVideoItem) {
       unawaited(_loadAudioArtwork(item.savedUri, gen));
     }
     return true;

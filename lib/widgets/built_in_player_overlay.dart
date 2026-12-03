@@ -760,6 +760,7 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
     final c = context.ytColors;
     final item = ps.currentItem!;
     final notifier = ref.read(mediaPlayerProvider.notifier);
+    final musicQueue = ps.queue.where((e) => e.isPlayableAudio).toList();
     final progress = (ps.durationMs > 0)
         ? (ps.positionMs / ps.durationMs).clamp(0.0, 1.0)
         : 0.0;
@@ -820,7 +821,7 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
                         ],
                       ),
                     ),
-                    if (ps.queue.length > 1)
+                    if (musicQueue.length > 1)
                       IconButton(
                         tooltip: 'Previous track',
                         visualDensity: VisualDensity.compact,
@@ -838,7 +839,7 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
                         color: c.ink,
                       ),
                     ),
-                    if (ps.queue.length > 1)
+                    if (musicQueue.length > 1)
                       IconButton(
                         tooltip: 'Next track',
                         visualDensity: VisualDensity.compact,
@@ -865,6 +866,7 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
     final c = context.ytColors;
     final notifier = ref.read(mediaPlayerProvider.notifier);
     final item = ps.currentItem!;
+    final musicQueue = ps.queue.where((e) => e.isPlayableAudio).toList();
     final dur = ps.durationMs > 0 ? ps.durationMs.toDouble() : 1.0;
     final pos = (_scrubValueMs ?? ps.positionMs.toDouble()).clamp(0.0, dur);
 
@@ -1118,10 +1120,10 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
                       ),
                     ],
                   ),
-                  if (ps.queue.length > 1) ...[
+                  if (musicQueue.length > 1) ...[
                     const SizedBox(height: 22),
                     Text(
-                      'Music Library Queue (${ps.queue.length})',
+                      'Music Library Queue (${musicQueue.length})',
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700,
@@ -1129,11 +1131,11 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    for (final entry in ps.queue)
+                    for (final entry in musicQueue)
                       _QueueRowTile(
                         entry: entry,
                         active: entry.id == item.id,
-                        onTap: () => notifier.openItem(entry, ps.queue),
+                        onTap: () => notifier.openItem(entry, musicQueue),
                       ),
                   ],
                 ],
@@ -1152,7 +1154,11 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
       return const SizedBox.shrink();
     }
 
-    if (ps.currentItem!.isVideo) {
+    if (ps.currentItem!.isImage) {
+      return const SizedBox.shrink();
+    }
+
+    if (ps.currentItem!.isPlayableVideo) {
       return Positioned.fill(child: _buildLandscapeVideoPlayer(context, ps));
     }
 

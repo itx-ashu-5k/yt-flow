@@ -671,13 +671,88 @@ void main() {
       expect(find.textContaining('Ratio:'), findsNothing);
       expect(find.text('Mini 16:9'), findsNothing);
 
-      // Switch to portrait and open Audio -> Automatically launches Minimal Music Player + Sleep Timer
+      const imageItem = DownloadItem(
+        id: 'img-q-1',
+        title: 'Bhojpuri Feel Photo',
+        uploader: '@vivek.edits.18',
+        pageUrl: 'https://www.instagram.com/p/Q1/',
+        thumbnailUrl: '',
+        mediaKind: 'image',
+        format: 'JPG',
+        qualityLabel: 'HD Photo',
+        resolution: 0,
+        bitrateKbps: 0,
+        videoUrl: '',
+        audioUrl: '',
+        needsMuxing: false,
+        needsTranscode: false,
+        videoItag: -1,
+        audioItag: -1,
+        status: DownloadStatus.completed,
+        progress: 1.0,
+        downloadedBytes: 256000,
+        totalBytes: 256000,
+        speedBps: 0,
+        phaseText: 'Completed',
+        savedUri: 'content://media/external/downloads/199',
+        displayPath: 'Download/YT Flow/Images/Photo.jpg',
+        mimeType: 'image/jpeg',
+        errorMessage: '',
+        createdAtMs: 1700000000000,
+        updatedAtMs: 1700000002000,
+      );
+
+      final secondAudioItem = audioItem.copyWith().toDbMap();
+      secondAudioItem['id'] = 'aud-2';
+      secondAudioItem['title'] = 'Midnight Rain Lo-Fi';
+      secondAudioItem['saved_uri'] = 'content://media/external/audio/88';
+      final audioItemTwo = DownloadItem.fromDbMap(secondAudioItem);
+
+      expect(
+        MediaPlayerNotifier.filterQueueFor(
+          audioItem,
+          [videoItem, imageItem, audioItem, audioItemTwo],
+        ).map((e) => e.id).toList(),
+        ['aud-1', 'aud-2'],
+      );
+      expect(
+        MediaPlayerNotifier.filterQueueFor(
+          videoItem,
+          [videoItem, imageItem, audioItem],
+        ).map((e) => e.id).toList(),
+        ['vid-1'],
+      );
+      expect(
+        MediaPlayerNotifier.filterQueueFor(
+          imageItem,
+          [videoItem, imageItem, audioItem],
+        ),
+        isEmpty,
+      );
+
+      // Switch to portrait and open Audio -> Automatically launches Minimal Music Player + Music-only Queue
       tester.view.physicalSize = const Size(412, 915);
-      await fakePlayer.openItem(audioItem, [videoItem, audioItem]);
+      await fakePlayer.openItem(
+        audioItem,
+        [videoItem, imageItem, audioItem, audioItemTwo],
+      );
       await tester.pump();
       expect(find.text('NOW PLAYING'), findsOneWidget);
       expect(find.text('Night Drive Lo-Fi'), findsOneWidget);
       expect(find.text('MP3 • 320 kbps'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text('Midnight Rain Lo-Fi'),
+        150,
+        scrollable: find.descendant(
+          of: find.byType(BuiltInPlayerOverlay),
+          matching: find.byType(Scrollable),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Music Library Queue (2)'), findsOneWidget);
+      expect(find.text('Midnight Rain Lo-Fi'), findsOneWidget);
+      expect(find.text('Bhojpuri Feel Photo'), findsNothing);
+      expect(find.text('Inception Clip 1080p'), findsNothing);
 
       await tester.tap(find.byTooltip('Sleep Timer'));
       await tester.pumpAndSettle();
@@ -854,10 +929,11 @@ class _FakeMediaPlayerNotifier extends MediaPlayerNotifier {
     List<DownloadItem> allDownloads, {
     bool openExpanded = true,
   }) async {
+    if (!item.isPlayableVideo && !item.isPlayableAudio) return false;
     state = MediaPlayerState(
       currentItem: item,
-      queue: [item],
-      displayMode: item.isVideo
+      queue: MediaPlayerNotifier.filterQueueFor(item, allDownloads),
+      displayMode: item.isPlayableVideo
           ? PlayerDisplayMode.fullscreen
           : PlayerDisplayMode.expanded,
       isLoading: false,

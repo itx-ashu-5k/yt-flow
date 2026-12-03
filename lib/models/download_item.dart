@@ -30,8 +30,8 @@ class DownloadItem {
   final String uploader;
   final String pageUrl;
   final String thumbnailUrl;
-  final String mediaKind; // "video" or "audio"
-  final String format; // "MP4", "WebM", "MP3", "M4A", "OPUS"
+  final String mediaKind; // "video", "audio", or "image"
+  final String format; // "MP4", "WebM", "MP3", "M4A", "OPUS", "JPG", "PNG", "WEBP"
   final String qualityLabel;
   final int resolution;
   final int bitrateKbps;
@@ -85,9 +85,24 @@ class DownloadItem {
     required this.updatedAtMs,
   });
 
+  static const Set<String> _imageFormats = {
+    'JPG',
+    'JPEG',
+    'PNG',
+    'WEBP',
+    'GIF',
+    'HEIC',
+  };
+
   bool get isVideo => mediaKind == 'video';
   bool get isAudio => mediaKind == 'audio';
-  bool get isImage => mediaKind == 'image';
+  bool get isImage =>
+      mediaKind == 'image' ||
+      mimeType.toLowerCase().startsWith('image/') ||
+      _imageFormats.contains(format.toUpperCase());
+
+  bool get isPlayableVideo => isVideo && !isImage;
+  bool get isPlayableAudio => isAudio && !isImage;
 
   String get duplicateSignature =>
       '${pageUrl.trim()}|$mediaKind|$qualityLabel|${format.toUpperCase()}';
