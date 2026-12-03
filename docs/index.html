@@ -42,7 +42,7 @@
         "name": "YT Flow",
         "operatingSystem": "Android 8.0+",
         "applicationCategory": "MultimediaApplication",
-        "softwareVersion": "1.9.2",
+        "softwareVersion": "1.9.3",
         "fileSize": "19MB",
         "url": "https://itx-ashu-5k.github.io/yt-flow/",
         "downloadUrl": "https://github.com/itx-ashu-5k/yt-flow/releases/latest",
@@ -103,10 +103,10 @@
           },
           {
             "@type": "Question",
-            "name": "How does 1-Tap Pro Key Activation work?",
+            "name": "How does 1-Tap Pro Key Activation and One-Device Lock work?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Copy the YTF1 license key message sent by @Developer_ashish_007 on Telegram or Email and open YT Flow. The app detects the key from your clipboard automatically and shows a 1-Tap Activate dialog."
+              "text": "Each YTF1 Pro license key is cryptographically bound with ECDSA P-256 to your phone's permanent Device ID (YTF-XXXXXXXX) so 1 key works on 1 device only (and stays valid even after reinstalling on that same phone). Copy your Telegram key message and open YT Flow for 1-Tap Activation."
             }
           }
         ]
@@ -150,7 +150,7 @@
           <div class="eyebrow">
             <span>Android 8.0+</span>
             <span>•</span>
-            <span id="hero-version-text">Latest v1.9.2 • Under 20 MB</span>
+            <span id="hero-version-text">Latest v1.9.3 • Under 20 MB</span>
           </div>
           <h1>Fast, Ad-Free YouTube, Instagram &amp; Facebook Downloader APK for Android</h1>
           <p class="hero-sub">
@@ -382,9 +382,12 @@
           </div>
 
           <div class="card">
-            <h3 style="margin-bottom: 0.7rem;">Have a Friend's Referral Code?</h3>
+            <h3 style="margin-bottom: 0.7rem;">Your Device ID (1-Device Lock) &amp; Referral</h3>
+            <label for="checkout-device-input" style="display:block;font-size:0.8rem;font-weight:700;margin-bottom:0.35rem;">Your YT Flow Device ID (from Settings → YT Flow Pro)</label>
+            <input id="checkout-device-input" type="text" class="input" style="width:100%;margin-bottom:0.75rem;" placeholder="e.g. YTF-AB12CD34" aria-label="Your YT Flow Device ID">
+            <label for="checkout-ref-input" style="display:block;font-size:0.8rem;font-weight:700;margin-bottom:0.35rem;">Friend's Referral Code (Optional)</label>
             <input id="checkout-ref-input" type="text" class="input" style="width:100%;margin-bottom:0.7rem;" placeholder="Optional e.g. YTF-RAHUL24" aria-label="Friend Referral Code">
-            <p style="font-size:0.84rem;">Entering a friend's referral code automatically attaches it to your UPI QR payment note &amp; Telegram message so they get credited 1/5 toward Free Lifetime.</p>
+            <p style="font-size:0.84rem;">Each Pro key is <strong>1-Device Locked</strong> using ECDSA P-256 (stays valid on your phone even if you reinstall, and cannot be used on another device).</p>
           </div>
         </div>
 
@@ -491,11 +494,11 @@
           </div>
           <div class="faq-item">
             <button type="button" class="faq-btn" aria-expanded="false">
-              <span>How do I activate a Pro key without typing the long code?</span>
+              <span>How many devices work per Pro key &amp; how do I activate it?</span>
               <span class="faq-mark">+</span>
             </button>
             <div class="faq-body">
-              Simply copy the message containing your <code>YTF1...</code> key from Telegram or Email and open YT Flow. Auto Clipboard Detect pops up a 1-Tap Activate dialog immediately.
+              Each <code>YTF1...</code> Pro license key is cryptographically locked with ECDSA P-256 to <strong>1 device only</strong> using your permanent Device ID (<code>YTF-XXXXXXXX</code>). Reinstalling YT Flow on that same phone keeps working with the same key, while sharing it to another phone is automatically blocked. Copy your Telegram key message and open YT Flow for 1-Tap Activation.
             </div>
           </div>
           <div class="faq-item">

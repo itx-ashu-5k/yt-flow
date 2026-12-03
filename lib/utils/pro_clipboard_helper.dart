@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../core/constants/app_constants.dart';
 import '../models/pro_status.dart';
 
 /// Parsed unverified display metadata extracted from a YTF1 token payload.
@@ -9,6 +10,7 @@ class ProKeyPreview {
   final String planLabel;
   final String keyId;
   final int expiresAtSec;
+  final String deviceCode;
 
   const ProKeyPreview({
     required this.token,
@@ -16,7 +18,16 @@ class ProKeyPreview {
     required this.planLabel,
     required this.keyId,
     required this.expiresAtSec,
+    this.deviceCode = '',
   });
+
+  bool get hasDeviceLock => deviceCode.isNotEmpty;
+
+  bool matchesDevice(String currentDeviceCode) {
+    final normalizedPhone = AppConstants.normalizeReferralCode(currentDeviceCode);
+    if (deviceCode.isEmpty || normalizedPhone.isEmpty) return false;
+    return deviceCode == normalizedPhone;
+  }
 
   bool isExpiredAt(int nowMs) {
     if (planCode == 'l' || expiresAtSec == 0) return false;
@@ -64,6 +75,8 @@ class ProClipboardHelper {
 
       final exp = (map['e'] as num?)?.toInt() ?? 0;
       final keyId = (map['id'] as String?)?.trim() ?? '';
+      final deviceCode =
+          AppConstants.normalizeReferralCode((map['d'] as String?) ?? '');
 
       return ProKeyPreview(
         token: token,
@@ -71,6 +84,7 @@ class ProClipboardHelper {
         planLabel: _labelForPlan(planCode),
         keyId: keyId,
         expiresAtSec: exp,
+        deviceCode: deviceCode,
       );
     } catch (_) {
       return null;
@@ -83,6 +97,7 @@ class ProClipboardHelper {
     String? clipboardText,
     ProStatus currentPro,
     String? dismissedToken, {
+    String currentDeviceCode = '',
     int? nowMs,
   }) {
     final token = extractProKey(clipboardText);
@@ -90,6 +105,13 @@ class ProClipboardHelper {
 
     final preview = peekMetadata(token);
     if (preview == null) return null;
+
+    // Option 1 strict 1-device lock: skip unlocked/legacy keys or keys issued for another phone.
+    if (!preview.hasDeviceLock) return null;
+    final phoneCode = AppConstants.normalizeReferralCode(currentDeviceCode);
+    if (phoneCode.isNotEmpty && !preview.matchesDevice(phoneCode)) {
+      return null;
+    }
 
     final effectiveNowMs = nowMs ?? DateTime.now().millisecondsSinceEpoch;
     if (preview.isExpiredAt(effectiveNowMs)) return null;

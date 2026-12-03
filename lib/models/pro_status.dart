@@ -9,6 +9,7 @@ class ProStatus {
   final String planLabel;
   final int expiresAtMs;
   final String keyId;
+  final String deviceCode;
 
   const ProStatus({
     this.isPro = false,
@@ -17,6 +18,7 @@ class ProStatus {
     this.planLabel = 'Free',
     this.expiresAtMs = 0,
     this.keyId = '',
+    this.deviceCode = '',
   });
 
   bool get isLifetime => isPro && (planCode == 'l' || expiresAtMs == 0);
@@ -29,6 +31,7 @@ class ProStatus {
       planLabel: (map['planLabel'] as String?) ?? 'Free',
       expiresAtMs: (map['expiresAtMs'] as num?)?.toInt() ?? 0,
       keyId: (map['keyId'] as String?) ?? '',
+      deviceCode: (map['deviceCode'] as String?) ?? '',
     );
   }
 }

@@ -325,14 +325,21 @@ void main() {
     });
 
     test('ProClipboardHelper extracts token from wrapped message and filters safely', () {
-      String makeToken(String plan, int expSec, String id) {
+      String makeToken(String plan, int expSec, String id, [String? device]) {
+        final payloadMap = <String, dynamic>{
+          'p': plan,
+          'e': expSec,
+          'i': 1700000000,
+          'id': id,
+          if (device != null) 'd': device,
+        };
         final payload = base64Url
-            .encode(utf8.encode(jsonEncode({'p': plan, 'e': expSec, 'i': 1700000000, 'id': id})))
+            .encode(utf8.encode(jsonEncode(payloadMap)))
             .replaceAll('=', '');
         return 'YTF1.$payload.ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789';
       }
 
-      final lifetimeToken = makeToken('l', 0, 'ashish_life');
+      final lifetimeToken = makeToken('l', 0, 'ashish_life', 'YTF-DEVTEST1');
       final wrappedMsg = 'Thanks for supporting YT Flow!\n$lifetimeToken\nEnjoy 4K downloads!';
       expect(ProClipboardHelper.extractProKey(wrappedMsg), lifetimeToken);
 
@@ -340,15 +347,42 @@ void main() {
       expect(preview, isNotNull);
       expect(preview!.planLabel, 'Lifetime Plan');
       expect(preview.keyId, 'ashish_life');
+      expect(preview.deviceCode, 'YTF-DEVTEST1');
+      expect(preview.hasDeviceLock, isTrue);
+      expect(preview.matchesDevice('ytf-devtest1'), isTrue);
+      expect(preview.matchesDevice('YTF-OTHER999'), isFalse);
 
-      // Free user gets prompted cleanly
+      // Free user on matching device gets prompted cleanly
       expect(
         ProClipboardHelper.shouldPromptForClipboardKey(
           wrappedMsg,
           const ProStatus(),
           null,
+          currentDeviceCode: 'YTF-DEVTEST1',
         ),
         lifetimeToken,
+      );
+
+      // Legacy unlocked key without 'd' is skipped under strict Option 1 lock
+      expect(
+        ProClipboardHelper.shouldPromptForClipboardKey(
+          makeToken('l', 0, 'legacy_01'),
+          const ProStatus(),
+          null,
+          currentDeviceCode: 'YTF-DEVTEST1',
+        ),
+        isNull,
+      );
+
+      // Key generated for another phone is skipped automatically
+      expect(
+        ProClipboardHelper.shouldPromptForClipboardKey(
+          wrappedMsg,
+          const ProStatus(),
+          null,
+          currentDeviceCode: 'YTF-OTHER999',
+        ),
+        isNull,
       );
 
       // Dismissed token is skipped
@@ -357,6 +391,7 @@ void main() {
           wrappedMsg,
           const ProStatus(),
           lifetimeToken,
+          currentDeviceCode: 'YTF-DEVTEST1',
         ),
         isNull,
       );
@@ -364,9 +399,10 @@ void main() {
       // Already-active Lifetime user is never interrupted when copying keys for customers
       expect(
         ProClipboardHelper.shouldPromptForClipboardKey(
-          makeToken('m', 4000000000, 'buyer_01'),
+          makeToken('m', 4000000000, 'buyer_01', 'YTF-DEVTEST1'),
           const ProStatus(isPro: true, planCode: 'l', planLabel: 'Lifetime Pro', keyId: 'ashish_life'),
           null,
+          currentDeviceCode: 'YTF-DEVTEST1',
         ),
         isNull,
       );
@@ -374,9 +410,10 @@ void main() {
       // Expired key is skipped automatically
       expect(
         ProClipboardHelper.shouldPromptForClipboardKey(
-          makeToken('m', 1577836800, 'old_01'),
+          makeToken('m', 1577836800, 'old_01', 'YTF-DEVTEST1'),
           const ProStatus(),
           null,
+          currentDeviceCode: 'YTF-DEVTEST1',
           nowMs: 1800000000000,
         ),
         isNull,
@@ -385,7 +422,17 @@ void main() {
 
     testWidgets('ProKeyClipboardDialog activates copied key in 1 tap', (tester) async {
       final payload = base64Url
-          .encode(utf8.encode(jsonEncode({'p': 'l', 'e': 0, 'i': 1700000000, 'id': 'k_one_tap'})))
+          .encode(
+            utf8.encode(
+              jsonEncode({
+                'p': 'l',
+                'e': 0,
+                'i': 1700000000,
+                'id': 'k_one_tap',
+                'd': 'YTF-DEVTEST1',
+              }),
+            ),
+          )
           .replaceAll('=', '');
       final fakeToken = 'YTF1.$payload.ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef0123456789';
 
@@ -401,7 +448,7 @@ void main() {
             .setMockMethodCallHandler(SystemChannels.platform, null);
       });
 
-      SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({'ytf_referral_code': 'YTF-DEVTEST1'});
       final prefs = await SharedPreferences.getInstance();
       final fakePro = _FakeProNotifier();
 
@@ -422,6 +469,7 @@ void main() {
       expect(find.byType(ProKeyClipboardDialog), findsOneWidget);
       expect(find.text('Pro Key Detected'), findsOneWidget);
       expect(find.text('Lifetime Plan'), findsOneWidget);
+      expect(find.text('Device Lock: YTF-DEVTEST1 (1 Device)'), findsOneWidget);
       expect(find.text('1-Tap Activate'), findsOneWidget);
 
       await tester.tap(find.text('1-Tap Activate'));
@@ -445,9 +493,11 @@ void main() {
       final tgUrl = AppConstants.buildProPaymentTelegramUrl(
         planTitle: 'Yearly',
         priceInr: 199,
+        deviceCode: 'YTF-ZEFSU5VM',
         referralCode: 'rahul24',
       );
       expect(tgUrl, contains('https://t.me/Developer_ashish_007?text='));
+      expect(Uri.decodeQueryComponent(tgUrl), contains('Device ID: YTF-ZEFSU5VM'));
       expect(Uri.decodeQueryComponent(tgUrl), contains('Referred by: YTF-RAHUL24'));
     });
 
@@ -766,8 +816,8 @@ void main() {
       await tester.pumpAndSettle();
     });
 
-    testWidgets('ProUpgradeScreen attaches friend referral code to payment UI', (tester) async {
-      SharedPreferences.setMockInitialValues({});
+    testWidgets('ProUpgradeScreen attaches device lock ID & friend referral code to payment UI', (tester) async {
+      SharedPreferences.setMockInitialValues({'ytf_referral_code': 'YTF-ZEFSU5VM'});
       final prefs = await SharedPreferences.getInstance();
 
       await tester.pumpWidget(
@@ -788,6 +838,14 @@ void main() {
         scrollable: find.byType(Scrollable).first,
       );
       expect(find.text('Get Lifetime Pro FREE (5 Referrals)'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('Your Device ID (1-Device Lock)'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.text('Your Device ID (1-Device Lock)'), findsOneWidget);
+      expect(find.text('YTF-ZEFSU5VM'), findsOneWidget);
 
       await tester.scrollUntilVisible(
         find.text("Friend's Referral Code (Optional)"),
@@ -967,6 +1025,7 @@ class _FakeProNotifier extends ProNotifier {
       planCode: 'l',
       planLabel: 'Lifetime Pro',
       keyId: 'k_one_tap',
+      deviceCode: 'YTF-DEVTEST1',
     );
     state = activated;
     return activated;

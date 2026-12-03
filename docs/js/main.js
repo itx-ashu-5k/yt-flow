@@ -20,6 +20,7 @@
 
   let activePlanKey = 'yearly';
   let activeInvitedRef = '';
+  let activeBuyerDeviceId = '';
 
   function normalizeRefCode(raw) {
     const cleaned = String(raw || '')
@@ -161,9 +162,10 @@
 
   // ---- Dynamic Pro Checkout + Live UPI QR SVG ----
   function buildUpiUri(plan) {
-    const note = activeInvitedRef
-      ? `YT Flow ${plan.title} [Ref:${activeInvitedRef}]`
-      : `YT Flow ${plan.title} Pro`;
+    const parts = [`YT Flow ${plan.title}`];
+    if (activeBuyerDeviceId) parts.push(`[${activeBuyerDeviceId}]`);
+    if (activeInvitedRef) parts.push(`[Ref:${activeInvitedRef}]`);
+    const note = parts.join(' ');
     const qp = new URLSearchParams({
       pa: CONFIG.upiId,
       pn: CONFIG.upiPayeeName,
@@ -195,20 +197,36 @@
 
     const qrCaption = document.getElementById('upi-qr-caption');
     if (qrCaption) {
-      qrCaption.textContent = activeInvitedRef
-        ? `${CONFIG.upiId} • ₹${plan.price} (Credits ${activeInvitedRef})`
-        : `${CONFIG.upiId} • ₹${plan.price} (${plan.title})`;
+      const captionBits = [`${CONFIG.upiId} • ₹${plan.price}`];
+      if (activeBuyerDeviceId) captionBits.push(`Dev ${activeBuyerDeviceId}`);
+      if (activeInvitedRef) captionBits.push(`Credits ${activeInvitedRef}`);
+      if (captionBits.length === 1) captionBits[0] += ` (${plan.title})`;
+      qrCaption.textContent = captionBits.join(' • ');
     }
 
     const tgBtn = document.getElementById('telegram-ss-btn');
     if (tgBtn) {
+      const devText = activeBuyerDeviceId ? ` | Device ID: ${activeBuyerDeviceId}` : '';
       const refText = activeInvitedRef ? ` | Referred by: ${activeInvitedRef}` : '';
-      const msg = `Hi Ashish, I paid ₹${plan.price} for YT Flow ${plan.title} Pro${refText}. Sending my payment screenshot for activation key.`;
+      const msg = `Hi Ashish, I paid ₹${plan.price} for YT Flow ${plan.title} Pro${devText}${refText}. Sending my payment screenshot for activation key.`;
       tgBtn.href = `${CONFIG.telegramUrl}?text=${encodeURIComponent(msg)}`;
     }
   }
 
   function initProCheckout() {
+    const deviceInput = document.getElementById('checkout-device-input');
+    const syncedDevice = normalizeRefCode(localStorage.getItem('ytf_synced_app_ref_code'));
+    if (deviceInput) {
+      if (syncedDevice && !deviceInput.value) {
+        deviceInput.value = syncedDevice;
+        activeBuyerDeviceId = syncedDevice;
+      }
+      deviceInput.addEventListener('input', () => {
+        activeBuyerDeviceId = normalizeRefCode(deviceInput.value);
+        updateProCheckout();
+      });
+    }
+
     document.querySelectorAll('.plan-card').forEach((card) => {
       card.addEventListener('click', () => {
         activePlanKey = card.dataset.plan || 'yearly';
@@ -274,6 +292,13 @@
     if (syncedPanel) syncedPanel.hidden = false;
     if (unsyncedPanel) unsyncedPanel.hidden = true;
     if (codeLabel) codeLabel.textContent = lockedCode;
+
+    const deviceInput = document.getElementById('checkout-device-input');
+    if (deviceInput && !deviceInput.value) {
+      deviceInput.value = lockedCode;
+      activeBuyerDeviceId = lockedCode;
+      updateProCheckout();
+    }
 
     const url = `${CONFIG.landingUrl}?ref=${encodeURIComponent(lockedCode)}`;
     if (outputEl) outputEl.textContent = url;

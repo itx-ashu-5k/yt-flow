@@ -20,6 +20,7 @@ data class ParsedProToken(
     val expiresAtEpochSec: Long,
     val issuedAtEpochSec: Long,
     val keyId: String,
+    val deviceCode: String,
 )
 
 /**
@@ -38,6 +39,24 @@ object ProLicenseHelper {
     private const val ENC_PREFIX = "ENC1:"
 
     private val TOKEN_REGEX = Regex("""YTF1\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{20,}""")
+
+    fun normalizeDeviceCode(raw: String): String {
+        val cleaned = raw.trim().uppercase().replace(Regex("[^A-Z0-9-]"), "")
+        if (cleaned.isEmpty()) return ""
+        val normalized = if (cleaned.startsWith("YTF-")) {
+            cleaned
+        } else {
+            "YTF-${cleaned.replace(Regex("^-+"), "")}"
+        }
+        if (normalized == "YTF-" || normalized.length < 6) return ""
+        return if (normalized.length > 20) normalized.substring(0, 20) else normalized
+    }
+
+    fun matchesDevice(parsed: ParsedProToken, currentDeviceCode: String): Boolean {
+        val tokenDevice = normalizeDeviceCode(parsed.deviceCode)
+        val phoneDevice = normalizeDeviceCode(currentDeviceCode)
+        return tokenDevice.isNotEmpty() && tokenDevice == phoneDevice
+    }
 
     fun verifyTokenSignatureAndParse(rawKey: String): ParsedProToken {
         val trimmed = TOKEN_REGEX.find(rawKey)?.value ?: rawKey.trim()
@@ -77,8 +96,14 @@ object ProLicenseHelper {
         val expSec = payloadJson.optLong("e", -1L)
         val issuedSec = payloadJson.optLong("i", 0L)
         val keyId = payloadJson.optString("id", "").trim()
+        val deviceCode = normalizeDeviceCode(payloadJson.optString("d", ""))
         if (expSec < 0L || (plan != "l" && expSec == 0L)) {
             throw IllegalArgumentException("Invalid license expiry timestamp.")
+        }
+        if (deviceCode.isEmpty()) {
+            throw IllegalArgumentException(
+                "This key has no Device Lock ID. Only 1-Device Locked Pro keys (YTF-...) are accepted.",
+            )
         }
 
         return ParsedProToken(
@@ -86,6 +111,7 @@ object ProLicenseHelper {
             expiresAtEpochSec = expSec,
             issuedAtEpochSec = issuedSec,
             keyId = keyId,
+            deviceCode = deviceCode,
         )
     }
 
@@ -123,6 +149,10 @@ object ProLicenseHelper {
         val rawToken = decryptToken(encodedStored) ?: return freeStatusMap()
         return try {
             val parsed = verifyTokenSignatureAndParse(rawToken)
+            val currentDevice = DeviceIdentityHelper.getDeviceReferralCode(context)
+            if (!matchesDevice(parsed, currentDevice)) {
+                return freeStatusMap()
+            }
             val expired = isTokenExpired(parsed, maxSeenSec)
             if (expired) {
                 mapOf(
@@ -132,6 +162,7 @@ object ProLicenseHelper {
                     "planLabel" to planDisplayLabel(parsed.planCode),
                     "expiresAtMs" to parsed.expiresAtEpochSec * 1000L,
                     "keyId" to parsed.keyId,
+                    "deviceCode" to parsed.deviceCode,
                 )
             } else {
                 mapOf(
@@ -141,6 +172,7 @@ object ProLicenseHelper {
                     "planLabel" to planDisplayLabel(parsed.planCode),
                     "expiresAtMs" to if (parsed.expiresAtEpochSec == 0L) 0L else parsed.expiresAtEpochSec * 1000L,
                     "keyId" to parsed.keyId,
+                    "deviceCode" to parsed.deviceCode,
                 )
             }
         } catch (_: Exception) {
@@ -150,6 +182,13 @@ object ProLicenseHelper {
 
     fun activateKey(context: Context, rawKey: String): Map<String, Any?> {
         val parsed = verifyTokenSignatureAndParse(rawKey)
+        val currentDevice = DeviceIdentityHelper.getDeviceReferralCode(context)
+        if (!matchesDevice(parsed, currentDevice)) {
+            throw SecurityException(
+                "This license key is locked to Device ${parsed.deviceCode} " +
+                    "(your Device ID is $currentDevice). Each key works on 1 device only.",
+            )
+        }
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         val nowSec = System.currentTimeMillis() / 1000L
         val effectiveNowSec = maxOf(nowSec, prefs.getLong(KEY_MAX_SEEN_SEC, 0L))
@@ -181,6 +220,7 @@ object ProLicenseHelper {
         "planLabel" to "Free",
         "expiresAtMs" to 0L,
         "keyId" to "",
+        "deviceCode" to "",
     )
 
     private fun getOrCreateAesKey(): SecretKey? {

@@ -3,8 +3,8 @@ class AppConstants {
   AppConstants._();
 
   static const String appName = 'YT Flow';
-  static const String appVersion = '1.9.2';
-  static const int appBuildNumber = 5015;
+  static const String appVersion = '1.9.3';
+  static const int appBuildNumber = 5016;
   static const String developerName = 'Ashish';
   static const String landingPageUrl = 'https://itx-ashu-5k.github.io/yt-flow/';
   static const String developerWebsite = 'https://itx-ashu-5k.github.io/CV/';
@@ -61,12 +61,15 @@ class AppConstants {
   static String buildProPaymentTelegramUrl({
     required String planTitle,
     required int priceInr,
+    String deviceCode = '',
     String referralCode = '',
   }) {
+    final devNorm = normalizeReferralCode(deviceCode);
     final refNorm = normalizeReferralCode(referralCode);
+    final devSuffix = devNorm.isNotEmpty ? ' | Device ID: $devNorm' : '';
     final refSuffix = refNorm.isNotEmpty ? ' | Referred by: $refNorm' : '';
     final msg =
-        'Hi Ashish, I paid ₹$priceInr for YT Flow $planTitle Pro$refSuffix. Sending my payment screenshot for activation key.';
+        'Hi Ashish, I paid ₹$priceInr for YT Flow $planTitle Pro$devSuffix$refSuffix. Sending my payment screenshot for activation key.';
     return '$supportTelegramUrl?text=${Uri.encodeQueryComponent(msg)}';
   }
 

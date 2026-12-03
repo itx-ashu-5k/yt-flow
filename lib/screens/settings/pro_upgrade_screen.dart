@@ -63,21 +63,23 @@ class _ProUpgradeScreenState extends ConsumerState<ProUpgradeScreen> {
   String get _effectiveReferralCode =>
       AppConstants.normalizeReferralCode(_referralController.text);
 
-  String _upiPaymentNote() {
+  String _upiPaymentNote(String deviceCode) {
+    final devNorm = AppConstants.normalizeReferralCode(deviceCode);
     final refCode = _effectiveReferralCode;
-    return refCode.isNotEmpty
-        ? 'YT Flow ${_selectedTier.title} [Ref:$refCode]'
-        : 'YT Flow ${_selectedTier.title} Pro';
+    final parts = <String>['YT Flow ${_selectedTier.title}'];
+    if (devNorm.isNotEmpty) parts.add('[$devNorm]');
+    if (refCode.isNotEmpty) parts.add('[Ref:$refCode]');
+    return parts.join(' ');
   }
 
-  Future<void> _payViaUpi() async {
+  Future<void> _payViaUpi(String deviceCode) async {
     final refCode = _effectiveReferralCode;
     await ref.read(settingsProvider.notifier).setReferredByCode(refCode);
     final ok = await NativeBridge.instance.openUpiPayment(
       upiId: AppConstants.upiId,
       payeeName: AppConstants.upiPayeeName,
       amount: _selectedTier.priceInr.toString(),
-      note: _upiPaymentNote(),
+      note: _upiPaymentNote(deviceCode),
     );
     if (!ok && mounted) {
       setState(() {
@@ -85,6 +87,16 @@ class _ProUpgradeScreenState extends ConsumerState<ProUpgradeScreen> {
         _statusIsError = false;
         _statusMessage =
             'No UPI app found directly — scan the QR or pay to ${AppConstants.upiId}.';
+      });
+    }
+  }
+
+  Future<void> _copyDeviceId(String deviceCode) async {
+    await Clipboard.setData(ClipboardData(text: deviceCode));
+    if (mounted) {
+      setState(() {
+        _statusIsError = false;
+        _statusMessage = 'Copied Device ID: $deviceCode';
       });
     }
   }
@@ -99,12 +111,13 @@ class _ProUpgradeScreenState extends ConsumerState<ProUpgradeScreen> {
     }
   }
 
-  Future<void> _openTelegram() async {
+  Future<void> _openTelegram(String deviceCode) async {
     final refCode = _effectiveReferralCode;
     await ref.read(settingsProvider.notifier).setReferredByCode(refCode);
     final url = AppConstants.buildProPaymentTelegramUrl(
       planTitle: _selectedTier.title,
       priceInr: _selectedTier.priceInr,
+      deviceCode: deviceCode,
       referralCode: refCode,
     );
     var ok = await NativeBridge.instance.openExternalUrl(url);
@@ -188,16 +201,20 @@ class _ProUpgradeScreenState extends ConsumerState<ProUpgradeScreen> {
   Widget build(BuildContext context) {
     final c = context.ytColors;
     final pro = ref.watch(proProvider);
+    final myDeviceCode = ref.watch(settingsProvider).referralCode;
     final upiUri = AppConstants.buildUpiUri(
       amount: _selectedTier.priceInr.toString(),
-      note: _upiPaymentNote(),
+      note: _upiPaymentNote(myDeviceCode),
     );
 
-    final expiryLabel = pro.isLifetime
+    final baseValidity = pro.isLifetime
         ? 'Lifetime Access (Never Expires)'
         : pro.expiresAtMs > 0
             ? 'Valid until ${DateFormat('dd MMM yyyy').format(DateTime.fromMillisecondsSinceEpoch(pro.expiresAtMs))}'
             : 'Active';
+    final expiryLabel = pro.deviceCode.isNotEmpty
+        ? '$baseValidity • Locked to ${pro.deviceCode}'
+        : baseValidity;
 
     return Scaffold(
       appBar: AppBar(title: const Text('YT Flow Pro')),
@@ -448,6 +465,55 @@ class _ProUpgradeScreenState extends ConsumerState<ProUpgradeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: c.softSurface,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: c.cardBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.phonelink_lock_rounded, size: 18, color: c.ink),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Your Device ID (1-Device Lock)',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: c.muted,
+                                ),
+                              ),
+                              Text(
+                                myDeviceCode,
+                                style: TextStyle(
+                                  fontFamily: 'monospace',
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w800,
+                                  color: c.ink,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Copy Device ID',
+                          onPressed: () => _copyDeviceId(myDeviceCode),
+                          icon: const Icon(Icons.copy_rounded, size: 18),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '1 key works on 1 device only. Same Device ID stays active if you reinstall on this phone.',
+                    style: TextStyle(fontSize: 11.5, color: c.muted),
+                  ),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: _referralController,
                     textCapitalization: TextCapitalization.characters,
@@ -461,7 +527,7 @@ class _ProUpgradeScreenState extends ConsumerState<ProUpgradeScreen> {
                   ),
                   const SizedBox(height: 14),
                   FilledButton.icon(
-                    onPressed: _payViaUpi,
+                    onPressed: () => _payViaUpi(myDeviceCode),
                     icon: const Icon(Icons.account_balance_wallet_outlined, size: 19),
                     label: Text(
                       'Pay ₹${_selectedTier.priceInr} (${_selectedTier.title}) via UPI',
@@ -501,12 +567,12 @@ class _ProUpgradeScreenState extends ConsumerState<ProUpgradeScreen> {
                   const Divider(),
                   const SizedBox(height: 10),
                   Text(
-                    'After paying ₹${_selectedTier.priceInr}, send your payment screenshot/UTR on Telegram (${AppConstants.supportTelegramHandle}) to receive your Pro License Key.',
+                    'After paying ₹${_selectedTier.priceInr}, tap below to send your screenshot + Device ID ($myDeviceCode) on Telegram (${AppConstants.supportTelegramHandle}) to receive your 1-Device Locked Key.',
                     style: TextStyle(fontSize: 12.5, height: 1.45, color: c.muted),
                   ),
                   const SizedBox(height: 10),
                   OutlinedButton.icon(
-                    onPressed: _openTelegram,
+                    onPressed: () => _openTelegram(myDeviceCode),
                     icon: const Icon(Icons.send_rounded, size: 17),
                     label: const Text(
                       'Send Screenshot on Telegram (${AppConstants.supportTelegramHandle})',
@@ -545,8 +611,9 @@ class _ProUpgradeScreenState extends ConsumerState<ProUpgradeScreen> {
                     maxLines: 3,
                     minLines: 2,
                     decoration: InputDecoration(
-                      labelText: 'Pro License Key',
+                      labelText: 'Pro License Key (1-Device Locked)',
                       hintText: 'YTF1....',
+                      helperText: 'Locked to $myDeviceCode',
                       suffixIcon: IconButton(
                         tooltip: 'Paste',
                         onPressed: _pasteKey,

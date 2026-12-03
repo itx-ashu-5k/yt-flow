@@ -88,7 +88,9 @@ class SettingsScreen extends ConsumerWidget {
                             const SizedBox(height: 2),
                             Text(
                               pro.isPro
-                                  ? '2K/4K, Dubbed Languages & Playlists unlocked'
+                                  ? (pro.deviceCode.isNotEmpty
+                                      ? 'Locked to ${pro.deviceCode} • 2K/4K & Playlists'
+                                      : '2K/4K, Dubbed Languages & Playlists unlocked')
                                   : 'Unlock 2K/4K, Dubbed Audio & Playlists • From ₹${AppConstants.proMonthlyPriceInr}',
                               style: TextStyle(
                                 fontSize: 12.5,

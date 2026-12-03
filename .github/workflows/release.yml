@@ -126,7 +126,7 @@ jobs:
           else
             gh release create "${TAG}" release-assets/* \
               --title "YT Flow ${TAG}" \
-              --notes "YT Flow ${TAG}: Clean Music-only Music Library Queue (photos & videos excluded), Instagram Reels/Posts/Photos & Facebook Reels/Videos downloader (under 20 MB APK), Download/YT Flow/Images photo folder, and pinch-to-zoom Photo Viewer."
+              --notes "YT Flow ${TAG}: Strict 1-Device Locked Pro License Keys (YTF-XXXXXXXX), Clean Music-only Music Library Queue, Instagram Reels/Posts/Photos & Facebook Reels/Videos downloader (under 20 MB APK)."
           fi
 
       - name: Publish In-App Update Manifest (version.json)
@@ -138,7 +138,7 @@ jobs:
           {
             "latestVersion": "${VER_NAME}",
             "versionCode": ${VER_CODE},
-            "changelog": "• Fixed Music Library Queue so only Music/Audio tracks appear and downloaded photos or videos are excluded\n• Fixed Instagram Reels & Videos extraction + highest-resolution original photo downloads\n• Added pinch-to-zoom Photo Viewer and Download/YT Flow/Images folder support",
+            "changelog": "• Added Strict 1-Device Lock for Pro License Keys (each key unlocks 1 Device ID only; uninstall/reinstall stays valid on the same phone)\n• Added Device ID display & auto-attach in YT Flow Pro checkout & Clipboard 1-Tap preview\n• Fixed Music Library Queue so only Music/Audio tracks play",
             "apks": {
               "arm64-v8a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-arm64-v8a-higher-signed.apk",
               "armeabi-v7a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-armeabi-v7a-lower-signed.apk",

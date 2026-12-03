@@ -1,5 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/app_theme.dart';
 import '../providers/pro_provider.dart';
@@ -58,20 +59,20 @@ class _ProKeyClipboardDialogState extends ConsumerState<ProKeyClipboardDialog> {
           _errorText = 'License key could not be verified or is expired.';
         });
       }
-    } catch (e) {
+    } on PlatformException catch (e) {
       if (!mounted) return;
-      final clean = e
-          .toString()
-          .replaceFirst('PlatformException(', '')
-          .split(',')
-          .skip(1)
-          .join(',')
-          .trim()
-          .replaceAll(')', '');
       setState(() {
         _activating = false;
-        _errorText = clean.isNotEmpty
-            ? clean
+        _errorText = (e.message != null && e.message!.trim().isNotEmpty)
+            ? e.message!.trim()
+            : 'Invalid, expired, or device-mismatched Pro license key.';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _activating = false;
+        _errorText = e.toString().isNotEmpty
+            ? e.toString()
             : 'Invalid or expired Pro license key.';
       });
     }
@@ -141,6 +142,17 @@ class _ProKeyClipboardDialogState extends ConsumerState<ProKeyClipboardDialog> {
                     Text(
                       'Key ID: ${preview.keyId}',
                       style: TextStyle(fontSize: 12, color: c.muted),
+                    ),
+                  ],
+                  if (preview.deviceCode.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      'Device Lock: ${preview.deviceCode} (1 Device)',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: c.ink,
+                      ),
                     ),
                   ],
                   const SizedBox(height: 6),
