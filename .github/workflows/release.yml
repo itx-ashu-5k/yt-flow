@@ -126,7 +126,7 @@ jobs:
           else
             gh release create "${TAG}" release-assets/* \
               --title "YT Flow ${TAG}" \
-              --notes "YT Flow ${TAG}: Strict 1-Device Locked Pro License Keys (YTF-XXXXXXXX), Clean Music-only Music Library Queue, Instagram Reels/Posts/Photos & Facebook Reels/Videos downloader (under 20 MB APK)."
+              --notes "YT Flow ${TAG}: Auto-Ratio 9:16/16:9 Video Player (instant touch-to-hide controls), Strict 1-Device Locked Pro Keys (YTF-XXXXXXXX), Clean Music-only Queue, and Instagram/Facebook Reels, Photos & Videos downloader (under 20 MB APK)."
           fi
 
       - name: Publish In-App Update Manifest (version.json)
@@ -138,7 +138,7 @@ jobs:
           {
             "latestVersion": "${VER_NAME}",
             "versionCode": ${VER_CODE},
-            "changelog": "• Added Strict 1-Device Lock for Pro License Keys (each key unlocks 1 Device ID only; uninstall/reinstall stays valid on the same phone)\n• Added Device ID display & auto-attach in YT Flow Pro checkout & Clipboard 1-Tap preview\n• Fixed Music Library Queue so only Music/Audio tracks play",
+            "changelog": "• Auto-Ratio Video Player: Instagram/Facebook Reels & YouTube Shorts now automatically play in 9:16 Portrait / actual ratio instead of cropped 16:9\n• Instant Touch-to-Hide Video Controls: Tapping anywhere on the display immediately hides Pause & -10s/+10s controls, plus 2.5s auto-hide during playback\n• Strict 1-Device Lock for Pro keys & Music-only Music Library Queue",
             "apks": {
               "arm64-v8a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-arm64-v8a-higher-signed.apk",
               "armeabi-v7a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-armeabi-v7a-lower-signed.apk",

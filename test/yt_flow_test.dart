@@ -331,8 +331,10 @@ void main() {
           'e': expSec,
           'i': 1700000000,
           'id': id,
-          if (device != null) 'd': device,
         };
+        if (device != null) {
+          payloadMap['d'] = device;
+        }
         final payload = base64Url
             .encode(utf8.encode(jsonEncode(payloadMap)))
             .replaceAll('=', '');
@@ -722,17 +724,121 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Open Video -> Launches Landscape Gesture Player directly (no Mini/Ratio/Vertical Video UI)
-      await fakePlayer.openItem(videoItem, [videoItem, audioItem]);
+      expect(
+        MediaPlayerNotifier.isLikelyPortraitVideoUrl(
+          'https://www.instagram.com/reel/KRISHNA123/',
+        ),
+        isTrue,
+      );
+      expect(
+        MediaPlayerNotifier.isLikelyPortraitVideoUrl(
+          'https://youtube.com/shorts/AbCd123',
+        ),
+        isTrue,
+      );
+      expect(
+        MediaPlayerNotifier.isLikelyPortraitVideoUrl('https://youtu.be/v1'),
+        isFalse,
+      );
+
+      // Open 16:9 Landscape Video -> Launches actual-ratio player + immediate touch-to-hide HUD + 2.5s auto-hide
+      await fakePlayer.openItem(
+        videoItem,
+        [videoItem, audioItem],
+        textureId: 7,
+        videoWidth: 1920,
+        videoHeight: 1080,
+      );
       await tester.pump();
       expect(find.byType(BuiltInPlayerOverlay), findsOneWidget);
+      expect(fakePlayer.state.isPortraitVideo, isFalse);
       expect(find.text('Inception Clip 1080p'), findsOneWidget);
+      expect(find.byTooltip('Back 10s'), findsOneWidget);
       expect(
         find.text('L: Brightness • R: Volume • Slide: Seek • Hold: 2x'),
         findsOneWidget,
       );
       expect(find.textContaining('Ratio:'), findsNothing);
       expect(find.text('Mini 16:9'), findsNothing);
+
+      final landscapeFitted = tester.widget<FittedBox>(
+        find.descendant(
+          of: find.byType(BuiltInPlayerOverlay),
+          matching: find.byWidgetPredicate(
+            (w) => w is FittedBox && w.child is SizedBox,
+          ),
+        ),
+      );
+      expect(landscapeFitted.fit, BoxFit.contain);
+      expect((landscapeFitted.child! as SizedBox).width, 1920);
+      expect((landscapeFitted.child! as SizedBox).height, 1080);
+
+      // Single touch on display hides Pause & -10s/+10s controls immediately (0ms)
+      await tester.tapAt(const Offset(60, 200));
+      await tester.pump();
+      expect(find.byTooltip('Back 10s'), findsNothing);
+      expect(find.text('Inception Clip 1080p'), findsNothing);
+
+      // Tapping hidden display restores HUD, and 2.5s timer auto-hides it again cleanly
+      await tester.tapAt(const Offset(60, 200));
+      await tester.pump(const Duration(milliseconds: 350));
+      expect(find.byTooltip('Back 10s'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+      expect(find.byTooltip('Back 10s'), findsNothing);
+
+      // Open 9:16 Vertical Reel -> Plays automatically in Portrait 9:16 actual ratio (never cropped to 16:9)
+      const reelItem = DownloadItem(
+        id: 'vid-reel-1',
+        title: 'Krishna Editz Reel',
+        uploader: '@creator',
+        pageUrl: 'https://www.instagram.com/reel/KRISHNA/',
+        thumbnailUrl: '',
+        mediaKind: 'video',
+        format: 'MP4',
+        qualityLabel: '1080p',
+        resolution: 1080,
+        bitrateKbps: 0,
+        videoUrl: '',
+        audioUrl: '',
+        needsMuxing: false,
+        needsTranscode: false,
+        videoItag: -1,
+        audioItag: -1,
+        status: DownloadStatus.completed,
+        progress: 1.0,
+        downloadedBytes: 3000000,
+        totalBytes: 3000000,
+        speedBps: 0,
+        phaseText: 'Completed',
+        savedUri: 'content://media/external/downloads/11',
+        displayPath: 'Download/YT Flow/Video/KrishnaReel.mp4',
+        mimeType: 'video/mp4',
+        errorMessage: '',
+        createdAtMs: 1700000000000,
+        updatedAtMs: 1700000005000,
+      );
+      tester.view.physicalSize = const Size(412, 915);
+      await fakePlayer.openItem(
+        reelItem,
+        [reelItem],
+        textureId: 8,
+        videoWidth: 1080,
+        videoHeight: 1920,
+      );
+      await tester.pump();
+      expect(fakePlayer.state.isPortraitVideo, isTrue);
+      expect(fakePlayer.state.nativeAspectRatio, closeTo(9 / 16, 0.01));
+      final portraitFitted = tester.widget<FittedBox>(
+        find.descendant(
+          of: find.byType(BuiltInPlayerOverlay),
+          matching: find.byWidgetPredicate(
+            (w) => w is FittedBox && w.child is SizedBox,
+          ),
+        ),
+      );
+      expect(portraitFitted.fit, BoxFit.contain);
+      expect((portraitFitted.child! as SizedBox).width, 1080);
+      expect((portraitFitted.child! as SizedBox).height, 1920);
 
       const imageItem = DownloadItem(
         id: 'img-q-1',
@@ -999,6 +1105,9 @@ class _FakeMediaPlayerNotifier extends MediaPlayerNotifier {
     DownloadItem item,
     List<DownloadItem> allDownloads, {
     bool openExpanded = true,
+    int? textureId,
+    int videoWidth = 0,
+    int videoHeight = 0,
   }) async {
     if (!item.isPlayableVideo && !item.isPlayableAudio) return false;
     state = MediaPlayerState(
@@ -1007,6 +1116,9 @@ class _FakeMediaPlayerNotifier extends MediaPlayerNotifier {
       displayMode: item.isPlayableVideo
           ? PlayerDisplayMode.fullscreen
           : PlayerDisplayMode.expanded,
+      textureId: textureId,
+      videoWidth: videoWidth,
+      videoHeight: videoHeight,
       isLoading: false,
       isPlaying: true,
       durationMs: 180000,

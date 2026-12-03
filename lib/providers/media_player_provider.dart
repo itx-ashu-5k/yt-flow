@@ -69,7 +69,16 @@ class MediaPlayerState {
     if (videoWidth > 0 && videoHeight > 0) {
       return videoWidth / videoHeight;
     }
-    return 16 / 9;
+    return isPortraitVideo ? (9 / 16) : (16 / 9);
+  }
+
+  bool get isPortraitVideo {
+    if (videoWidth > 0 && videoHeight > 0) {
+      return videoHeight >= videoWidth;
+    }
+    return MediaPlayerNotifier.isLikelyPortraitVideoUrl(
+      currentItem?.pageUrl ?? '',
+    );
   }
 
   MediaPlayerState copyWith({
@@ -128,6 +137,14 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
   Timer? _sleepTimer;
   bool _disposed = false;
   int _loadGeneration = 0;
+  bool? _lastVideoPortraitOrientation;
+
+  static bool isLikelyPortraitVideoUrl(String url) {
+    final lower = url.toLowerCase();
+    return lower.contains('/shorts/') ||
+        lower.contains('/reel/') ||
+        lower.contains('/reels/');
+  }
 
   @override
   MediaPlayerState build() {
@@ -216,6 +233,17 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
       clearError: true,
     );
 
+    if ((state.currentItem?.isPlayableVideo ?? false) &&
+        vw != null &&
+        vw > 0 &&
+        vh != null &&
+        vh > 0) {
+      final actualPortrait = vh >= vw;
+      if (_lastVideoPortraitOrientation != actualPortrait) {
+        unawaited(_enterFullscreenVideoUi(portrait: actualPortrait));
+      }
+    }
+
     if (completed && (state.currentItem?.isAudio ?? false)) {
       _onAudioTrackCompleted();
     }
@@ -278,10 +306,13 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
                 : PlayerDisplayMode.expanded));
 
     if (isVideoItem) {
-      // Switching to video disables audio sleep timers and locks landscape fullscreen.
+      // Disable audio sleep timers and start fullscreen in actual aspect orientation (9:16 portrait or 16:9 landscape).
       cancelSleepTimer();
-      await _enterLandscapeSystemUi();
+      await _enterFullscreenVideoUi(
+        portrait: isLikelyPortraitVideoUrl(item.pageUrl),
+      );
     } else {
+      _lastVideoPortraitOrientation = null;
       if (state.displayMode == PlayerDisplayMode.fullscreen) {
         await _restoreSystemUi();
       }
@@ -512,6 +543,7 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
     _loadGeneration++;
     _sleepTimer?.cancel();
     _sleepTimer = null;
+    _lastVideoPortraitOrientation = null;
     final wasVideo = state.currentItem?.isVideo ?? false;
     final wasFullscreen = state.displayMode == PlayerDisplayMode.fullscreen;
     state = const MediaPlayerState();
@@ -523,13 +555,18 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
     } catch (_) {}
   }
 
-  Future<void> _enterLandscapeSystemUi() async {
+  Future<void> _enterFullscreenVideoUi({required bool portrait}) async {
+    _lastVideoPortraitOrientation = portrait;
     try {
       await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-      await SystemChrome.setPreferredOrientations(const [
-        DeviceOrientation.landscapeLeft,
-        DeviceOrientation.landscapeRight,
-      ]);
+      await SystemChrome.setPreferredOrientations(
+        portrait
+            ? const [DeviceOrientation.portraitUp]
+            : const [
+                DeviceOrientation.landscapeLeft,
+                DeviceOrientation.landscapeRight,
+              ],
+      );
     } catch (_) {}
   }
 

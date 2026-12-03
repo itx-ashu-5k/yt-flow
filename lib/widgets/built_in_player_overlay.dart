@@ -44,6 +44,20 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
   String? _quickFeedbackLabel;
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ps = ref.read(mediaPlayerProvider);
+      if (ps.isActive &&
+          (ps.currentItem?.isPlayableVideo ?? false) &&
+          ps.isPlaying) {
+        _resetHudTimer(ps);
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _hudHideTimer?.cancel();
     _gestureHudTimer?.cancel();
@@ -55,11 +69,18 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
     if (ps.displayMode == PlayerDisplayMode.fullscreen &&
         ps.isPlaying &&
         !_controlsLocked) {
-      _hudHideTimer = Timer(const Duration(seconds: 3), () {
+      _hudHideTimer = Timer(const Duration(milliseconds: 2500), () {
         if (mounted) {
           setState(() => _hudVisible = false);
         }
       });
+    }
+  }
+
+  void _hideHudNow() {
+    _hudHideTimer?.cancel();
+    if (_hudVisible) {
+      setState(() => _hudVisible = false);
     }
   }
 
@@ -160,7 +181,7 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
     );
   }
 
-  Widget _buildVideoFitToWidthCanvas(MediaPlayerState ps) {
+  Widget _buildVideoActualRatioCanvas(MediaPlayerState ps) {
     final texId = ps.textureId;
     if (texId == null) {
       return ColoredBox(
@@ -194,21 +215,27 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
       );
     }
 
+    final hasKnownSize = ps.videoWidth > 0 && ps.videoHeight > 0;
+    final w = hasKnownSize
+        ? ps.videoWidth.toDouble()
+        : (ps.isPortraitVideo ? 900.0 : 1600.0);
+    final h = hasKnownSize
+        ? ps.videoHeight.toDouble()
+        : (ps.isPortraitVideo ? 1600.0 : 900.0);
+
     final sizedTexture = SizedBox(
-      width: (ps.videoWidth > 0 ? ps.videoWidth : 1600).toDouble(),
-      height: (ps.videoHeight > 0 ? ps.videoHeight : 900).toDouble(),
+      width: w,
+      height: h,
       child: Texture(textureId: texId),
     );
 
     return SizedBox.expand(
       child: ColoredBox(
         color: Colors.black,
-        child: ClipRect(
-          child: FittedBox(
-            fit: BoxFit.fitWidth,
-            alignment: Alignment.center,
-            child: sizedTexture,
-          ),
+        child: FittedBox(
+          fit: BoxFit.contain,
+          alignment: Alignment.center,
+          child: sizedTexture,
         ),
       ),
     );
@@ -464,12 +491,29 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
     );
   }
 
-  Widget _buildLandscapeVideoPlayer(BuildContext context, MediaPlayerState ps) {
+  Widget _buildFullscreenVideoPlayer(BuildContext context, MediaPlayerState ps) {
     final notifier = ref.read(mediaPlayerProvider.notifier);
     final item = ps.currentItem!;
     final dur = ps.durationMs > 0 ? ps.durationMs.toDouble() : 1.0;
     final pos = (_scrubValueMs ?? ps.positionMs.toDouble()).clamp(0.0, dur);
     final screenW = MediaQuery.sizeOf(context).width;
+
+    void onLongPressStartHandler(LongPressStartDetails _) {
+      if (_controlsLocked) return;
+      _preHoldSpeed = ps.speed;
+      setState(() {
+        _quickFeedbackLabel = null;
+        _activeGesture = _VideoGestureKind.speedHold;
+      });
+      notifier.setSpeed(2.0);
+    }
+
+    void onLongPressEndHandler() {
+      if (_activeGesture == _VideoGestureKind.speedHold) {
+        setState(() => _activeGesture = _VideoGestureKind.none);
+        notifier.setSpeed(_preHoldSpeed);
+      }
+    }
 
     return Material(
       color: Colors.black,
@@ -479,8 +523,12 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
           GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () {
-              setState(() => _hudVisible = !_hudVisible);
-              _resetHudTimer(ps);
+              if (_hudVisible) {
+                _hideHudNow();
+              } else {
+                setState(() => _hudVisible = true);
+                _resetHudTimer(ps);
+              }
             },
             onDoubleTapDown: (details) {
               if (_controlsLocked) return;
@@ -493,29 +541,11 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
               } else {
                 notifier.togglePlayPause();
               }
-              _resetHudTimer(ps);
+              if (_hudVisible) _resetHudTimer(ps);
             },
-            onLongPressStart: (_) {
-              if (_controlsLocked) return;
-              _preHoldSpeed = ps.speed;
-              setState(() {
-                _quickFeedbackLabel = null;
-                _activeGesture = _VideoGestureKind.speedHold;
-              });
-              notifier.setSpeed(2.0);
-            },
-            onLongPressEnd: (_) {
-              if (_activeGesture == _VideoGestureKind.speedHold) {
-                setState(() => _activeGesture = _VideoGestureKind.none);
-                notifier.setSpeed(_preHoldSpeed);
-              }
-            },
-            onLongPressCancel: () {
-              if (_activeGesture == _VideoGestureKind.speedHold) {
-                setState(() => _activeGesture = _VideoGestureKind.none);
-                notifier.setSpeed(_preHoldSpeed);
-              }
-            },
+            onLongPressStart: onLongPressStartHandler,
+            onLongPressEnd: (_) => onLongPressEndHandler(),
+            onLongPressCancel: onLongPressEndHandler,
             onVerticalDragStart: (d) => _onVerticalDragStart(d, screenW),
             onVerticalDragUpdate: _onVerticalDragUpdate,
             onVerticalDragEnd: _onVerticalDragEnd,
@@ -523,7 +553,7 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
             onHorizontalDragUpdate: (d) =>
                 _onHorizontalDragUpdate(d, screenW, ps),
             onHorizontalDragEnd: _onHorizontalDragEnd,
-            child: _buildVideoFitToWidthCanvas(ps),
+            child: _buildVideoActualRatioCanvas(ps),
           ),
           _buildVideoGestureHud(ps),
           if (_hudVisible && _controlsLocked)
@@ -546,207 +576,242 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
               ),
             ),
           if (_hudVisible && !_controlsLocked)
-            Container(
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color(0xB8000000),
-                    Color(0x14000000),
-                    Color(0xC8000000),
-                  ],
-                ),
-              ),
-              child: SafeArea(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 8,
+            Positioned.fill(
+              child: GestureDetector(
+                // Dedicated tap handler without doubleTap so touching the display hides controls in 0ms.
+                behavior: HitTestBehavior.opaque,
+                onTap: _hideHudNow,
+                onLongPressStart: onLongPressStartHandler,
+                onLongPressEnd: (_) => onLongPressEndHandler(),
+                onLongPressCancel: onLongPressEndHandler,
+                onVerticalDragStart: (d) => _onVerticalDragStart(d, screenW),
+                onVerticalDragUpdate: _onVerticalDragUpdate,
+                onVerticalDragEnd: _onVerticalDragEnd,
+                onHorizontalDragStart: (d) => _onHorizontalDragStart(d, ps),
+                onHorizontalDragUpdate: (d) =>
+                    _onHorizontalDragUpdate(d, screenW, ps),
+                onHorizontalDragEnd: _onHorizontalDragEnd,
+                child: Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Color(0xB8000000),
+                        Color(0x14000000),
+                        Color(0xC8000000),
+                      ],
+                    ),
                   ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          IconButton(
-                            tooltip: 'Close video player',
-                            onPressed: notifier.close,
-                            icon: const Icon(
-                              Icons.arrow_back_rounded,
-                              color: Colors.white,
-                              size: 26,
-                            ),
-                          ),
-                          Expanded(
-                            child: Text(
-                              item.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: () {
-                              _cycleSpeed(ps);
-                              _resetHudTimer(ps);
-                            },
-                            child: Text(
-                              '${ps.speed}x',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Lock screen controls',
-                            onPressed: () =>
-                                setState(() => _controlsLocked = true),
-                            icon: const Icon(
-                              Icons.lock_outline_rounded,
-                              color: Colors.white,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Open with external player',
-                            onPressed: () {
-                              notifier.pause();
-                              ref
-                                  .read(downloadsProvider.notifier)
-                                  .openItem(item);
-                            },
-                            icon: const Icon(
-                              Icons.open_in_new_rounded,
-                              color: Colors.white,
-                              size: 20,
-                            ),
-                          ),
-                        ],
+                  child: SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 8,
                       ),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          if (ps.queue.length > 1)
-                            IconButton(
-                              tooltip: 'Previous video',
-                              onPressed: notifier.playPrevious,
-                              icon: const Icon(
-                                Icons.skip_previous_rounded,
-                                color: Colors.white,
-                                size: 34,
-                              ),
-                            ),
-                          const SizedBox(width: 8),
-                          IconButton(
-                            tooltip: 'Back 10s',
-                            onPressed: () => notifier.seekRelative(-10000),
-                            icon: const Icon(
-                              Icons.replay_10_rounded,
-                              color: Colors.white,
-                              size: 34,
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          Container(
-                            decoration: const BoxDecoration(
-                              color: Colors.white,
-                              shape: BoxShape.circle,
-                            ),
-                            child: IconButton(
-                              padding: const EdgeInsets.all(14),
-                              onPressed: () {
-                                notifier.togglePlayPause();
-                                _resetHudTimer(ps);
-                              },
-                              icon: Icon(
-                                ps.isPlaying
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
-                                color: Colors.black,
-                                size: 34,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 16),
-                          IconButton(
-                            tooltip: 'Forward 10s',
-                            onPressed: () => notifier.seekRelative(10000),
-                            icon: const Icon(
-                              Icons.forward_10_rounded,
-                              color: Colors.white,
-                              size: 34,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          if (ps.queue.length > 1)
-                            IconButton(
-                              tooltip: 'Next video',
-                              onPressed: () => notifier.playNext(),
-                              icon: const Icon(
-                                Icons.skip_next_rounded,
-                                color: Colors.white,
-                                size: 34,
-                              ),
-                            ),
-                        ],
-                      ),
-                      Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          SliderTheme(
-                            data: SliderTheme.of(context).copyWith(
-                              activeTrackColor: Colors.white,
-                              inactiveTrackColor: Colors.white24,
-                              thumbColor: Colors.white,
-                              trackHeight: 3,
-                            ),
-                            child: Slider(
-                              value: pos,
-                              min: 0,
-                              max: dur,
-                              onChanged: (v) {
-                                setState(() => _scrubValueMs = v);
-                              },
-                              onChangeEnd: (v) {
-                                setState(() => _scrubValueMs = null);
-                                notifier.seekTo(v.toInt());
-                                _resetHudTimer(ps);
-                              },
-                            ),
-                          ),
                           Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                '${_msLabel(pos.toInt())} / ${_msLabel(ps.durationMs)}',
-                                style: const TextStyle(
+                              IconButton(
+                                tooltip: 'Close video player',
+                                onPressed: notifier.close,
+                                icon: const Icon(
+                                  Icons.arrow_back_rounded,
                                   color: Colors.white,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
+                                  size: 26,
                                 ),
                               ),
-                              const SizedBox(width: 12),
-                              const Flexible(
+                              Expanded(
                                 child: Text(
-                                  'L: Brightness • R: Volume • Slide: Seek • Hold: 2x',
+                                  item.title,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: Colors.white60,
-                                    fontSize: 11,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
                                   ),
                                 ),
+                              ),
+                              TextButton(
+                                onPressed: () {
+                                  _cycleSpeed(ps);
+                                  _resetHudTimer(ps);
+                                },
+                                child: Text(
+                                  '${ps.speed}x',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Lock screen controls',
+                                onPressed: () {
+                                  _hudHideTimer?.cancel();
+                                  setState(() => _controlsLocked = true);
+                                },
+                                icon: const Icon(
+                                  Icons.lock_outline_rounded,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Open with external player',
+                                onPressed: () {
+                                  notifier.pause();
+                                  ref
+                                      .read(downloadsProvider.notifier)
+                                      .openItem(item);
+                                },
+                                icon: const Icon(
+                                  Icons.open_in_new_rounded,
+                                  color: Colors.white,
+                                  size: 20,
+                                ),
+                              ),
+                            ],
+                          ),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                if (ps.queue.length > 1)
+                                  IconButton(
+                                    tooltip: 'Previous video',
+                                    onPressed: () {
+                                      notifier.playPrevious();
+                                      _resetHudTimer(ps);
+                                    },
+                                    icon: const Icon(
+                                      Icons.skip_previous_rounded,
+                                      color: Colors.white,
+                                      size: 34,
+                                    ),
+                                  ),
+                                const SizedBox(width: 8),
+                                IconButton(
+                                  tooltip: 'Back 10s',
+                                  onPressed: () {
+                                    notifier.seekRelative(-10000);
+                                    _resetHudTimer(ps);
+                                  },
+                                  icon: const Icon(
+                                    Icons.replay_10_rounded,
+                                    color: Colors.white,
+                                    size: 34,
+                                  ),
+                                ),
+                                const SizedBox(width: 16),
+                                Container(
+                                  decoration: const BoxDecoration(
+                                    color: Colors.white,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: IconButton(
+                                    padding: const EdgeInsets.all(14),
+                                    onPressed: () {
+                                      notifier.togglePlayPause();
+                                      _resetHudTimer(ps);
+                                    },
+                                    icon: Icon(
+                                      ps.isPlaying
+                                          ? Icons.pause_rounded
+                                          : Icons.play_arrow_rounded,
+                                      color: Colors.black,
+                                      size: 34,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 16),
+                                IconButton(
+                                  tooltip: 'Forward 10s',
+                                  onPressed: () {
+                                    notifier.seekRelative(10000);
+                                    _resetHudTimer(ps);
+                                  },
+                                  icon: const Icon(
+                                    Icons.forward_10_rounded,
+                                    color: Colors.white,
+                                    size: 34,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                if (ps.queue.length > 1)
+                                  IconButton(
+                                    tooltip: 'Next video',
+                                    onPressed: () {
+                                      notifier.playNext();
+                                      _resetHudTimer(ps);
+                                    },
+                                    icon: const Icon(
+                                      Icons.skip_next_rounded,
+                                      color: Colors.white,
+                                      size: 34,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              SliderTheme(
+                                data: SliderTheme.of(context).copyWith(
+                                  activeTrackColor: Colors.white,
+                                  inactiveTrackColor: Colors.white24,
+                                  thumbColor: Colors.white,
+                                  trackHeight: 3,
+                                ),
+                                child: Slider(
+                                  value: pos,
+                                  min: 0,
+                                  max: dur,
+                                  onChanged: (v) {
+                                    _hudHideTimer?.cancel();
+                                    setState(() => _scrubValueMs = v);
+                                  },
+                                  onChangeEnd: (v) {
+                                    setState(() => _scrubValueMs = null);
+                                    notifier.seekTo(v.toInt());
+                                    _resetHudTimer(ps);
+                                  },
+                                ),
+                              ),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    '${_msLabel(pos.toInt())} / ${_msLabel(ps.durationMs)}',
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  const Flexible(
+                                    child: Text(
+                                      'L: Brightness • R: Volume • Slide: Seek • Hold: 2x',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: Colors.white60,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ],
                           ),
                         ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -1149,6 +1214,31 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<MediaPlayerState>(mediaPlayerProvider, (prev, next) {
+      final isVideo = next.isActive && (next.currentItem?.isPlayableVideo ?? false);
+      if (!isVideo) {
+        _hudHideTimer?.cancel();
+        return;
+      }
+      if (next.currentItem?.id != prev?.currentItem?.id) {
+        _controlsLocked = false;
+        _hudVisible = true;
+        if (next.isPlaying) {
+          _resetHudTimer(next);
+        } else {
+          _hudHideTimer?.cancel();
+        }
+        return;
+      }
+      if (next.isPlaying && !(prev?.isPlaying ?? false)) {
+        if (_hudVisible) {
+          _resetHudTimer(next);
+        }
+      } else if (!next.isPlaying && (prev?.isPlaying ?? false)) {
+        _hudHideTimer?.cancel();
+      }
+    });
+
     final ps = ref.watch(mediaPlayerProvider);
     if (!ps.isActive || ps.currentItem == null) {
       return const SizedBox.shrink();
@@ -1159,7 +1249,7 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
     }
 
     if (ps.currentItem!.isPlayableVideo) {
-      return Positioned.fill(child: _buildLandscapeVideoPlayer(context, ps));
+      return Positioned.fill(child: _buildFullscreenVideoPlayer(context, ps));
     }
 
     if (ps.displayMode == PlayerDisplayMode.mini) {
