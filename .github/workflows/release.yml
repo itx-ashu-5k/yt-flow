@@ -82,7 +82,7 @@ jobs:
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew testDebugUnitTest
+          ./gradlew :app:testDebugUnitTest
 
       - name: Build Universal Signed Release APK
         run: flutter build apk --release --obfuscate --split-debug-info=build/debug-info/apk-universal
