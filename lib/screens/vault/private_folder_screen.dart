@@ -41,6 +41,7 @@ class _PrivateFolderScreenState extends ConsumerState<PrivateFolderScreen>
   _VaultFilter _filter = _VaultFilter.all;
   String _searchQuery = '';
   MediaPlayerNotifier? _playerNotifier;
+  bool _hasActivePrivatePlayback = false;
 
   @override
   void initState() {
@@ -71,22 +72,21 @@ class _PrivateFolderScreenState extends ConsumerState<PrivateFolderScreen>
     _lockoutTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     unawaited(NativeBridge.instance.setSecureScreen(false).catchError((_) {}));
-    final current = ref.read(mediaPlayerProvider).currentItem;
-    if (current?.isPrivate == true) {
-      unawaited(_playerNotifier?.close().catchError((_) {}) ?? Future.value());
+    final notifier = _playerNotifier;
+    if (_hasActivePrivatePlayback && notifier != null) {
+      unawaited(notifier.close().catchError((_) {}));
     }
     super.dispose();
   }
 
   void _lockNow({bool closePrivatePlayer = true}) {
     if (closePrivatePlayer) {
-      final current = ref.read(mediaPlayerProvider).currentItem;
-      if (current?.isPrivate == true) {
-        unawaited(
-          (_playerNotifier ?? ref.read(mediaPlayerProvider.notifier))
-              .close()
-              .catchError((_) {}),
-        );
+      final isPriv = mounted
+          ? (ref.read(mediaPlayerProvider).currentItem?.isPrivate ?? false)
+          : _hasActivePrivatePlayback;
+      final notifier = _playerNotifier;
+      if (isPriv && notifier != null) {
+        unawaited(notifier.close().catchError((_) {}));
       }
     }
     if (!mounted) return;
@@ -310,6 +310,7 @@ class _PrivateFolderScreenState extends ConsumerState<PrivateFolderScreen>
     final playerState = ref.watch(mediaPlayerProvider);
     final isPrivatePlaying =
         playerState.isActive && (playerState.currentItem?.isPrivate ?? false);
+    _hasActivePrivatePlayback = isPrivatePlaying;
     final hasExpandedPrivatePlayer = isPrivatePlaying &&
         playerState.displayMode != PlayerDisplayMode.mini;
     final hasMiniPrivatePlayer = isPrivatePlaying &&

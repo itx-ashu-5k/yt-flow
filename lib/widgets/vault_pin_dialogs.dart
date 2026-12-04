@@ -63,12 +63,10 @@ Future<bool> showVaultResetPinDialog(
 class _PinField extends StatelessWidget {
   final TextEditingController controller;
   final String label;
-  final String? hint;
 
   const _PinField({
     required this.controller,
     required this.label,
-    this.hint,
   });
 
   @override
@@ -81,7 +79,7 @@ class _PinField extends StatelessWidget {
       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
       decoration: InputDecoration(
         labelText: label,
-        hintText: hint ?? '••••',
+        hintText: '••••',
         counterText: '',
         prefixIcon: const Icon(Icons.pin_outlined),
       ),
