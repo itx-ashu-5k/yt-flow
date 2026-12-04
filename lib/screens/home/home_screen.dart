@@ -10,6 +10,7 @@ import '../../providers/analyzer_provider.dart';
 import '../../providers/downloads_provider.dart';
 import '../../providers/media_player_provider.dart';
 import '../../providers/navigation_provider.dart';
+import '../../providers/private_vault_provider.dart';
 import '../../providers/pro_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../widgets/delete_download_dialog.dart';
@@ -17,6 +18,7 @@ import '../../widgets/download_item_tile.dart';
 import '../../widgets/duplicate_dialog.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/image_preview_dialog.dart';
+import '../../widgets/private_download_toggle.dart';
 import '../../widgets/url_analyzer_card.dart';
 import '../../widgets/yt_flow_logo.dart';
 import '../settings/pro_upgrade_screen.dart';
@@ -38,11 +40,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   int _selectedAudioBitrateKbps = 192;
   String _selectedAudioTrackKey = '';
   final Set<int> _selectedSlideIndices = {};
+  bool _saveToPrivateFolder = false;
 
   void _syncDefaults(AnalyzedVideo video) {
     if (_lastVideoUrl == video.url) return;
     _lastVideoUrl = video.url;
     _selectedKind = 'video';
+    _saveToPrivateFolder = false;
     _selectedSlideIndices
       ..clear()
       ..addAll(List.generate(video.postItems.length, (i) => i));
@@ -157,6 +161,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Future<void> _startDownload(AnalyzedVideo video) async {
     final isPro = ref.read(proProvider).isPro;
+    final isPrivate =
+        _saveToPrivateFolder && ref.read(privateVaultProvider).hasPin;
     final track = video.audioTracks.length > 1 ? _currentAudioTrack(video) : null;
     if (!isPro && track != null && !track.isOriginal) {
       _openProUpgrade();
@@ -179,11 +185,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         mediaKind: 'video',
         qualityLabel: '${opt.qualityLabel}$trackSuffix',
         format: opt.format,
+        isPrivate: isPrivate,
       );
       if (!proceed || !mounted) return;
       await ref
           .read(downloadsProvider.notifier)
-          .enqueueVideo(video, opt, audioTrack: track);
+          .enqueueVideo(video, opt, audioTrack: track, isPrivate: isPrivate);
     } else {
       final opt = _currentAudioOption(video);
       if (opt == null) return;
@@ -194,11 +201,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         mediaKind: 'audio',
         qualityLabel: '${opt.qualityLabel}$trackSuffix',
         format: opt.format,
+        isPrivate: isPrivate,
       );
       if (!proceed || !mounted) return;
       await ref
           .read(downloadsProvider.notifier)
-          .enqueueAudio(video, opt, audioTrack: track);
+          .enqueueAudio(video, opt, audioTrack: track, isPrivate: isPrivate);
+    }
+    if (isPrivate && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Saving privately into PIN-locked Private Folder...'),
+        ),
+      );
     }
   }
 
@@ -207,7 +222,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final analyzer = ref.watch(analyzerProvider);
     final downloads = ref.watch(downloadsProvider);
     final recentCompleted = downloads
-        .where((d) => d.status == DownloadStatus.completed)
+        .where((d) => !d.isPrivate && d.status == DownloadStatus.completed)
         .take(3)
         .toList();
 
@@ -399,6 +414,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     List<PostMediaItem> slides,
   ) async {
     if (slides.isEmpty) return;
+    final isPrivate =
+        _saveToPrivateFolder && ref.read(privateVaultProvider).hasPin;
     final notifier = ref.read(downloadsProvider.notifier);
     if (slides.length == 1 && post.postItems.length == 1) {
       final only = slides.first;
@@ -409,18 +426,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         mediaKind: only.mediaKind,
         qualityLabel: only.qualityLabel,
         format: only.format,
+        isPrivate: isPrivate,
       );
       if (!proceed || !mounted) return;
     }
-    final count = await notifier.enqueuePostBatch(post: post, items: slides);
+    final count = await notifier.enqueuePostBatch(
+      post: post,
+      items: slides,
+      isPrivate: isPrivate,
+    );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           count > 0
-              ? (count == 1
-                  ? 'Download started in background'
-                  : 'Queued $count items in background')
+              ? (isPrivate
+                  ? (count == 1
+                      ? 'Saving privately into Private Folder...'
+                      : 'Queued $count items into Private Folder')
+                  : (count == 1
+                      ? 'Download started in background'
+                      : 'Queued $count items in background'))
               : 'Selected items are already downloaded or queued',
         ),
       ),
@@ -806,6 +832,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ],
               ],
               const SizedBox(height: 14),
+              PrivateDownloadToggle(
+                value: _saveToPrivateFolder,
+                onChanged: (v) => setState(() => _saveToPrivateFolder = v),
+                margin: const EdgeInsets.only(bottom: 12),
+              ),
               FilledButton.icon(
                 onPressed: (_selectedKind == 'video'
                         ? selectedVideoOpt == null
@@ -862,6 +893,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           sizeText: photo.format,
         ),
         const SizedBox(height: 14),
+        PrivateDownloadToggle(
+          value: _saveToPrivateFolder,
+          onChanged: (v) => setState(() => _saveToPrivateFolder = v),
+          margin: const EdgeInsets.only(bottom: 12),
+        ),
         FilledButton.icon(
           onPressed: () => _downloadCarouselSlides(post, [photo]),
           icon: const Icon(Icons.download_rounded, size: 19),
@@ -1020,6 +1056,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
         ),
         const SizedBox(height: 14),
+        PrivateDownloadToggle(
+          value: _saveToPrivateFolder,
+          onChanged: (v) => setState(() => _saveToPrivateFolder = v),
+          margin: const EdgeInsets.only(bottom: 12),
+        ),
         FilledButton.icon(
           onPressed: chosenSlides.isEmpty
               ? null
@@ -1087,7 +1128,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   }
                   final completedAll = ref
                       .read(downloadsProvider)
-                      .where((d) => d.status == DownloadStatus.completed)
+                      .where((d) =>
+                          !d.isPrivate && d.status == DownloadStatus.completed)
                       .toList();
                   final ok = await ref
                       .read(mediaPlayerProvider.notifier)

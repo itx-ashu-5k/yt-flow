@@ -275,6 +275,7 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
           (e) =>
               e.status == DownloadStatus.completed &&
               e.savedUri.isNotEmpty &&
+              e.isPrivate == item.isPrivate &&
               (item.isPlayableVideo ? e.isPlayableVideo : e.isPlayableAudio),
         )
         .toList();
@@ -345,6 +346,7 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
         speed: state.speed,
         title: item.title,
         artist: item.uploader,
+        isPrivate: item.isPrivate,
       );
       if (_disposed || gen != _loadGeneration) return true;
       final texId = (res['textureId'] as num?)?.toInt();

@@ -53,6 +53,7 @@ class DownloadItem {
   final String errorMessage;
   final int createdAtMs;
   final int updatedAtMs;
+  final bool isPrivate;
 
   const DownloadItem({
     required this.id,
@@ -83,6 +84,7 @@ class DownloadItem {
     required this.errorMessage,
     required this.createdAtMs,
     required this.updatedAtMs,
+    this.isPrivate = false,
   });
 
   static const Set<String> _imageFormats = {
@@ -105,7 +107,7 @@ class DownloadItem {
   bool get isPlayableAudio => isAudio && !isImage;
 
   String get duplicateSignature =>
-      '${pageUrl.trim()}|$mediaKind|$qualityLabel|${format.toUpperCase()}';
+      '${pageUrl.trim()}|$mediaKind|$qualityLabel|${format.toUpperCase()}|${isPrivate ? 'priv' : 'pub'}';
 
   DownloadItem copyWith({
     DownloadStatus? status,
@@ -119,6 +121,7 @@ class DownloadItem {
     String? mimeType,
     String? errorMessage,
     int? updatedAtMs,
+    bool? isPrivate,
   }) {
     return DownloadItem(
       id: id,
@@ -149,6 +152,7 @@ class DownloadItem {
       errorMessage: errorMessage ?? this.errorMessage,
       createdAtMs: createdAtMs,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      isPrivate: isPrivate ?? this.isPrivate,
     );
   }
 
@@ -181,6 +185,7 @@ class DownloadItem {
       'error_message': errorMessage,
       'created_at_ms': createdAtMs,
       'updated_at_ms': updatedAtMs,
+      'is_private': isPrivate ? 1 : 0,
     };
   }
 
@@ -214,6 +219,7 @@ class DownloadItem {
       errorMessage: map['error_message'] as String,
       createdAtMs: (map['created_at_ms'] as num).toInt(),
       updatedAtMs: (map['updated_at_ms'] as num).toInt(),
+      isPrivate: ((map['is_private'] as num?)?.toInt() ?? 0) == 1,
     );
   }
 }

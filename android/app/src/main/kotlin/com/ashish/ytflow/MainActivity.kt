@@ -1,12 +1,16 @@
 package com.ashish.ytflow
 
 import android.Manifest
+import android.app.Activity
+import android.app.KeyguardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.ashish.ytflow.download.DownloadEventBus
@@ -18,6 +22,7 @@ import com.ashish.ytflow.player.LocalMediaPlayerManager
 import com.ashish.ytflow.pro.DeviceIdentityHelper
 import com.ashish.ytflow.pro.ProLicenseHelper
 import com.ashish.ytflow.update.UpdateHelper
+import com.ashish.ytflow.vault.PrivateVaultHelper
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -37,21 +42,29 @@ class MainActivity : FlutterActivity() {
         private const val UPDATE_EVENTS_CHANNEL = "com.ashish.ytflow/update_events"
         private const val PLAYER_EVENTS_CHANNEL = "com.ashish.ytflow/player_events"
         private const val REQ_PERMISSIONS = 2201
+        private const val REQ_VAULT_DEVICE_AUTH = 2202
     }
 
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingPermResult: MethodChannel.Result? = null
+    private var pendingDeviceAuthResult: MethodChannel.Result? = null
+    private var deviceLockVerifiedAtMs: Long = 0L
     private var playerManager: LocalMediaPlayerManager? = null
     @Volatile
     private var updateEventSink: EventChannel.EventSink? = null
     @Volatile
     private var pendingOpenPro: Boolean = false
+    @Volatile
+    private var pendingOpenVault: Boolean = false
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         if (intent?.getBooleanExtra("openProScreen", false) == true) {
             pendingOpenPro = true
+        }
+        if (intent?.getBooleanExtra("openVaultScreen", false) == true) {
+            pendingOpenVault = true
         }
     }
 
@@ -60,6 +73,9 @@ class MainActivity : FlutterActivity() {
         setIntent(intent)
         if (intent.getBooleanExtra("openProScreen", false)) {
             pendingOpenPro = true
+        }
+        if (intent.getBooleanExtra("openVaultScreen", false)) {
+            pendingOpenVault = true
         }
         if (intent.getBooleanExtra("openPlayerScreen", false)) {
             playerManager?.emitExpandAction()
@@ -359,6 +375,194 @@ class MainActivity : FlutterActivity() {
                 pendingOpenPro = false
                 result.success(open)
             }
+            "consumePendingVaultRoute" -> {
+                val open = pendingOpenVault
+                pendingOpenVault = false
+                result.success(open)
+            }
+            "vaultGetStatus" -> {
+                activityScope.launch {
+                    val status = withContext(Dispatchers.Default) {
+                        PrivateVaultHelper.getStatus(applicationContext)
+                    }
+                    result.success(status)
+                }
+            }
+            "vaultSetupPin" -> {
+                val pin = call.argument<String>("pin") ?: ""
+                val question = call.argument<String>("question") ?: ""
+                val answer = call.argument<String>("answer") ?: ""
+                activityScope.launch {
+                    try {
+                        val status = withContext(Dispatchers.Default) {
+                            PrivateVaultHelper.setupPin(applicationContext, pin, question, answer)
+                        }
+                        result.success(status)
+                    } catch (e: Exception) {
+                        result.error("VAULT_SETUP_ERROR", e.message ?: "Failed to set Vault PIN", null)
+                    }
+                }
+            }
+            "vaultVerifyPin" -> {
+                val pin = call.argument<String>("pin") ?: ""
+                activityScope.launch {
+                    val res = withContext(Dispatchers.Default) {
+                        PrivateVaultHelper.verifyPin(applicationContext, pin)
+                    }
+                    result.success(res)
+                }
+            }
+            "vaultChangePin" -> {
+                val oldPin = call.argument<String>("oldPin") ?: ""
+                val newPin = call.argument<String>("newPin") ?: ""
+                activityScope.launch {
+                    try {
+                        val res = withContext(Dispatchers.Default) {
+                            PrivateVaultHelper.changePin(applicationContext, oldPin, newPin)
+                        }
+                        result.success(res)
+                    } catch (e: Exception) {
+                        result.error("VAULT_CHANGE_ERROR", e.message ?: "Failed to change PIN", null)
+                    }
+                }
+            }
+            "vaultUpdateSecurityQuestion" -> {
+                val currentPin = call.argument<String>("pin") ?: ""
+                val question = call.argument<String>("question") ?: ""
+                val answer = call.argument<String>("answer") ?: ""
+                activityScope.launch {
+                    try {
+                        val res = withContext(Dispatchers.Default) {
+                            PrivateVaultHelper.updateSecurityQuestion(
+                                applicationContext,
+                                currentPin,
+                                question,
+                                answer,
+                            )
+                        }
+                        result.success(res)
+                    } catch (e: Exception) {
+                        result.error(
+                            "VAULT_QUESTION_ERROR",
+                            e.message ?: "Failed to update security question",
+                            null,
+                        )
+                    }
+                }
+            }
+            "vaultVerifyDeviceLock" -> {
+                val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                if (km == null || !km.isDeviceSecure) {
+                    result.success(false)
+                    return
+                }
+                @Suppress("DEPRECATION")
+                val authIntent = km.createConfirmDeviceCredentialIntent(
+                    "YT Flow • Reset Vault PIN",
+                    "Confirm your phone screen lock or fingerprint to reset your 4-digit PIN",
+                )
+                if (authIntent == null) {
+                    result.success(false)
+                    return
+                }
+                pendingDeviceAuthResult?.success(false)
+                pendingDeviceAuthResult = result
+                @Suppress("DEPRECATION")
+                startActivityForResult(authIntent, REQ_VAULT_DEVICE_AUTH)
+            }
+            "vaultResetWithDeviceLock" -> {
+                val newPin = call.argument<String>("newPin") ?: ""
+                val now = System.currentTimeMillis()
+                if (deviceLockVerifiedAtMs == 0L || (now - deviceLockVerifiedAtMs) > 180_000L) {
+                    result.error(
+                        "VAULT_AUTH_EXPIRED",
+                        "Phone screen lock verification required first.",
+                        null,
+                    )
+                    return
+                }
+                deviceLockVerifiedAtMs = 0L
+                activityScope.launch {
+                    try {
+                        val res = withContext(Dispatchers.Default) {
+                            PrivateVaultHelper.resetPinAfterDeviceLock(applicationContext, newPin)
+                        }
+                        result.success(res)
+                    } catch (e: Exception) {
+                        result.error("VAULT_RESET_ERROR", e.message ?: "Failed to reset PIN", null)
+                    }
+                }
+            }
+            "vaultResetWithSecurityAnswer" -> {
+                val answer = call.argument<String>("answer") ?: ""
+                val newPin = call.argument<String>("newPin") ?: ""
+                activityScope.launch {
+                    try {
+                        val res = withContext(Dispatchers.Default) {
+                            PrivateVaultHelper.resetPinWithSecurityAnswer(
+                                applicationContext,
+                                answer,
+                                newPin,
+                            )
+                        }
+                        result.success(res)
+                    } catch (e: Exception) {
+                        result.error("VAULT_RESET_ERROR", e.message ?: "Failed to reset PIN", null)
+                    }
+                }
+            }
+            "vaultWipeAndReset" -> {
+                val keepPin = call.argument<Boolean>("keepPin") ?: false
+                activityScope.launch {
+                    val res = withContext(Dispatchers.IO) {
+                        PrivateVaultHelper.wipeVaultAndResetPin(applicationContext, keepPin = keepPin)
+                    }
+                    result.success(res)
+                }
+            }
+            "vaultMoveToPublic" -> {
+                val uri = call.argument<String>("uri") ?: ""
+                val title = call.argument<String>("title") ?: "YT Flow Media"
+                val format = call.argument<String>("format") ?: "MP4"
+                val mimeType = call.argument<String>("mimeType") ?: "video/mp4"
+                val mediaKind = call.argument<String>("mediaKind") ?: "video"
+                val locationMode = call.argument<String>("locationMode") ?: "downloads"
+                val artist = call.argument<String>("artist") ?: "YT Flow"
+                activityScope.launch {
+                    try {
+                        val moved = withContext(Dispatchers.IO) {
+                            MediaStorageHelper.movePrivateFileToPublic(
+                                context = this@MainActivity,
+                                privatePath = uri,
+                                title = title,
+                                format = format,
+                                mimeType = mimeType,
+                                mediaKind = mediaKind,
+                                targetLocationMode = locationMode,
+                                artist = artist,
+                            )
+                        }
+                        result.success(
+                            mapOf(
+                                "savedUri" to moved.uriString,
+                                "displayPath" to moved.displayPath,
+                                "fileSize" to moved.fileSize,
+                            ),
+                        )
+                    } catch (e: Exception) {
+                        result.error("VAULT_MOVE_ERROR", e.message ?: "Failed to move media", null)
+                    }
+                }
+            }
+            "setSecureScreen" -> {
+                val secure = call.argument<Boolean>("secure") ?: false
+                if (secure) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+                result.success(true)
+            }
             "openUpiPayment" -> {
                 val upiId = (call.argument<String>("upiId") ?: "").trim()
                 val payeeName = (call.argument<String>("payeeName") ?: "Ashish Sharma").trim()
@@ -420,13 +624,14 @@ class MainActivity : FlutterActivity() {
                 val speed = (call.argument<Number>("speed")?.toFloat() ?: 1.0f)
                 val title = call.argument<String>("title") ?: "YT Flow Media"
                 val artist = call.argument<String>("artist") ?: "YT Flow"
+                val isPrivate = call.argument<Boolean>("isPrivate") ?: false
                 val pm = playerManager
                 if (pm == null) {
                     result.error("PLAYER_UNAVAILABLE", "Media player is not initialized", null)
                     return
                 }
                 try {
-                    result.success(pm.loadMedia(uri, isVideo, speed, title, artist))
+                    result.success(pm.loadMedia(uri, isVideo, speed, title, artist, isPrivate))
                 } catch (e: Exception) {
                     result.error("PLAYER_LOAD_ERROR", e.message ?: "Unable to load media", null)
                 }
@@ -536,6 +741,10 @@ class MainActivity : FlutterActivity() {
                 DownloadForegroundService.EXTRA_AUDIO_TRACK_KEY,
                 call.argument<String>("audioTrackKey") ?: "",
             )
+            putExtra(
+                DownloadForegroundService.EXTRA_IS_PRIVATE,
+                call.argument<Boolean>("isPrivate") ?: false,
+            )
         }
     }
 
@@ -573,6 +782,17 @@ class MainActivity : FlutterActivity() {
             val allGranted = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
             pendingPermResult?.success(allGranted)
             pendingPermResult = null
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_VAULT_DEVICE_AUTH) {
+            val verified = resultCode == Activity.RESULT_OK
+            deviceLockVerifiedAtMs = if (verified) System.currentTimeMillis() else 0L
+            pendingDeviceAuthResult?.success(verified)
+            pendingDeviceAuthResult = null
         }
     }
 }

@@ -90,7 +90,7 @@ class _StorageManagementScreenState
     final c = context.ytColors;
     final completed = ref
         .watch(downloadsProvider)
-        .where((e) => e.status == DownloadStatus.completed)
+        .where((e) => !e.isPrivate && e.status == DownloadStatus.completed)
         .toList();
     final videoBytes = completed
         .where((e) => e.isVideo)

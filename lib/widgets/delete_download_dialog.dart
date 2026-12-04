@@ -13,22 +13,29 @@ Future<void> confirmAndDeleteDownload(
 ) async {
   final c = context.ytColors;
   final isCompleted = item.status == DownloadStatus.completed;
+  final isPrivateCompleted = item.isPrivate && isCompleted;
 
   final action = await showDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(
-      title: Text(isCompleted ? 'Delete Download' : 'Remove Item'),
+      title: Text(
+        isPrivateCompleted
+            ? 'Delete Private Media'
+            : (isCompleted ? 'Delete Download' : 'Remove Item'),
+      ),
       content: Text(
-        isCompleted
-            ? 'Remove "${item.title}" from YT Flow history only, or also delete the saved file from your device?'
-            : 'Remove "${item.title}" from your downloads list?',
+        isPrivateCompleted
+            ? 'Permanently delete "${item.title}" from your Private Folder?'
+            : (isCompleted
+                ? 'Remove "${item.title}" from YT Flow history only, or also delete the saved file from your device?'
+                : 'Remove "${item.title}" from your downloads list?'),
       ),
       actions: [
         TextButton(
           onPressed: () => Navigator.of(ctx).pop('cancel'),
           child: const Text('Cancel'),
         ),
-        if (isCompleted)
+        if (isCompleted && !item.isPrivate)
           TextButton(
             onPressed: () => Navigator.of(ctx).pop('history'),
             child: const Text('History Only'),
@@ -39,7 +46,11 @@ Future<void> confirmAndDeleteDownload(
             foregroundColor: Colors.white,
           ),
           onPressed: () => Navigator.of(ctx).pop(isCompleted ? 'device' : 'history'),
-          child: Text(isCompleted ? 'Delete File' : 'Remove'),
+          child: Text(
+            isPrivateCompleted
+                ? 'Delete Permanently'
+                : (isCompleted ? 'Delete File' : 'Remove'),
+          ),
         ),
       ],
     ),

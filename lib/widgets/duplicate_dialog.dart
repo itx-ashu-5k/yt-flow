@@ -14,6 +14,7 @@ Future<bool> confirmDuplicateIfAny(
   required String mediaKind,
   required String qualityLabel,
   required String format,
+  bool isPrivate = false,
 }) async {
   final notifier = ref.read(downloadsProvider.notifier);
   final existing = notifier.findDuplicate(
@@ -21,17 +22,19 @@ Future<bool> confirmDuplicateIfAny(
     mediaKind: mediaKind,
     qualityLabel: qualityLabel,
     format: format,
+    isPrivate: isPrivate,
   );
   if (existing == null || !context.mounted) return true;
 
   final isCompleted = existing.status == DownloadStatus.completed;
+  final scopeLabel = isPrivate ? 'your Private Folder' : 'your history';
   final result = await showDialog<String>(
     context: context,
     builder: (ctx) => AlertDialog(
       title: Text(isCompleted ? 'Already Downloaded' : 'Already in Queue'),
       content: Text(
         isCompleted
-            ? '"${existing.title}" ($qualityLabel • $format) is already in your history.'
+            ? '"${existing.title}" ($qualityLabel • $format) is already in $scopeLabel.'
             : '"${existing.title}" ($qualityLabel • $format) is already active or paused.',
       ),
       actions: [
@@ -39,12 +42,12 @@ Future<bool> confirmDuplicateIfAny(
           onPressed: () => Navigator.of(ctx).pop('cancel'),
           child: const Text('Cancel'),
         ),
-        if (isCompleted)
+        if (isCompleted && !isPrivate)
           TextButton(
             onPressed: () => Navigator.of(ctx).pop('open'),
             child: const Text('Open File'),
           )
-        else
+        else if (!isCompleted)
           TextButton(
             onPressed: () => Navigator.of(ctx).pop('view'),
             child: const Text('View Queue'),

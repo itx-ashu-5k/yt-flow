@@ -101,6 +101,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
         errorMessage: '',
         createdAtMs: now,
         updatedAtMs: now,
+        isPrivate: event['isPrivate'] == true,
       );
       state = [newItem, ...state];
       return;
@@ -157,14 +158,16 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     }
   }
 
-  /// Checks whether the exact same URL + mediaKind + quality + format already exists.
+  /// Checks whether the exact same URL + mediaKind + quality + format already exists in the matching visibility scope.
   DownloadItem? findDuplicate({
     required String pageUrl,
     required String mediaKind,
     required String qualityLabel,
     required String format,
+    bool isPrivate = false,
   }) {
-    final sig = '${pageUrl.trim()}|$mediaKind|$qualityLabel|${format.toUpperCase()}';
+    final sig =
+        '${pageUrl.trim()}|$mediaKind|$qualityLabel|${format.toUpperCase()}|${isPrivate ? 'priv' : 'pub'}';
     for (final item in state) {
       if (item.duplicateSignature == sig &&
           (item.status.isActive ||
@@ -180,6 +183,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     AnalyzedVideo video,
     VideoStreamOption option, {
     AudioTrackOption? audioTrack,
+    bool isPrivate = false,
   }) async {
     await NativeBridge.instance.requestPermissions();
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -231,13 +235,14 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
       downloadedBytes: 0,
       totalBytes: totalBytes,
       speedBps: 0,
-      phaseText: 'Queued...',
+      phaseText: isPrivate ? 'Queued (Private)...' : 'Queued...',
       savedUri: '',
       displayPath: '',
       mimeType: option.format.toUpperCase() == 'WEBM' ? 'video/webm' : 'video/mp4',
       errorMessage: '',
       createdAtMs: now,
       updatedAtMs: now,
+      isPrivate: isPrivate,
     );
 
     await _persistAndDispatch(item, isResume: false);
@@ -248,6 +253,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     AnalyzedVideo video,
     AudioStreamOption option, {
     AudioTrackOption? audioTrack,
+    bool isPrivate = false,
   }) async {
     await NativeBridge.instance.requestPermissions();
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -303,13 +309,14 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
       downloadedBytes: 0,
       totalBytes: option.estimatedBytes,
       speedBps: 0,
-      phaseText: 'Queued...',
+      phaseText: isPrivate ? 'Queued (Private)...' : 'Queued...',
       savedUri: '',
       displayPath: '',
       mimeType: mime,
       errorMessage: '',
       createdAtMs: now,
       updatedAtMs: now,
+      isPrivate: isPrivate,
     );
 
     await _persistAndDispatch(item, isResume: false);
@@ -320,6 +327,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
   Future<int> enqueuePostBatch({
     required AnalyzedVideo post,
     required List<PostMediaItem> items,
+    bool isPrivate = false,
   }) async {
     if (items.isEmpty) return 0;
     await NativeBridge.instance.requestPermissions();
@@ -338,6 +346,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
             mediaKind: slide.mediaKind,
             qualityLabel: slide.qualityLabel,
             format: fmt,
+            isPrivate: isPrivate,
           ) !=
           null) {
         continue;
@@ -377,13 +386,16 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
         downloadedBytes: 0,
         totalBytes: slide.estimatedBytes,
         speedBps: 0,
-        phaseText: slide.isImage ? 'Queued photo...' : 'Queued...',
+        phaseText: isPrivate
+            ? 'Queued (Private)...'
+            : (slide.isImage ? 'Queued photo...' : 'Queued...'),
         savedUri: '',
         displayPath: '',
         mimeType: mime,
         errorMessage: '',
         createdAtMs: now,
         updatedAtMs: now,
+        isPrivate: isPrivate,
       );
 
       await _persistAndDispatch(item, isResume: false);
@@ -399,6 +411,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     required String videoFormat,
     required String audioFormat,
     required int audioBitrateKbps,
+    bool isPrivate = false,
   }) async {
     await NativeBridge.instance.requestPermissions();
     var queuedCount = 0;
@@ -412,6 +425,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
             mediaKind: mediaKind,
             qualityLabel: qualityLabel,
             format: fmt,
+            isPrivate: isPrivate,
           ) !=
           null) {
         continue;
@@ -440,7 +454,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
         downloadedBytes: 0,
         totalBytes: 0,
         speedBps: 0,
-        phaseText: 'Queued from playlist...',
+        phaseText: isPrivate ? 'Queued (Private)...' : 'Queued from playlist...',
         savedUri: '',
         displayPath: '',
         mimeType: mediaKind == 'video'
@@ -451,6 +465,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
         errorMessage: '',
         createdAtMs: now,
         updatedAtMs: now,
+        isPrivate: isPrivate,
       );
       await _persistAndDispatch(item, isResume: false);
       queuedCount++;
@@ -503,27 +518,78 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
   }
 
   Future<void> clearCompletedHistory() async {
-    state = state.where((e) => e.status != DownloadStatus.completed).toList();
+    state = state
+        .where((e) => e.isPrivate || e.status != DownloadStatus.completed)
+        .toList();
     await DatabaseService.instance.clearCompletedHistory();
   }
 
   Future<void> clearFinishedHistory() async {
     state = state
-        .where((e) => e.status.isActive || e.status == DownloadStatus.paused)
+        .where(
+          (e) =>
+              e.isPrivate ||
+              e.status.isActive ||
+              e.status == DownloadStatus.paused,
+        )
         .toList();
     await DatabaseService.instance.clearFinishedHistory();
   }
 
   Future<void> deleteAllCompletedFiles() async {
-    final completed =
-        state.where((e) => e.status == DownloadStatus.completed).toList();
-    for (final item in completed) {
+    final completedPublic = state
+        .where((e) => !e.isPrivate && e.status == DownloadStatus.completed)
+        .toList();
+    for (final item in completedPublic) {
       if (item.savedUri.isNotEmpty) {
         await NativeBridge.instance.deleteFile(item.savedUri);
       }
       await DatabaseService.instance.deleteById(item.id);
     }
-    state = state.where((e) => e.status != DownloadStatus.completed).toList();
+    state = state
+        .where((e) => e.isPrivate || e.status != DownloadStatus.completed)
+        .toList();
+  }
+
+  Future<void> movePrivateItemToPublic(DownloadItem item) async {
+    final settings = ref.read(settingsProvider);
+    final res = await NativeBridge.instance.vaultMoveToPublic(
+      uri: item.savedUri,
+      title: item.title,
+      format: item.format,
+      mimeType: item.mimeType,
+      mediaKind: item.mediaKind,
+      locationMode: settings.downloadLocation.key,
+      artist: item.uploader,
+    );
+    final savedUri = (res['savedUri'] as String?) ?? '';
+    final displayPath = (res['displayPath'] as String?) ?? '';
+    final fileSize = (res['fileSize'] as num?)?.toInt() ?? item.totalBytes;
+    if (savedUri.isEmpty) {
+      throw StateError('Failed to move file to public storage.');
+    }
+    final updated = item.copyWith(
+      isPrivate: false,
+      savedUri: savedUri,
+      displayPath: displayPath,
+      totalBytes: fileSize > 0 ? fileSize : item.totalBytes,
+      downloadedBytes: fileSize > 0 ? fileSize : item.downloadedBytes,
+      updatedAtMs: DateTime.now().millisecondsSinceEpoch,
+    );
+    final nextList = [...state];
+    final idx = nextList.indexWhere((e) => e.id == item.id);
+    if (idx >= 0) {
+      nextList[idx] = updated;
+      state = nextList;
+    }
+    await DatabaseService.instance.upsertDownload(updated);
+  }
+
+  Future<void> removePrivateCompletedFromState() async {
+    state = state
+        .where((e) => !(e.isPrivate && e.status == DownloadStatus.completed))
+        .toList();
+    await DatabaseService.instance.deletePrivateCompletedHistory();
   }
 
   Future<void> _persistAndDispatch(DownloadItem item, {required bool isResume}) async {
@@ -556,10 +622,12 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
       'videoItag': item.videoItag,
       'audioItag': item.audioItag,
       'expectedBytes': item.totalBytes,
-      'locationMode': settings.downloadLocation.key,
+      'locationMode':
+          item.isPrivate ? 'private_vault' : settings.downloadLocation.key,
       'wifiOnly': settings.wifiOnly,
       'notificationsEnabled': settings.notificationsEnabled,
       'audioTrackKey': _audioTrackKeys[item.id] ?? '',
+      'isPrivate': item.isPrivate,
     };
 
     if (isResume) {

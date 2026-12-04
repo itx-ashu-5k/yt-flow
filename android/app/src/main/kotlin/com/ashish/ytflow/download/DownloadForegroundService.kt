@@ -60,6 +60,7 @@ data class DownloadTaskSpec(
     val wifiOnly: Boolean,
     val notificationsEnabled: Boolean,
     val audioTrackKey: String = "",
+    val isPrivate: Boolean = false,
 )
 
 class DownloadForegroundService : Service() {
@@ -92,6 +93,7 @@ class DownloadForegroundService : Service() {
         const val EXTRA_WIFI_ONLY = "wifiOnly"
         const val EXTRA_NOTIFICATIONS_ENABLED = "notificationsEnabled"
         const val EXTRA_AUDIO_TRACK_KEY = "audioTrackKey"
+        const val EXTRA_IS_PRIVATE = "isPrivate"
 
         private const val CHANNEL_PROGRESS = "yt_flow_progress"
         private const val CHANNEL_ALERTS = "yt_flow_alerts"
@@ -131,7 +133,11 @@ class DownloadForegroundService : Service() {
                 tasks[spec.id] = spec
                 pauseFlags[spec.id] = AtomicBoolean(false)
                 cancelFlags[spec.id] = AtomicBoolean(false)
-                ensureForeground(spec.title, 0, "Queued...")
+                ensureForeground(
+                    notificationTitle(spec),
+                    0,
+                    if (spec.isPrivate) "Queued (Private)..." else "Queued...",
+                )
                 startTaskJob(spec)
             }
             ACTION_PAUSE -> {
@@ -149,7 +155,7 @@ class DownloadForegroundService : Service() {
                     )
                     pauseFlags.getOrPut(existing.id) { AtomicBoolean(false) }.set(false)
                     cancelFlags.getOrPut(existing.id) { AtomicBoolean(false) }.set(false)
-                    ensureForeground(existing.title, 0, "Resuming...")
+                    ensureForeground(notificationTitle(existing), 0, "Resuming...")
                     startTaskJob(existing)
                 }
             }
@@ -579,7 +585,12 @@ class DownloadForegroundService : Service() {
                 0L,
                 msg,
             )
-            postAlertNotification(spec.title, "Download failed: $msg", isError = true)
+            postAlertNotification(
+                title = notificationTitle(spec),
+                message = if (spec.isPrivate) "Download failed. Open YT Flow to retry." else "Download failed: $msg",
+                isError = true,
+                isPrivate = spec.isPrivate,
+            )
         } finally {
             if (isCancelled() || !isPaused()) {
                 // Keep spec in map only if paused so notification Resume works cleanly
@@ -717,7 +728,12 @@ class DownloadForegroundService : Service() {
                 "mimeType" to mime,
             ),
         )
-        postAlertNotification(spec.title, "Saved to $displayPath", isError = false)
+        postAlertNotification(
+            title = notificationTitle(spec),
+            message = if (spec.isPrivate) "Saved securely inside Private Folder" else "Saved to $displayPath",
+            isError = false,
+            isPrivate = spec.isPrivate,
+        )
     }
 
     private fun emitStatus(
@@ -767,12 +783,17 @@ class DownloadForegroundService : Service() {
         }
     }
 
+    private fun notificationTitle(spec: DownloadTaskSpec): String {
+        return if (spec.isPrivate) "Private Download" else spec.title
+    }
+
     private fun updateForegroundNotification(spec: DownloadTaskSpec, pct: Int, phaseText: String) {
         if (!hasNotificationPermission()) return
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val displayPhase = if (spec.isPrivate) "Saving privately" else phaseText
         nm.notify(
             FG_NOTIFICATION_ID,
-            buildProgressNotification(spec, spec.title, pct, "$phaseText • $pct%"),
+            buildProgressNotification(spec, notificationTitle(spec), pct, "$displayPhase • $pct%"),
         )
     }
 
@@ -832,7 +853,12 @@ class DownloadForegroundService : Service() {
         return builder.build()
     }
 
-    private fun postAlertNotification(title: String, message: String, isError: Boolean) {
+    private fun postAlertNotification(
+        title: String,
+        message: String,
+        isError: Boolean,
+        isPrivate: Boolean = false,
+    ) {
         if (!globalNotificationsEnabled || !hasNotificationPermission()) return
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -845,10 +871,17 @@ class DownloadForegroundService : Service() {
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val headerTitle = when {
+            isPrivate && isError -> "YT Flow • Private Error"
+            isPrivate -> "YT Flow • Private Folder"
+            isError -> "YT Flow • Error"
+            else -> "YT Flow • Downloaded"
+        }
+        val bodyText = if (isPrivate) message else "$title — $message"
         val notif = NotificationCompat.Builder(this, CHANNEL_ALERTS)
             .setSmallIcon(R.drawable.ic_stat_ytflow)
-            .setContentTitle(if (isError) "YT Flow • Error" else "YT Flow • Downloaded")
-            .setContentText("$title — $message")
+            .setContentTitle(headerTitle)
+            .setContentText(bodyText)
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()
@@ -965,6 +998,9 @@ class DownloadForegroundService : Service() {
 
     private fun parseSpec(intent: Intent): DownloadTaskSpec? {
         val id = intent.getStringExtra(EXTRA_ID) ?: return null
+        val rawLocationMode = intent.getStringExtra(EXTRA_LOCATION_MODE) ?: "downloads"
+        val isPrivate = intent.getBooleanExtra(EXTRA_IS_PRIVATE, false) ||
+            rawLocationMode == "private_vault"
         return DownloadTaskSpec(
             id = id,
             title = intent.getStringExtra(EXTRA_TITLE) ?: "YT Flow Media",
@@ -983,11 +1019,12 @@ class DownloadForegroundService : Service() {
             videoItag = intent.getIntExtra(EXTRA_VIDEO_ITAG, -1),
             audioItag = intent.getIntExtra(EXTRA_AUDIO_ITAG, -1),
             expectedBytes = intent.getLongExtra(EXTRA_EXPECTED_BYTES, 0L),
-            locationMode = intent.getStringExtra(EXTRA_LOCATION_MODE) ?: "downloads",
+            locationMode = if (isPrivate) "private_vault" else rawLocationMode,
             wifiOnly = intent.getBooleanExtra(EXTRA_WIFI_ONLY, false),
             notificationsEnabled = intent.getBooleanExtra(EXTRA_NOTIFICATIONS_ENABLED, true),
             audioTrackKey = intent.getStringExtra(EXTRA_AUDIO_TRACK_KEY)?.takeIf { it.isNotBlank() }
                 ?: NativePrefsStore.loadTaskAudioTrack(this, id),
+            isPrivate = isPrivate,
         )
     }
 

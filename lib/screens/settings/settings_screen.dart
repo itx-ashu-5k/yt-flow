@@ -14,6 +14,7 @@ import 'privacy_policy_screen.dart';
 import 'pro_upgrade_screen.dart';
 import 'referral_screen.dart';
 import 'storage_management_screen.dart';
+import '../vault/private_folder_screen.dart';
 
 /// Tab 4: Full Settings screen covering Theme, Defaults, Network, Storage, and Developer Info.
 class SettingsScreen extends ConsumerWidget {
@@ -273,10 +274,26 @@ class SettingsScreen extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 18),
-              const _SectionLabel('Storage & History'),
+              const _SectionLabel('Privacy, Storage & History'),
               Card(
                 child: Column(
                   children: [
+                    ListTile(
+                      leading: const Icon(Icons.lock_outline_rounded),
+                      title: const Text('Private Folder (4-Digit PIN)'),
+                      subtitle: const Text(
+                        'Hidden downloads, PIN lock, change PIN & recovery',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const PrivateFolderScreen(),
+                          ),
+                        );
+                      },
+                    ),
+                    const Divider(),
                     ListTile(
                       leading: const Icon(Icons.sd_storage_outlined),
                       title: const Text('Storage Management'),

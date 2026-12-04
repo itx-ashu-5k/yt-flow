@@ -11,6 +11,7 @@ import '../../widgets/delete_download_dialog.dart';
 import '../../widgets/download_item_tile.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/image_preview_dialog.dart';
+import '../vault/private_folder_screen.dart';
 
 enum _HistoryFilter { all, videos, audio, images }
 
@@ -71,7 +72,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     final notifier = ref.read(downloadsProvider.notifier);
     final completed = ref
         .watch(downloadsProvider)
-        .where((e) => e.status == DownloadStatus.completed)
+        .where((e) => !e.isPrivate && e.status == DownloadStatus.completed)
         .toList();
 
     final videoCount = completed.where((e) => e.isVideo).length;
@@ -121,12 +122,25 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                       ],
                     ),
                   ),
-                  if (completed.isNotEmpty)
+                  IconButton.outlined(
+                    tooltip: 'Private Folder',
+                    onPressed: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const PrivateFolderScreen(),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.lock_outline_rounded, size: 19),
+                  ),
+                  if (completed.isNotEmpty) ...[
+                    const SizedBox(width: 8),
                     IconButton.outlined(
                       tooltip: 'Clear history',
                       onPressed: _confirmClearHistory,
                       icon: const Icon(Icons.cleaning_services_rounded, size: 19),
                     ),
+                  ],
                 ],
               ),
               const SizedBox(height: 12),

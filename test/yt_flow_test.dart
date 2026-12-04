@@ -17,12 +17,15 @@ import 'package:yt_flow/models/media_analysis.dart';
 import 'package:yt_flow/models/pro_status.dart';
 import 'package:yt_flow/providers/downloads_provider.dart';
 import 'package:yt_flow/providers/media_player_provider.dart';
+import 'package:yt_flow/providers/private_vault_provider.dart';
 import 'package:yt_flow/providers/pro_provider.dart';
 import 'package:yt_flow/providers/settings_provider.dart';
+import 'package:yt_flow/screens/history/history_screen.dart';
 import 'package:yt_flow/screens/settings/pro_upgrade_screen.dart';
 import 'package:yt_flow/screens/settings/referral_screen.dart';
 import 'package:yt_flow/screens/settings/settings_screen.dart';
 import 'package:yt_flow/screens/shell/main_shell.dart';
+import 'package:yt_flow/screens/vault/private_folder_screen.dart';
 import 'package:yt_flow/utils/pro_clipboard_helper.dart';
 import 'package:yt_flow/widgets/built_in_player_overlay.dart';
 import 'package:yt_flow/widgets/playlist_sheet.dart';
@@ -1093,7 +1096,229 @@ void main() {
         contains('Images'),
       );
     });
+
+    test('isolates private downloads in DB roundtrip, duplicate signature & media queue', () {
+      const publicSong = DownloadItem(
+        id: 'pub-a1',
+        title: 'Public Track',
+        uploader: 'Artist',
+        pageUrl: 'https://youtu.be/sameUrl',
+        thumbnailUrl: '',
+        mediaKind: 'audio',
+        format: 'MP3',
+        qualityLabel: '192 kbps',
+        resolution: 0,
+        bitrateKbps: 192,
+        videoUrl: '',
+        audioUrl: '',
+        needsMuxing: false,
+        needsTranscode: true,
+        videoItag: -1,
+        audioItag: 140,
+        status: DownloadStatus.completed,
+        progress: 1.0,
+        downloadedBytes: 2048,
+        totalBytes: 2048,
+        speedBps: 0,
+        phaseText: 'Completed',
+        savedUri: 'content://media/external/audio/10',
+        displayPath: 'Music/YT Flow/Public Track.mp3',
+        mimeType: 'audio/mpeg',
+        errorMessage: '',
+        createdAtMs: 1700000000000,
+        updatedAtMs: 1700000001000,
+        isPrivate: false,
+      );
+      final privateSong = DownloadItem.fromDbMap({
+        ...publicSong.copyWith(isPrivate: true).toDbMap(),
+        'id': 'priv-a1',
+        'title': 'Secret Track',
+        'saved_uri': '/data/data/com.ashish.ytflow/files/private_vault/audio/secret.mp3',
+        'display_path': 'Private Folder',
+      });
+
+      expect(privateSong.isPrivate, isTrue);
+      expect(publicSong.isPrivate, isFalse);
+      expect(privateSong.duplicateSignature, isNot(publicSong.duplicateSignature));
+
+      final publicPool =
+          MediaPlayerNotifier.filterQueueFor(publicSong, [publicSong, privateSong]);
+      expect(publicPool.map((e) => e.id).toList(), ['pub-a1']);
+
+      final privatePool =
+          MediaPlayerNotifier.filterQueueFor(privateSong, [publicSong, privateSong]);
+      expect(privatePool.map((e) => e.id).toList(), ['priv-a1']);
+    });
+
+    testWidgets('HistoryScreen hides private files and shows top-right Private Folder lock button', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      const publicVideo = DownloadItem(
+        id: 'pub-v1',
+        title: 'Public Tutorial Video',
+        uploader: 'Tech Channel',
+        pageUrl: 'https://youtu.be/pub1',
+        thumbnailUrl: '',
+        mediaKind: 'video',
+        format: 'MP4',
+        qualityLabel: '720p',
+        resolution: 720,
+        bitrateKbps: 0,
+        videoUrl: '',
+        audioUrl: '',
+        needsMuxing: true,
+        needsTranscode: false,
+        videoItag: -1,
+        audioItag: -1,
+        status: DownloadStatus.completed,
+        progress: 1.0,
+        downloadedBytes: 4000,
+        totalBytes: 4000,
+        speedBps: 0,
+        phaseText: 'Completed',
+        savedUri: 'content://media/external/video/1',
+        displayPath: 'Download/YT Flow/Video/pub.mp4',
+        mimeType: 'video/mp4',
+        errorMessage: '',
+        createdAtMs: 1700000000000,
+        updatedAtMs: 1700000001000,
+        isPrivate: false,
+      );
+      final privateVideo = DownloadItem.fromDbMap({
+        ...publicVideo.copyWith(isPrivate: true).toDbMap(),
+        'id': 'priv-v1',
+        'title': 'Hidden Secret Reel',
+        'display_path': 'Private Folder',
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            downloadsProvider.overrideWith(
+              () => _SeededDownloadsNotifier([publicVideo, privateVideo]),
+            ),
+          ],
+          child: const YtFlowApp(homeOverride: Scaffold(body: HistoryScreen())),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip('Private Folder'), findsOneWidget);
+      expect(find.text('Public Tutorial Video'), findsOneWidget);
+      expect(find.text('Hidden Secret Reel'), findsNothing);
+    });
+
+    testWidgets('PrivateFolderScreen enforces 4-digit PIN lock and offers 3-way reset options', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      const privateItem = DownloadItem(
+        id: 'priv-v2',
+        title: 'My Secret Reel',
+        uploader: '@creator',
+        pageUrl: 'https://www.instagram.com/reel/Sec1/',
+        thumbnailUrl: '',
+        mediaKind: 'video',
+        format: 'MP4',
+        qualityLabel: '720p',
+        resolution: 720,
+        bitrateKbps: 0,
+        videoUrl: '',
+        audioUrl: '',
+        needsMuxing: false,
+        needsTranscode: false,
+        videoItag: -1,
+        audioItag: -1,
+        status: DownloadStatus.completed,
+        progress: 1.0,
+        downloadedBytes: 5000,
+        totalBytes: 5000,
+        speedBps: 0,
+        phaseText: 'Completed',
+        savedUri: '/data/user/0/com.ashish.ytflow/files/private_vault/videos/v.mp4',
+        displayPath: 'Private Folder',
+        mimeType: 'video/mp4',
+        errorMessage: '',
+        createdAtMs: 1700000000000,
+        updatedAtMs: 1700000001000,
+        isPrivate: true,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            downloadsProvider.overrideWith(
+              () => _SeededDownloadsNotifier([privateItem]),
+            ),
+            privateVaultProvider.overrideWith(_FakePrivateVaultNotifier.new),
+            mediaPlayerProvider.overrideWith(_FakeMediaPlayerNotifier.new),
+          ],
+          child: const YtFlowApp(homeOverride: PrivateFolderScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Enter 4-Digit PIN'), findsOneWidget);
+      expect(find.text('My Secret Reel'), findsNothing);
+
+      // Verify Forgot / Reset PIN modal renders all 3 requested recovery modes
+      await tester.tap(find.text('Forgot or Reset PIN?'));
+      await tester.pumpAndSettle();
+      expect(find.text('Use Phone Screen Lock'), findsOneWidget);
+      expect(find.text('Answer Security Question'), findsOneWidget);
+      expect(find.text('Wipe Private Folder & Reset PIN'), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+
+      // Enter 4-digit PIN 2580 via keypad
+      for (final d in ['2', '5', '8', '0']) {
+        await tester.tap(find.byKey(Key('vault_key_$d')));
+      }
+      await tester.pumpAndSettle();
+
+      expect(find.text('My Secret Reel'), findsOneWidget);
+      expect(find.text('1 Private Item'), findsOneWidget);
+      expect(find.byTooltip('Lock Private Folder'), findsOneWidget);
+    });
   });
+}
+
+class _SeededDownloadsNotifier extends DownloadsNotifier {
+  final List<DownloadItem> seed;
+  _SeededDownloadsNotifier(this.seed);
+
+  @override
+  List<DownloadItem> build() => seed;
+}
+
+class _FakePrivateVaultNotifier extends PrivateVaultNotifier {
+  @override
+  PrivateVaultStatus build() {
+    return const PrivateVaultStatus(
+      hasPin: true,
+      hasSecurityQuestion: true,
+      securityQuestion: "What is your pet's name?",
+      canUseDeviceLock: true,
+    );
+  }
+
+  @override
+  Future<PrivateVaultStatus> refresh() async => state;
+
+  @override
+  Future<VaultActionResult> verifyPin(String pin) async {
+    if (pin == '2580') {
+      return const VaultActionResult(ok: true);
+    }
+    return const VaultActionResult(
+      ok: false,
+      error: 'Incorrect 4-digit PIN (4 attempts left).',
+      remainingAttempts: 4,
+    );
+  }
 }
 
 class _FakeMediaPlayerNotifier extends MediaPlayerNotifier {

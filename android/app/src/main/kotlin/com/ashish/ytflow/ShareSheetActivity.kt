@@ -38,6 +38,7 @@ import com.ashish.ytflow.download.ShareDbHelper
 import com.ashish.ytflow.extractor.ExtractorService
 import com.ashish.ytflow.extractor.YoutubeDownloaderImpl
 import com.ashish.ytflow.pro.ProLicenseHelper
+import com.ashish.ytflow.vault.PrivateVaultHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -85,11 +86,15 @@ class ShareSheetActivity : Activity() {
     private lateinit var chipsRow: LinearLayout
     private lateinit var playlistContainer: LinearLayout
     private lateinit var summaryText: TextView
+    private lateinit var privateRow: LinearLayout
+    private lateinit var privateCheckBox: CheckBox
+    private lateinit var privateSubText: TextView
     private lateinit var downloadBtn: Button
 
     private var currentSharedUrl = ""
     private var selectedKind = "video"
     private var analyzedKind = "video"
+    private var privateMode = false
     private var pageUrl = ""
     private var mediaTitle = ""
     private var mediaUploader = ""
@@ -520,7 +525,7 @@ class ShareSheetActivity : Activity() {
         summaryText = TextView(this).apply {
             setTextColor(mutedColor)
             textSize = 12.5f
-            setPadding(0, dp(4), 0, dp(14))
+            setPadding(0, dp(4), 0, dp(10))
         }
         contentContainer.addView(
             summaryText,
@@ -528,6 +533,80 @@ class ShareSheetActivity : Activity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             ),
+        )
+
+        val hasVaultPin = PrivateVaultHelper.hasPin(this)
+        privateRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            background = GradientDrawable().apply {
+                setColor(softColor)
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), borderColor)
+            }
+        }
+        privateCheckBox = CheckBox(this).apply {
+            isChecked = false
+            isClickable = false
+            isFocusable = false
+        }
+        val privateTextCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(6), 0, 0, 0)
+        }
+        val privateTitle = TextView(this).apply {
+            text = "Save to Private Folder 🔒"
+            setTextColor(inkColor)
+            textSize = 13f
+            typeface = Typeface.DEFAULT_BOLD
+        }
+        privateSubText = TextView(this).apply {
+            text = if (hasVaultPin) {
+                "Hidden from Gallery & History (PIN locked)"
+            } else {
+                "Tap to set a 4-digit Vault PIN first"
+            }
+            setTextColor(mutedColor)
+            textSize = 11.5f
+        }
+        privateTextCol.addView(privateTitle)
+        privateTextCol.addView(privateSubText)
+        privateRow.addView(privateCheckBox)
+        privateRow.addView(
+            privateTextCol,
+            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+        )
+        privateRow.setOnClickListener {
+            if (!PrivateVaultHelper.hasPin(this)) {
+                Toast.makeText(
+                    this,
+                    "Set your 4-digit Private Folder PIN first.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+                startActivity(
+                    Intent(this, MainActivity::class.java).apply {
+                        putExtra("openVaultScreen", true)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    },
+                )
+                finish()
+                return@setOnClickListener
+            }
+            privateMode = !privateMode
+            privateCheckBox.isChecked = privateMode
+            privateSubText.text = if (privateMode) {
+                "Will save directly into your PIN-locked Private Folder"
+            } else {
+                "Hidden from Gallery & History (PIN locked)"
+            }
+        }
+        contentContainer.addView(
+            privateRow,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = dp(12) },
         )
 
         downloadBtn = Button(this).apply {
@@ -1115,6 +1194,8 @@ class ShareSheetActivity : Activity() {
                 }
             }
 
+            val isPrivateTask = privateMode && PrivateVaultHelper.hasPin(this)
+            val resolvedLoc = if (isPrivateTask) "private_vault" else prefs.locationMode
             spec = DownloadTaskSpec(
                 id = id,
                 title = mediaTitle,
@@ -1133,10 +1214,11 @@ class ShareSheetActivity : Activity() {
                 videoItag = (opt["videoItag"] as? Number)?.toInt() ?: -1,
                 audioItag = chosenAudioItag,
                 expectedBytes = expBytes,
-                locationMode = prefs.locationMode,
+                locationMode = resolvedLoc,
                 wifiOnly = prefs.wifiOnly,
                 notificationsEnabled = prefs.notificationsEnabled,
                 audioTrackKey = trackKey,
+                isPrivate = isPrivateTask,
             )
         } else {
             val opt = audioOptions.getOrNull(selectedAudioIdx) ?: return
@@ -1173,6 +1255,8 @@ class ShareSheetActivity : Activity() {
                 }
             }
 
+            val isPrivateTask = privateMode && PrivateVaultHelper.hasPin(this)
+            val resolvedLoc = if (isPrivateTask) "private_vault" else prefs.locationMode
             spec = DownloadTaskSpec(
                 id = id,
                 title = mediaTitle,
@@ -1191,21 +1275,28 @@ class ShareSheetActivity : Activity() {
                 videoItag = -1,
                 audioItag = chosenAudioItag,
                 expectedBytes = (opt["estimatedBytes"] as? Number)?.toLong() ?: 0L,
-                locationMode = prefs.locationMode,
+                locationMode = resolvedLoc,
                 wifiOnly = prefs.wifiOnly,
                 notificationsEnabled = prefs.notificationsEnabled,
                 audioTrackKey = trackKey,
+                isPrivate = isPrivateTask,
             )
         }
 
         dispatchSpec(spec, mime, now)
-        Toast.makeText(this, "Downloading in background...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            this,
+            if (spec.isPrivate) "Saving to Private Folder..." else "Downloading in background...",
+            Toast.LENGTH_SHORT,
+        ).show()
         finish()
     }
 
     private fun enqueuePlaylistAndClose() {
         val baseNow = System.currentTimeMillis()
         val chosen = selectedPlaylistIndices.toList().sorted()
+        val isPrivateTask = privateMode && PrivateVaultHelper.hasPin(this)
+        val resolvedLoc = if (isPrivateTask) "private_vault" else prefs.locationMode
         var queuedCount = 0
         chosen.forEachIndexed { idx, itemIdx ->
             val item = playlistItems.getOrNull(itemIdx) ?: return@forEachIndexed
@@ -1242,15 +1333,20 @@ class ShareSheetActivity : Activity() {
                 videoItag = -1,
                 audioItag = -1,
                 expectedBytes = 0L,
-                locationMode = prefs.locationMode,
+                locationMode = resolvedLoc,
                 wifiOnly = prefs.wifiOnly,
                 notificationsEnabled = prefs.notificationsEnabled,
+                isPrivate = isPrivateTask,
             )
             dispatchSpec(spec, mime, baseNow + idx)
         }
         Toast.makeText(
             this,
-            "Queued $queuedCount items in background",
+            if (isPrivateTask) {
+                "Queued $queuedCount items to Private Folder"
+            } else {
+                "Queued $queuedCount items in background"
+            },
             Toast.LENGTH_SHORT,
         ).show()
         finish()
@@ -1258,6 +1354,8 @@ class ShareSheetActivity : Activity() {
 
     private fun enqueueCarouselAndClose(indices: List<Int>) {
         val baseNow = System.currentTimeMillis()
+        val isPrivateTask = privateMode && PrivateVaultHelper.hasPin(this)
+        val resolvedLoc = if (isPrivateTask) "private_vault" else prefs.locationMode
         var queuedCount = 0
         for (slideIdx in indices) {
             val item = postItems.getOrNull(slideIdx) ?: continue
@@ -1292,17 +1390,22 @@ class ShareSheetActivity : Activity() {
                 videoItag = -1,
                 audioItag = -1,
                 expectedBytes = 0L,
-                locationMode = prefs.locationMode,
+                locationMode = resolvedLoc,
                 wifiOnly = prefs.wifiOnly,
                 notificationsEnabled = prefs.notificationsEnabled,
                 audioTrackKey = "social_slide:$slideIdx",
+                isPrivate = isPrivateTask,
             )
             dispatchSpec(spec, mime, baseNow + queuedCount)
             queuedCount++
         }
         Toast.makeText(
             this,
-            if (queuedCount > 1) "Queued $queuedCount items in background" else "Downloading in background...",
+            if (isPrivateTask) {
+                if (queuedCount > 1) "Queued $queuedCount items to Private Folder" else "Saving to Private Folder..."
+            } else {
+                if (queuedCount > 1) "Queued $queuedCount items in background" else "Downloading in background..."
+            },
             Toast.LENGTH_SHORT,
         ).show()
         finish()
@@ -1329,6 +1432,7 @@ class ShareSheetActivity : Activity() {
                 "totalBytes" to spec.expectedBytes,
                 "mimeType" to mime,
                 "createdAtMs" to nowMs,
+                "isPrivate" to spec.isPrivate,
             ),
         )
         val svc = Intent(this, DownloadForegroundService::class.java).apply {
@@ -1354,6 +1458,7 @@ class ShareSheetActivity : Activity() {
             putExtra(DownloadForegroundService.EXTRA_WIFI_ONLY, spec.wifiOnly)
             putExtra(DownloadForegroundService.EXTRA_NOTIFICATIONS_ENABLED, spec.notificationsEnabled)
             putExtra(DownloadForegroundService.EXTRA_AUDIO_TRACK_KEY, spec.audioTrackKey)
+            putExtra(DownloadForegroundService.EXTRA_IS_PRIVATE, spec.isPrivate)
         }
         ContextCompat.startForegroundService(this, svc)
     }

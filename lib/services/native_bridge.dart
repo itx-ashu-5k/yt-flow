@@ -195,6 +195,117 @@ class NativeBridge {
     return await _channel.invokeMethod<bool>('consumePendingProRoute') ?? false;
   }
 
+  Future<bool> consumePendingVaultRoute() async {
+    return await _channel.invokeMethod<bool>('consumePendingVaultRoute') ?? false;
+  }
+
+  Future<Map<dynamic, dynamic>> vaultGetStatus() async {
+    final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('vaultGetStatus');
+    return res ?? const {};
+  }
+
+  Future<Map<dynamic, dynamic>> vaultSetupPin({
+    required String pin,
+    required String question,
+    required String answer,
+  }) async {
+    final res = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'vaultSetupPin',
+      {'pin': pin, 'question': question, 'answer': answer},
+    );
+    return res ?? const {};
+  }
+
+  Future<Map<dynamic, dynamic>> vaultVerifyPin(String pin) async {
+    final res = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'vaultVerifyPin',
+      {'pin': pin},
+    );
+    return res ?? const {};
+  }
+
+  Future<Map<dynamic, dynamic>> vaultChangePin({
+    required String oldPin,
+    required String newPin,
+  }) async {
+    final res = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'vaultChangePin',
+      {'oldPin': oldPin, 'newPin': newPin},
+    );
+    return res ?? const {};
+  }
+
+  Future<Map<dynamic, dynamic>> vaultUpdateSecurityQuestion({
+    required String pin,
+    required String question,
+    required String answer,
+  }) async {
+    final res = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'vaultUpdateSecurityQuestion',
+      {'pin': pin, 'question': question, 'answer': answer},
+    );
+    return res ?? const {};
+  }
+
+  Future<bool> vaultVerifyDeviceLock() async {
+    return await _channel.invokeMethod<bool>('vaultVerifyDeviceLock') ?? false;
+  }
+
+  Future<Map<dynamic, dynamic>> vaultResetWithDeviceLock(String newPin) async {
+    final res = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'vaultResetWithDeviceLock',
+      {'newPin': newPin},
+    );
+    return res ?? const {};
+  }
+
+  Future<Map<dynamic, dynamic>> vaultResetWithSecurityAnswer({
+    required String answer,
+    required String newPin,
+  }) async {
+    final res = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'vaultResetWithSecurityAnswer',
+      {'answer': answer, 'newPin': newPin},
+    );
+    return res ?? const {};
+  }
+
+  Future<Map<dynamic, dynamic>> vaultWipeAndReset({bool keepPin = false}) async {
+    final res = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'vaultWipeAndReset',
+      {'keepPin': keepPin},
+    );
+    return res ?? const {};
+  }
+
+  Future<Map<dynamic, dynamic>> vaultMoveToPublic({
+    required String uri,
+    required String title,
+    required String format,
+    required String mimeType,
+    required String mediaKind,
+    required String locationMode,
+    required String artist,
+  }) async {
+    final res = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'vaultMoveToPublic',
+      {
+        'uri': uri,
+        'title': title,
+        'format': format,
+        'mimeType': mimeType,
+        'mediaKind': mediaKind,
+        'locationMode': locationMode,
+        'artist': artist,
+      },
+    );
+    return res ?? const {};
+  }
+
+  Future<void> setSecureScreen(bool secure) async {
+    await _channel.invokeMethod<bool>('setSecureScreen', {'secure': secure});
+  }
+
   Future<bool> openUpiPayment({
     required String upiId,
     required String payeeName,
@@ -231,6 +342,7 @@ class NativeBridge {
     double speed = 1.0,
     String title = 'YT Flow Media',
     String artist = 'YT Flow',
+    bool isPrivate = false,
   }) async {
     final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
       'playerLoad',
@@ -240,6 +352,7 @@ class NativeBridge {
         'speed': speed,
         'title': title,
         'artist': artist,
+        'isPrivate': isPrivate,
       },
     );
     return result ?? const {};

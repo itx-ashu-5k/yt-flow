@@ -78,7 +78,7 @@ class ShareDbHelper private constructor(context: Context) : SQLiteOpenHelper(
     context.applicationContext,
     File(context.applicationContext.filesDir, "yt_flow.db").absolutePath,
     null,
-    1,
+    2,
 ) {
     companion object {
         @Volatile
@@ -126,7 +126,8 @@ class ShareDbHelper private constructor(context: Context) : SQLiteOpenHelper(
                 mime_type TEXT NOT NULL,
                 error_message TEXT NOT NULL,
                 created_at_ms INTEGER NOT NULL,
-                updated_at_ms INTEGER NOT NULL
+                updated_at_ms INTEGER NOT NULL,
+                is_private INTEGER NOT NULL DEFAULT 0
             )
             """.trimIndent(),
         )
@@ -135,7 +136,31 @@ class ShareDbHelper private constructor(context: Context) : SQLiteOpenHelper(
         )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            ensureIsPrivateColumn(db)
+        }
+    }
+
+    private fun ensureIsPrivateColumn(db: SQLiteDatabase) {
+        try {
+            val hasColumn = db.rawQuery("PRAGMA table_info(downloads)", null).use { cursor ->
+                var found = false
+                val nameIdx = cursor.getColumnIndex("name")
+                while (cursor.moveToNext()) {
+                    if (nameIdx >= 0 && cursor.getString(nameIdx) == "is_private") {
+                        found = true
+                        break
+                    }
+                }
+                found
+            }
+            if (!hasColumn) {
+                db.execSQL("ALTER TABLE downloads ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0")
+            }
+        } catch (_: Exception) {
+        }
+    }
 
     fun insertQueuedTask(
         spec: DownloadTaskSpec,
@@ -144,6 +169,7 @@ class ShareDbHelper private constructor(context: Context) : SQLiteOpenHelper(
     ) {
         try {
             val db = writableDatabase
+            ensureIsPrivateColumn(db)
             val cv = ContentValues().apply {
                 put("id", spec.id)
                 put("title", spec.title)
@@ -165,13 +191,14 @@ class ShareDbHelper private constructor(context: Context) : SQLiteOpenHelper(
                 put("progress", 0.0)
                 put("downloaded_bytes", 0L)
                 put("total_bytes", spec.expectedBytes)
-                put("phase_text", "Queued...")
+                put("phase_text", if (spec.isPrivate) "Queued (Private)..." else "Queued...")
                 put("saved_uri", "")
                 put("display_path", "")
                 put("mime_type", mimeType)
                 put("error_message", "")
                 put("created_at_ms", nowMs)
                 put("updated_at_ms", nowMs)
+                put("is_private", if (spec.isPrivate) 1 else 0)
             }
             db.insertWithOnConflict("downloads", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
         } catch (_: Exception) {
@@ -208,6 +235,15 @@ class ShareDbHelper private constructor(context: Context) : SQLiteOpenHelper(
                 put("updated_at_ms", System.currentTimeMillis())
             }
             db.update("downloads", cv, "id = ?", arrayOf(id))
+        } catch (_: Exception) {
+        }
+    }
+
+    fun deletePrivateCompletedRecords() {
+        try {
+            val db = writableDatabase
+            ensureIsPrivateColumn(db)
+            db.delete("downloads", "is_private = 1 AND status = 'completed'", null)
         } catch (_: Exception) {
         }
     }

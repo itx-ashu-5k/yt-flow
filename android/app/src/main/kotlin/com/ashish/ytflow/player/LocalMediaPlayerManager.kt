@@ -72,6 +72,7 @@ class LocalMediaPlayerManager(
     private var sessionToken: Long = 0L
     private var isPrepared: Boolean = false
     private var currentIsVideo: Boolean = false
+    private var currentIsPrivate: Boolean = false
     private var currentTitle: String = "YT Flow Media"
     private var currentArtist: String = "YT Flow"
     private var currentArtwork: Bitmap? = null
@@ -159,6 +160,7 @@ class LocalMediaPlayerManager(
         speed: Float = 1.0f,
         title: String = "YT Flow Media",
         artist: String = "YT Flow",
+        isPrivate: Boolean = false,
     ): Map<String, Any?> {
         if (uriOrPath.isBlank()) {
             throw IllegalArgumentException("Empty media path")
@@ -168,6 +170,7 @@ class LocalMediaPlayerManager(
         releaseInternal(abandonFocus = false)
 
         currentIsVideo = isVideo
+        currentIsPrivate = isPrivate
         currentTitle = title.ifBlank { "YT Flow Media" }
         currentArtist = artist.ifBlank { "YT Flow" }
         currentArtwork = null
@@ -367,11 +370,11 @@ class LocalMediaPlayerManager(
             }
             val raw = retriever.embeddedPicture ?: return null
             val jpegBytes = downsampleArtworkJpeg(raw, maxEdge = 360) ?: return null
-            if (!currentIsVideo) {
+            if (!currentIsVideo && !currentIsPrivate) {
                 val bmp = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size)
                 if (bmp != null) {
                     mainHandler.post {
-                        if (!currentIsVideo && mediaPlayer != null) {
+                        if (!currentIsVideo && !currentIsPrivate && mediaPlayer != null) {
                             currentArtwork = bmp
                             syncMusicNotification()
                         }
@@ -394,13 +397,13 @@ class LocalMediaPlayerManager(
         val playing = runCatching { mp.isPlaying }.getOrDefault(false)
         val pos = forcedPositionMs ?: runCatching { mp.currentPosition.toLong() }.getOrDefault(0L)
         val snap = MusicNotificationSnapshot(
-            title = currentTitle,
-            artist = currentArtist,
+            title = if (currentIsPrivate) "Private Audio" else currentTitle,
+            artist = if (currentIsPrivate) "YT Flow • Private Folder" else currentArtist,
             isPlaying = playing,
             positionMs = pos.coerceAtLeast(0L),
             durationMs = cachedDurationMs.toLong().coerceAtLeast(0L),
             speed = currentSpeed,
-            artwork = currentArtwork,
+            artwork = if (currentIsPrivate) null else currentArtwork,
         )
         currentMusicSnapshot = snap
         runCatching { MusicPlaybackService.sync(context, snap) }

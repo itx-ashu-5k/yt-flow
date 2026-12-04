@@ -8,9 +8,11 @@ import '../models/media_analysis.dart';
 import '../providers/analyzer_provider.dart';
 import '../providers/downloads_provider.dart';
 import '../providers/navigation_provider.dart';
+import '../providers/private_vault_provider.dart';
 import '../providers/pro_provider.dart';
 import '../providers/settings_provider.dart';
 import '../screens/settings/pro_upgrade_screen.dart';
+import 'private_download_toggle.dart';
 
 /// Batch selection sheet for downloading multiple items from a YouTube playlist.
 class PlaylistBatchSheet extends ConsumerStatefulWidget {
@@ -31,6 +33,7 @@ class _PlaylistBatchSheetState extends ConsumerState<PlaylistBatchSheet> {
   late String _audioFormat;
   late int _audioBitrate;
   bool _submitting = false;
+  bool _saveToPrivateFolder = false;
 
   List<MediaListEntry> get _activeItems {
     if (widget.playlist.isChannel &&
@@ -84,6 +87,8 @@ class _PlaylistBatchSheetState extends ConsumerState<PlaylistBatchSheet> {
         .map((i) => pool[i])
         .toList();
 
+    final isPrivate =
+        _saveToPrivateFolder && ref.read(privateVaultProvider).hasPin;
     await ref.read(downloadsProvider.notifier).enqueuePlaylistBatch(
           items: entries,
           mediaKind: _mediaKind,
@@ -91,6 +96,7 @@ class _PlaylistBatchSheetState extends ConsumerState<PlaylistBatchSheet> {
           videoFormat: _videoFormat,
           audioFormat: _audioFormat,
           audioBitrateKbps: _audioBitrate,
+          isPrivate: isPrivate,
         );
 
     if (!mounted) return;
@@ -313,6 +319,12 @@ class _PlaylistBatchSheetState extends ConsumerState<PlaylistBatchSheet> {
                 ),
               ),
               const SizedBox(height: 12),
+              if (isPro)
+                PrivateDownloadToggle(
+                  value: _saveToPrivateFolder,
+                  onChanged: (v) => setState(() => _saveToPrivateFolder = v),
+                  margin: const EdgeInsets.only(bottom: 10),
+                ),
               FilledButton.icon(
                 onPressed: _submitting || _selectedIndices.isEmpty
                     ? null

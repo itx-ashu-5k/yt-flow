@@ -13,6 +13,8 @@ class DownloadItemTile extends StatelessWidget {
   final VoidCallback? onOpen;
   final VoidCallback? onShare;
   final VoidCallback? onDelete;
+  final VoidCallback? onUnhide;
+  final bool maskSensitiveDetails;
 
   const DownloadItemTile({
     super.key,
@@ -23,6 +25,8 @@ class DownloadItemTile extends StatelessWidget {
     this.onOpen,
     this.onShare,
     this.onDelete,
+    this.onUnhide,
+    this.maskSensitiveDetails = false,
   });
 
   @override
@@ -30,6 +34,7 @@ class DownloadItemTile extends StatelessWidget {
     final c = context.ytColors;
     final status = item.status;
     final pct = (item.progress * 100).clamp(0, 100).toInt();
+    final masked = maskSensitiveDetails && item.isPrivate;
 
     return Card(
       child: InkWell(
@@ -43,14 +48,14 @@ class DownloadItemTile extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _ThumbnailBox(item: item),
+                  _ThumbnailBox(item: item, masked: masked),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          item.title,
+                          masked ? '🔒 Private Download' : item.title,
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -62,7 +67,7 @@ class DownloadItemTile extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          item.uploader,
+                          masked ? 'Destination: Private Folder' : item.uploader,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 12, color: c.muted),
@@ -155,9 +160,13 @@ class DownloadItemTile extends StatelessWidget {
               const SizedBox(height: 10),
               const Divider(),
               const SizedBox(height: 6),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
+              Align(
+                alignment: Alignment.centerRight,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 2,
+                  runSpacing: 0,
+                  children: [
                   if (status.isActive) ...[
                     TextButton.icon(
                       onPressed: onPause,
@@ -204,11 +213,18 @@ class DownloadItemTile extends StatelessWidget {
                       ),
                       label: Text(item.isImage ? 'View' : 'Play'),
                     ),
-                    TextButton.icon(
-                      onPressed: onShare,
-                      icon: const Icon(Icons.share_rounded, size: 17),
-                      label: const Text('Share'),
-                    ),
+                    if (onUnhide != null)
+                      TextButton.icon(
+                        onPressed: onUnhide,
+                        icon: const Icon(Icons.lock_open_rounded, size: 17),
+                        label: const Text('Unhide'),
+                      ),
+                    if (onShare != null)
+                      TextButton.icon(
+                        onPressed: onShare,
+                        icon: const Icon(Icons.share_rounded, size: 17),
+                        label: const Text('Share'),
+                      ),
                     TextButton.icon(
                       onPressed: onDelete,
                       icon: Icon(Icons.delete_outline_rounded, size: 18, color: c.danger),
@@ -216,6 +232,7 @@ class DownloadItemTile extends StatelessWidget {
                     ),
                   ],
                 ],
+                ),
               ),
             ],
           ),
@@ -249,8 +266,9 @@ class DownloadItemTile extends StatelessWidget {
 
 class _ThumbnailBox extends StatelessWidget {
   final DownloadItem item;
+  final bool masked;
 
-  const _ThumbnailBox({required this.item});
+  const _ThumbnailBox({required this.item, this.masked = false});
 
   @override
   Widget build(BuildContext context) {
@@ -264,7 +282,9 @@ class _ThumbnailBox extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            if (item.thumbnailUrl.isNotEmpty)
+            if (masked)
+              Icon(Icons.lock_rounded, color: c.ink)
+            else if (item.thumbnailUrl.isNotEmpty)
               Image.network(
                 item.thumbnailUrl,
                 fit: BoxFit.cover,

@@ -23,6 +23,7 @@ import '../history/history_screen.dart';
 import '../home/home_screen.dart';
 import '../settings/pro_upgrade_screen.dart';
 import '../settings/settings_screen.dart';
+import '../vault/private_folder_screen.dart';
 
 /// Root 4-tab navigation shell with clipboard detection and background lifecycle hooks.
 class MainShell extends ConsumerStatefulWidget {
@@ -75,6 +76,13 @@ class _MainShellState extends ConsumerState<MainShell>
       if (openPro && mounted) {
         await Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => const ProUpgradeScreen()),
+        );
+        return;
+      }
+      final openVault = await NativeBridge.instance.consumePendingVaultRoute();
+      if (openVault && mounted) {
+        await Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const PrivateFolderScreen()),
         );
       }
     } catch (_) {
@@ -187,9 +195,11 @@ class _MainShellState extends ConsumerState<MainShell>
     final downloads = ref.watch(downloadsProvider);
     final activeCount = downloads.where((d) => d.status.isActive).length;
     final playerState = ref.watch(mediaPlayerProvider);
-    final hasExpandedPlayer = playerState.isActive &&
+    final isPublicPlayerActive =
+        playerState.isActive && !(playerState.currentItem?.isPrivate ?? false);
+    final hasExpandedPlayer = isPublicPlayerActive &&
         playerState.displayMode != PlayerDisplayMode.mini;
-    final hasMiniPlayer = playerState.isActive &&
+    final hasMiniPlayer = isPublicPlayerActive &&
         playerState.displayMode == PlayerDisplayMode.mini &&
         !(playerState.currentItem?.isVideo ?? false);
 

@@ -59,8 +59,9 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
             e.status == DownloadStatus.paused ||
             e.status == DownloadStatus.failed)
         .toList();
-    final completedCount =
-        all.where((e) => e.status == DownloadStatus.completed).length;
+    final completedCount = all
+        .where((e) => !e.isPrivate && e.status == DownloadStatus.completed)
+        .length;
 
     final filtered = switch (_filter) {
       _QueueFilter.all => queueList,
@@ -180,6 +181,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                     final item = filtered[idx];
                     return DownloadItemTile(
                       item: item,
+                      maskSensitiveDetails: item.isPrivate,
                       onPause: () => notifier.pauseDownload(item.id),
                       onResumeOrRetry: () => notifier.resumeOrRetry(item),
                       onCancel: () => notifier.cancelDownload(item.id),

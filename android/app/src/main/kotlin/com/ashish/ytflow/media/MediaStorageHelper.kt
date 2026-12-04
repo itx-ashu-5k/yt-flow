@@ -10,9 +10,11 @@ import android.os.Environment
 import android.os.StatFs
 import android.provider.MediaStore
 import androidx.core.content.FileProvider
+import com.ashish.ytflow.vault.PrivateVaultHelper
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.util.UUID
 
 data class SavedMediaResult(
     val uriString: String,
@@ -101,6 +103,22 @@ object MediaStorageHelper {
         val fileName = "$cleanTitle ($uniqueSuffix).$extension"
         val isVideo = mediaKind == "video"
         val isImage = mediaKind == "image"
+
+        if (locationMode == "private_vault") {
+            val destDir = PrivateVaultHelper.getVaultMediaDir(context, mediaKind)
+            val hiddenName = "ytf_${UUID.randomUUID().toString().replace("-", "").take(16)}.$extension"
+            val destFile = File(destDir, hiddenName)
+            sourceFile.inputStream().use { input ->
+                FileOutputStream(destFile).use { output ->
+                    input.copyTo(output, bufferSize = 64 * 1024)
+                }
+            }
+            return SavedMediaResult(
+                uriString = destFile.absolutePath,
+                displayPath = "Private Folder",
+                fileSize = destFile.length(),
+            )
+        }
 
         if (locationMode == "app_private") {
             val subDir = when {
@@ -301,6 +319,51 @@ object MediaStorageHelper {
         } catch (_: Exception) {
             false
         }
+    }
+
+    fun movePrivateFileToPublic(
+        context: Context,
+        privatePath: String,
+        title: String,
+        format: String,
+        mimeType: String,
+        mediaKind: String,
+        targetLocationMode: String,
+        artist: String? = null,
+    ): SavedMediaResult {
+        val srcFile = File(privatePath)
+        if (!srcFile.exists()) {
+            throw IllegalStateException("Private file no longer exists on device.")
+        }
+        val resolvedMode = if (targetLocationMode == "private_vault" || targetLocationMode.isBlank()) {
+            "downloads"
+        } else {
+            targetLocationMode
+        }
+        val extFromFile = srcFile.extension.lowercase().takeIf { it.isNotBlank() }
+        val extFromFmt = when (format.uppercase()) {
+            "MP4" -> "mp4"
+            "WEBM" -> "webm"
+            "MP3" -> "mp3"
+            "M4A" -> "m4a"
+            "OPUS" -> "webm"
+            "PNG" -> "png"
+            "WEBP" -> "webp"
+            else -> if (mediaKind == "video") "mp4" else if (mediaKind == "image") "jpg" else "mp3"
+        }
+        val result = saveCompletedFile(
+            context = context,
+            sourceFile = srcFile,
+            title = title,
+            extension = extFromFile ?: extFromFmt,
+            mimeType = mimeType,
+            mediaKind = mediaKind,
+            locationMode = resolvedMode,
+            artist = artist,
+            album = title,
+        )
+        runCatching { srcFile.delete() }
+        return result
     }
 
     fun fileExists(context: Context, uriOrPath: String): Boolean {
