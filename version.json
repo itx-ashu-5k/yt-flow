@@ -1,11 +1,11 @@
 {
-  "latestVersion": "1.9.5",
-  "versionCode": 5018,
-  "changelog": "• Private Download Toggle: Save any YouTube, Instagram, or Facebook link straight into your hidden Private Folder\n• 4-Digit PIN Lock: History top-right Lock icon & Settings entry with Change PIN, 3-way Forgot/Reset PIN (Phone Screen Lock, Security Question, or Wipe & Reset), Auto-Lock & Screenshot block\n• Auto-Ratio 9:16/16:9 Video Player & instant touch-to-hide controls",
+  "latestVersion": "1.9.6",
+  "versionCode": 5019,
+  "changelog": "• Hide Any Media to Private Folder: Move Videos, Audio & Photos from History or import directly from Phone Gallery/Files into PIN-locked storage\n• Auto-Sync Storage Cleanup: Deleting a downloaded file from Gallery or File Manager automatically removes it from YT Flow History\n• Streamlined Vault PIN Reset (Security Question recovery & Wipe Reset)",
   "apks": {
-    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.5/YT-Flow-v1.9.5-arm64-v8a-higher-signed.apk",
-    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.5/YT-Flow-v1.9.5-armeabi-v7a-lower-signed.apk",
-    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.5/YT-Flow-v1.9.5-x86_64-signed.apk",
-    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.5/YT-Flow-v1.9.5-universal-signed.apk"
+    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.6/YT-Flow-v1.9.6-arm64-v8a-higher-signed.apk",
+    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.6/YT-Flow-v1.9.6-armeabi-v7a-lower-signed.apk",
+    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.6/YT-Flow-v1.9.6-x86_64-signed.apk",
+    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.6/YT-Flow-v1.9.6-universal-signed.apk"
   }
 }
