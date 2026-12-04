@@ -1265,7 +1265,9 @@ void main() {
       expect(find.text('My Secret Reel'), findsNothing);
 
       // Verify Forgot / Reset PIN modal renders all 3 requested recovery modes
-      await tester.tap(find.text('Forgot or Reset PIN?'));
+      final forgotFinder = find.text('Forgot or Reset PIN?');
+      await tester.ensureVisible(forgotFinder);
+      await tester.tap(forgotFinder);
       await tester.pumpAndSettle();
       expect(find.text('Use Phone Screen Lock'), findsOneWidget);
       expect(find.text('Answer Security Question'), findsOneWidget);
@@ -1275,7 +1277,9 @@ void main() {
 
       // Enter 4-digit PIN 2580 via keypad
       for (final d in ['2', '5', '8', '0']) {
-        await tester.tap(find.byKey(Key('vault_key_$d')));
+        final keyFinder = find.byKey(Key('vault_key_$d'));
+        await tester.ensureVisible(keyFinder);
+        await tester.tap(keyFinder);
       }
       await tester.pumpAndSettle();
 

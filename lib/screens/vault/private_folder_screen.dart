@@ -450,35 +450,35 @@ class _PrivateFolderScreenState extends ConsumerState<PrivateFolderScreen>
 
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+        padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              width: 58,
-              height: 58,
+              width: 52,
+              height: 52,
               decoration: BoxDecoration(
                 color: c.softSurface,
                 shape: BoxShape.circle,
                 border: Border.all(color: c.cardBorder),
               ),
-              child: Icon(Icons.lock_rounded, size: 28, color: c.ink),
+              child: Icon(Icons.lock_rounded, size: 25, color: c.ink),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 10),
             Text(
               'Enter 4-Digit PIN',
               style: TextStyle(
-                fontSize: 20,
+                fontSize: 19,
                 fontWeight: FontWeight.w700,
                 color: c.ink,
               ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: 3),
             Text(
               'Unlock YT Flow Private Folder',
-              style: TextStyle(fontSize: 13, color: c.muted),
+              style: TextStyle(fontSize: 12.5, color: c.muted),
             ),
-            const SizedBox(height: 22),
+            const SizedBox(height: 16),
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: List.generate(4, (idx) {
@@ -532,9 +532,9 @@ class _PrivateFolderScreenState extends ConsumerState<PrivateFolderScreen>
                             : const SizedBox.shrink())),
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 10),
             ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 290),
+              constraints: const BoxConstraints(maxWidth: 272),
               child: Column(
                 children: [
                   for (final row in const [
@@ -544,7 +544,7 @@ class _PrivateFolderScreenState extends ConsumerState<PrivateFolderScreen>
                     ['reset', '0', 'back'],
                   ])
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.only(bottom: 10),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                         children: row.map((token) {
@@ -837,8 +837,8 @@ class _KeypadDigitButton extends StatelessWidget {
         customBorder: const CircleBorder(),
         onTap: enabled ? onTap : null,
         child: Container(
-          width: 68,
-          height: 68,
+          width: 60,
+          height: 60,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
@@ -847,7 +847,7 @@ class _KeypadDigitButton extends StatelessWidget {
           child: Text(
             digit,
             style: TextStyle(
-              fontSize: 24,
+              fontSize: 22,
               fontWeight: FontWeight.w700,
               color: enabled ? c.ink : c.muted,
             ),
@@ -882,8 +882,8 @@ class _KeypadActionButton extends StatelessWidget {
           customBorder: const CircleBorder(),
           onTap: onTap,
           child: SizedBox(
-            width: 68,
-            height: 68,
+            width: 60,
+            height: 60,
             child: Icon(
               icon,
               size: 24,
