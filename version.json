@@ -1,11 +1,11 @@
 {
-  "latestVersion": "1.9.4",
-  "versionCode": 5017,
-  "changelog": "• Auto-Ratio Video Player: Instagram/Facebook Reels & YouTube Shorts now automatically play in 9:16 Portrait / actual ratio instead of cropped 16:9\n• Instant Touch-to-Hide Video Controls: Tapping anywhere on the display immediately hides Pause & -10s/+10s controls, plus 2.5s auto-hide during playback\n• Strict 1-Device Lock for Pro keys & Music-only Music Library Queue",
+  "latestVersion": "1.9.5",
+  "versionCode": 5018,
+  "changelog": "• Private Download Toggle: Save any YouTube, Instagram, or Facebook link straight into your hidden Private Folder\n• 4-Digit PIN Lock: History top-right Lock icon & Settings entry with Change PIN, 3-way Forgot/Reset PIN (Phone Screen Lock, Security Question, or Wipe & Reset), Auto-Lock & Screenshot block\n• Auto-Ratio 9:16/16:9 Video Player & instant touch-to-hide controls",
   "apks": {
-    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.4/YT-Flow-v1.9.4-arm64-v8a-higher-signed.apk",
-    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.4/YT-Flow-v1.9.4-armeabi-v7a-lower-signed.apk",
-    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.4/YT-Flow-v1.9.4-x86_64-signed.apk",
-    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.4/YT-Flow-v1.9.4-universal-signed.apk"
+    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.5/YT-Flow-v1.9.5-arm64-v8a-higher-signed.apk",
+    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.5/YT-Flow-v1.9.5-armeabi-v7a-lower-signed.apk",
+    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.5/YT-Flow-v1.9.5-x86_64-signed.apk",
+    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.5/YT-Flow-v1.9.5-universal-signed.apk"
   }
 }
