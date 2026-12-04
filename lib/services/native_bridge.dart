@@ -135,6 +135,14 @@ class NativeBridge {
     return await _channel.invokeMethod<bool>('fileExists', {'uri': uri}) ?? false;
   }
 
+  Future<List<String>> findMissingFiles(List<Map<String, String>> items) async {
+    final res = await _channel.invokeMethod<List<dynamic>>(
+      'findMissingFiles',
+      {'items': items},
+    );
+    return res?.whereType<String>().toList() ?? const [];
+  }
+
   Future<StorageInfo> getStorageInfo() async {
     final res = await _channel.invokeMethod<Map<dynamic, dynamic>>('getStorageInfo');
     return StorageInfo(
@@ -247,18 +255,6 @@ class NativeBridge {
     return res ?? const {};
   }
 
-  Future<bool> vaultVerifyDeviceLock() async {
-    return await _channel.invokeMethod<bool>('vaultVerifyDeviceLock') ?? false;
-  }
-
-  Future<Map<dynamic, dynamic>> vaultResetWithDeviceLock(String newPin) async {
-    final res = await _channel.invokeMethod<Map<dynamic, dynamic>>(
-      'vaultResetWithDeviceLock',
-      {'newPin': newPin},
-    );
-    return res ?? const {};
-  }
-
   Future<Map<dynamic, dynamic>> vaultResetWithSecurityAnswer({
     required String answer,
     required String newPin,
@@ -300,6 +296,35 @@ class NativeBridge {
       },
     );
     return res ?? const {};
+  }
+
+  Future<Map<dynamic, dynamic>> vaultMoveToPrivate({
+    required String uri,
+    required String format,
+    required String mediaKind,
+  }) async {
+    final res = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'vaultMoveToPrivate',
+      {
+        'uri': uri,
+        'format': format,
+        'mediaKind': mediaKind,
+      },
+    );
+    return res ?? const {};
+  }
+
+  Future<List<Map<dynamic, dynamic>>> vaultPickAndHideMedia() async {
+    final res = await _channel.invokeMethod<List<dynamic>>('vaultPickAndHideMedia');
+    return res?.whereType<Map<dynamic, dynamic>>().toList() ?? const [];
+  }
+
+  Future<int> vaultDeleteExternalUris(List<String> uris) async {
+    return await _channel.invokeMethod<int>(
+          'vaultDeleteExternalUris',
+          {'uris': uris},
+        ) ??
+        0;
   }
 
   Future<void> setSecureScreen(bool secure) async {

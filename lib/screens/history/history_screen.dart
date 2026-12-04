@@ -11,6 +11,7 @@ import '../../widgets/delete_download_dialog.dart';
 import '../../widgets/download_item_tile.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/image_preview_dialog.dart';
+import '../../widgets/vault_pin_dialogs.dart';
 import '../vault/private_folder_screen.dart';
 
 enum _HistoryFilter { all, videos, audio, images }
@@ -231,6 +232,8 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                           );
                         }
                       },
+                      onHideToPrivate: () =>
+                          confirmAndHideDownloadToPrivate(context, ref, item),
                       onShare: () => notifier.shareItem(item),
                       onDelete: () =>
                           confirmAndDeleteDownload(context, ref, item),

@@ -1207,10 +1207,11 @@ void main() {
 
       expect(find.byTooltip('Private Folder'), findsOneWidget);
       expect(find.text('Public Tutorial Video'), findsOneWidget);
+      expect(find.text('Hide'), findsOneWidget);
       expect(find.text('Hidden Secret Reel'), findsNothing);
     });
 
-    testWidgets('PrivateFolderScreen enforces 4-digit PIN lock and offers 3-way reset options', (tester) async {
+    testWidgets('PrivateFolderScreen enforces 4-digit PIN lock without Screen Lock reset and allows hiding phone media', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
 
@@ -1264,12 +1265,12 @@ void main() {
       expect(find.text('Enter 4-Digit PIN'), findsOneWidget);
       expect(find.text('My Secret Reel'), findsNothing);
 
-      // Verify Forgot / Reset PIN modal renders all 3 requested recovery modes
+      // Verify Forgot / Reset PIN modal removed Use Phone Screen Lock and retains Question + Wipe
       final forgotFinder = find.text('Forgot or Reset PIN?');
       await tester.ensureVisible(forgotFinder);
       await tester.tap(forgotFinder);
       await tester.pumpAndSettle();
-      expect(find.text('Use Phone Screen Lock'), findsOneWidget);
+      expect(find.text('Use Phone Screen Lock'), findsNothing);
       expect(find.text('Answer Security Question'), findsOneWidget);
       expect(find.text('Wipe Private Folder & Reset PIN'), findsOneWidget);
       await tester.tap(find.text('Close'));
@@ -1285,7 +1286,110 @@ void main() {
 
       expect(find.text('My Secret Reel'), findsOneWidget);
       expect(find.text('1 Private Item'), findsOneWidget);
+      expect(find.byTooltip('Hide from Phone Storage'), findsOneWidget);
       expect(find.byTooltip('Lock Private Folder'), findsOneWidget);
+    });
+
+    testWidgets('pruneMissingPublicDownloads auto-removes Gallery/FileManager deletions & movePublicItemToPrivate hides files', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      const channel = MethodChannel('com.ashish.ytflow/native');
+
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+        switch (call.method) {
+          case 'findMissingFiles':
+            return <String>['pub-deleted'];
+          case 'vaultMoveToPrivate':
+            return {
+              'savedUri': '/data/user/0/com.ashish.ytflow/files/private_vault/videos/moved.mp4',
+              'displayPath': 'Private Folder',
+              'fileSize': 4096,
+            };
+          default:
+            return null;
+        }
+      });
+      addTearDown(() {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+      });
+
+      const deletedPublic = DownloadItem(
+        id: 'pub-deleted',
+        title: 'Deleted From Gallery',
+        uploader: 'Creator',
+        pageUrl: 'https://youtu.be/del1',
+        thumbnailUrl: '',
+        mediaKind: 'video',
+        format: 'MP4',
+        qualityLabel: '720p',
+        resolution: 720,
+        bitrateKbps: 0,
+        videoUrl: '',
+        audioUrl: '',
+        needsMuxing: false,
+        needsTranscode: false,
+        videoItag: -1,
+        audioItag: -1,
+        status: DownloadStatus.completed,
+        progress: 1.0,
+        downloadedBytes: 4000,
+        totalBytes: 4000,
+        speedBps: 0,
+        phaseText: 'Completed',
+        savedUri: 'content://media/external/video/deleted',
+        displayPath: 'Download/YT Flow/Video/del.mp4',
+        mimeType: 'video/mp4',
+        errorMessage: '',
+        createdAtMs: 1700000000000,
+        updatedAtMs: 1700000001000,
+        isPrivate: false,
+      );
+      final keptPublic = DownloadItem.fromDbMap({
+        ...deletedPublic.toDbMap(),
+        'id': 'pub-kept',
+        'title': 'Still On Phone',
+        'saved_uri': 'content://media/external/video/kept',
+      });
+      final privateFile = DownloadItem.fromDbMap({
+        ...deletedPublic.copyWith(isPrivate: true).toDbMap(),
+        'id': 'priv-keep',
+        'title': 'Private Vault File',
+        'saved_uri': '/data/user/0/com.ashish.ytflow/files/private_vault/videos/p.mp4',
+        'display_path': 'Private Folder',
+      });
+
+      late ProviderContainer container;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            downloadsProvider.overrideWith(
+              () => _SeededDownloadsNotifier([deletedPublic, keptPublic, privateFile]),
+            ),
+          ],
+          child: Builder(
+            builder: (ctx) {
+              container = ProviderScope.containerOf(ctx);
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final removed =
+          await container.read(downloadsProvider.notifier).pruneMissingPublicDownloads();
+      expect(removed, ['pub-deleted']);
+      final afterPrune = container.read(downloadsProvider);
+      expect(afterPrune.map((e) => e.id).toList(), ['pub-kept', 'priv-keep']);
+
+      await container.read(downloadsProvider.notifier).movePublicItemToPrivate(keptPublic);
+      final moved = container.read(downloadsProvider).firstWhere((e) => e.id == 'pub-kept');
+      expect(moved.isPrivate, isTrue);
+      expect(moved.displayPath, 'Private Folder');
+      expect(moved.savedUri, contains('private_vault'));
     });
   });
 }
@@ -1305,7 +1409,6 @@ class _FakePrivateVaultNotifier extends PrivateVaultNotifier {
       hasPin: true,
       hasSecurityQuestion: true,
       securityQuestion: "What is your pet's name?",
-      canUseDeviceLock: true,
     );
   }
 

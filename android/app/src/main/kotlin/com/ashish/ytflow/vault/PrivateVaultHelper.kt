@@ -1,6 +1,5 @@
 package com.ashish.ytflow.vault
 
-import android.app.KeyguardManager
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -130,11 +129,6 @@ object PrivateVaultHelper {
         }
     }
 
-    fun isDeviceScreenLockAvailable(context: Context): Boolean {
-        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-        return km?.isDeviceSecure == true
-    }
-
     @Synchronized
     fun hasPin(context: Context): Boolean {
         val cfg = loadConfig(context)
@@ -163,7 +157,6 @@ object PrivateVaultHelper {
             "hasPin" to hasPinSet,
             "hasSecurityQuestion" to hasSecQ,
             "securityQuestion" to secQ,
-            "canUseDeviceLock" to isDeviceScreenLockAvailable(context),
             "failedAttempts" to failedAttempts,
             "lockoutRemainingMs" to lockoutRemaining,
             "maxAttempts" to PrivateVaultCrypto.MAX_FAILED_ATTEMPTS,
@@ -310,21 +303,6 @@ object PrivateVaultHelper {
         cfg.put("secQuestion", cleanQ)
         cfg.put("secAnswerSalt", ansSalt)
         cfg.put("secAnswerHash", ansHash)
-        saveConfig(context, cfg)
-        return mapOf("ok" to true, "status" to getStatus(context))
-    }
-
-    @Synchronized
-    fun resetPinAfterDeviceLock(context: Context, newPin: String): Map<String, Any?> {
-        if (!PrivateVaultCrypto.isValidPin(newPin)) {
-            throw IllegalArgumentException("New PIN must be exactly 4 digits.")
-        }
-        val cfg = loadConfig(context)
-        val (newSalt, newHash) = PrivateVaultCrypto.hashSecret(newPin)
-        cfg.put("pinSalt", newSalt)
-        cfg.put("pinHash", newHash)
-        cfg.put("failedAttempts", 0)
-        cfg.put("lockoutUntilMs", 0L)
         saveConfig(context, cfg)
         return mapOf("ok" to true, "status" to getStatus(context))
     }

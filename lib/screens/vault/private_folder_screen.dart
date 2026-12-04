@@ -33,6 +33,7 @@ class _PrivateFolderScreenState extends ConsumerState<PrivateFolderScreen>
   bool _unlocked = false;
   bool _verifying = false;
   bool _suppressNextPauseLock = false;
+  bool _importing = false;
   String _enteredPin = '';
   String? _pinError;
   int _lockoutSeconds = 0;
@@ -185,12 +186,7 @@ class _PrivateFolderScreenState extends ConsumerState<PrivateFolderScreen>
   }
 
   Future<void> _openForgotPinFlow() async {
-    final reset = await showVaultResetPinDialog(
-      context,
-      ref,
-      onBeforeDeviceLock: () => _suppressNextPauseLock = true,
-      onAfterDeviceLock: () => _suppressNextPauseLock = false,
-    );
+    final reset = await showVaultResetPinDialog(context, ref);
     if (!mounted) return;
     if (reset) {
       setState(() {
@@ -203,6 +199,85 @@ class _PrivateFolderScreenState extends ConsumerState<PrivateFolderScreen>
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Vault PIN reset successfully.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _pickAndHideFromPhone() async {
+    if (_importing) return;
+    setState(() => _importing = true);
+    List<Map<dynamic, dynamic>> picked = const [];
+    _suppressNextPauseLock = true;
+    try {
+      picked = await NativeBridge.instance.vaultPickAndHideMedia();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not pick media: $e')),
+        );
+      }
+    } finally {
+      _suppressNextPauseLock = false;
+    }
+
+    if (!mounted) return;
+    setState(() => _importing = false);
+    if (picked.isEmpty) return;
+
+    final sourceUris = await ref
+        .read(downloadsProvider.notifier)
+        .importExternalFilesToPrivate(picked);
+    if (!mounted) return;
+
+    final count = picked.length;
+    if (sourceUris.isNotEmpty) {
+      final removeOrig = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Hidden $count Item${count == 1 ? '' : 's'}'),
+          content: Text(
+            'Successfully copied $count file${count == 1 ? '' : 's'} into your Private Folder. Do you also want to delete the original copy from Gallery / Phone Storage?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Keep Original'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Delete Original'),
+            ),
+          ],
+        ),
+      );
+      if (removeOrig == true && mounted) {
+        _suppressNextPauseLock = true;
+        int deleted = 0;
+        try {
+          deleted = await NativeBridge.instance.vaultDeleteExternalUris(sourceUris);
+        } finally {
+          _suppressNextPauseLock = false;
+        }
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                deleted > 0
+                    ? 'Hidden in Private Folder & removed $deleted original file(s).'
+                    : 'Saved in Private Folder (original file could not be deleted automatically).',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+    }
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Hidden $count item${count == 1 ? '' : 's'} inside Private Folder'),
         ),
       );
     }
@@ -336,6 +411,11 @@ class _PrivateFolderScreenState extends ConsumerState<PrivateFolderScreen>
               title: const Text('Private Folder'),
               actions: [
                 if (status.hasPin && _unlocked) ...[
+                  IconButton(
+                    tooltip: 'Hide from Phone Storage',
+                    onPressed: _importing ? null : _pickAndHideFromPhone,
+                    icon: const Icon(Icons.add_photo_alternate_outlined),
+                  ),
                   IconButton(
                     tooltip: 'Lock Private Folder',
                     onPressed: () => _lockNow(closePrivatePlayer: true),
@@ -685,6 +765,17 @@ class _PrivateFolderScreenState extends ConsumerState<PrivateFolderScreen>
                           ],
                         ),
                       ),
+                      FilledButton.tonalIcon(
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white.withValues(alpha: 0.16),
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(0, 36),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                        ),
+                        onPressed: _importing ? null : _pickAndHideFromPhone,
+                        icon: const Icon(Icons.add_rounded, size: 17),
+                        label: Text(_importing ? '...' : 'Hide File'),
+                      ),
                     ],
                   ),
                 ),
@@ -769,8 +860,15 @@ class _PrivateFolderScreenState extends ConsumerState<PrivateFolderScreen>
                       ? 'Private Folder is Empty'
                       : 'No Matching Private Items',
                   subtitle: completedPrivate.isEmpty
-                      ? 'Turn on "Save to Private Folder" while downloading any YouTube, Instagram, or Facebook link.'
+                      ? 'Turn on "Save to Private Folder" when downloading, or import any Video, Music, or Photo from your phone storage.'
                       : 'Try clearing your search or changing the media filter.',
+                  action: completedPrivate.isEmpty
+                      ? OutlinedButton.icon(
+                          onPressed: _importing ? null : _pickAndHideFromPhone,
+                          icon: const Icon(Icons.add_photo_alternate_outlined, size: 18),
+                          label: const Text('Hide from Phone Storage'),
+                        )
+                      : null,
                 )
               else
                 ListView.separated(

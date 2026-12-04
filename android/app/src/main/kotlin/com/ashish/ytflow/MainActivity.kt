@@ -2,14 +2,13 @@ package com.ashish.ytflow
 
 import android.Manifest
 import android.app.Activity
-import android.app.KeyguardManager
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.view.WindowManager
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -42,14 +41,17 @@ class MainActivity : FlutterActivity() {
         private const val UPDATE_EVENTS_CHANNEL = "com.ashish.ytflow/update_events"
         private const val PLAYER_EVENTS_CHANNEL = "com.ashish.ytflow/player_events"
         private const val REQ_PERMISSIONS = 2201
-        private const val REQ_VAULT_DEVICE_AUTH = 2202
+        private const val REQ_VAULT_PICK_MEDIA = 2203
+        private const val REQ_VAULT_DELETE_PICKED = 2204
     }
 
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var pendingPermResult: MethodChannel.Result? = null
-    private var pendingDeviceAuthResult: MethodChannel.Result? = null
-    private var deviceLockVerifiedAtMs: Long = 0L
+    private var pendingVaultPickResult: MethodChannel.Result? = null
+    private var pendingVaultDeleteResult: MethodChannel.Result? = null
+    private var pendingVaultDirectDeletedCount: Int = 0
+    private var pendingVaultDeleteCandidateCount: Int = 0
     private var playerManager: LocalMediaPlayerManager? = null
     @Volatile
     private var updateEventSink: EventChannel.EventSink? = null
@@ -295,6 +297,20 @@ class MainActivity : FlutterActivity() {
                     result.success(exists)
                 }
             }
+            "findMissingFiles" -> {
+                val rawItems = call.argument<List<Map<String, Any?>>>("items") ?: emptyList()
+                val entries = rawItems.mapNotNull { row ->
+                    val id = row["id"] as? String
+                    val uri = row["uri"] as? String
+                    if (!id.isNullOrBlank() && !uri.isNullOrBlank()) Pair(id, uri) else null
+                }
+                activityScope.launch {
+                    val missing = withContext(Dispatchers.IO) {
+                        MediaStorageHelper.findMissingFileIds(this@MainActivity, entries)
+                    }
+                    result.success(missing)
+                }
+            }
             "getStorageInfo" -> {
                 activityScope.launch {
                     val info = withContext(Dispatchers.IO) {
@@ -450,49 +466,6 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
-            "vaultVerifyDeviceLock" -> {
-                val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-                if (km == null || !km.isDeviceSecure) {
-                    result.success(false)
-                    return
-                }
-                @Suppress("DEPRECATION")
-                val authIntent = km.createConfirmDeviceCredentialIntent(
-                    "YT Flow • Reset Vault PIN",
-                    "Confirm your phone screen lock or fingerprint to reset your 4-digit PIN",
-                )
-                if (authIntent == null) {
-                    result.success(false)
-                    return
-                }
-                pendingDeviceAuthResult?.success(false)
-                pendingDeviceAuthResult = result
-                @Suppress("DEPRECATION")
-                startActivityForResult(authIntent, REQ_VAULT_DEVICE_AUTH)
-            }
-            "vaultResetWithDeviceLock" -> {
-                val newPin = call.argument<String>("newPin") ?: ""
-                val now = System.currentTimeMillis()
-                if (deviceLockVerifiedAtMs == 0L || (now - deviceLockVerifiedAtMs) > 180_000L) {
-                    result.error(
-                        "VAULT_AUTH_EXPIRED",
-                        "Phone screen lock verification required first.",
-                        null,
-                    )
-                    return
-                }
-                deviceLockVerifiedAtMs = 0L
-                activityScope.launch {
-                    try {
-                        val res = withContext(Dispatchers.Default) {
-                            PrivateVaultHelper.resetPinAfterDeviceLock(applicationContext, newPin)
-                        }
-                        result.success(res)
-                    } catch (e: Exception) {
-                        result.error("VAULT_RESET_ERROR", e.message ?: "Failed to reset PIN", null)
-                    }
-                }
-            }
             "vaultResetWithSecurityAnswer" -> {
                 val answer = call.argument<String>("answer") ?: ""
                 val newPin = call.argument<String>("newPin") ?: ""
@@ -551,6 +524,86 @@ class MainActivity : FlutterActivity() {
                         )
                     } catch (e: Exception) {
                         result.error("VAULT_MOVE_ERROR", e.message ?: "Failed to move media", null)
+                    }
+                }
+            }
+            "vaultMoveToPrivate" -> {
+                val uri = call.argument<String>("uri") ?: ""
+                val format = call.argument<String>("format") ?: "MP4"
+                val mediaKind = call.argument<String>("mediaKind") ?: "video"
+                activityScope.launch {
+                    try {
+                        val moved = withContext(Dispatchers.IO) {
+                            MediaStorageHelper.movePublicFileToPrivate(
+                                context = this@MainActivity,
+                                uriOrPath = uri,
+                                mediaKind = mediaKind,
+                                format = format,
+                            )
+                        }
+                        result.success(
+                            mapOf(
+                                "savedUri" to moved.uriString,
+                                "displayPath" to moved.displayPath,
+                                "fileSize" to moved.fileSize,
+                            ),
+                        )
+                    } catch (e: Exception) {
+                        result.error("VAULT_HIDE_ERROR", e.message ?: "Failed to hide media", null)
+                    }
+                }
+            }
+            "vaultPickAndHideMedia" -> {
+                pendingVaultPickResult?.success(emptyList<Map<String, Any?>>())
+                pendingVaultPickResult = result
+                val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(
+                        Intent.EXTRA_MIME_TYPES,
+                        arrayOf("video/*", "audio/*", "image/*"),
+                    )
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(
+                    Intent.createChooser(picker, "Hide Video, Audio or Photo in Private Folder"),
+                    REQ_VAULT_PICK_MEDIA,
+                )
+            }
+            "vaultDeleteExternalUris" -> {
+                val uris = call.argument<List<String>>("uris") ?: emptyList()
+                if (uris.isEmpty()) {
+                    result.success(0)
+                    return
+                }
+                activityScope.launch {
+                    val (directDeleted, pendingMediaUris) = withContext(Dispatchers.IO) {
+                        MediaStorageHelper.deleteOrCollectMediaStoreUris(this@MainActivity, uris)
+                    }
+                    if (pendingMediaUris.isNotEmpty() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        pendingVaultDeleteResult?.success(pendingVaultDirectDeletedCount)
+                        pendingVaultDeleteResult = result
+                        pendingVaultDirectDeletedCount = directDeleted
+                        pendingVaultDeleteCandidateCount = pendingMediaUris.size
+                        try {
+                            val pi = MediaStore.createDeleteRequest(contentResolver, pendingMediaUris)
+                            @Suppress("DEPRECATION")
+                            startIntentSenderForResult(
+                                pi.intentSender,
+                                REQ_VAULT_DELETE_PICKED,
+                                null,
+                                0,
+                                0,
+                                0,
+                            )
+                        } catch (_: Exception) {
+                            pendingVaultDeleteResult = null
+                            result.success(directDeleted)
+                        }
+                    } else {
+                        result.success(directDeleted)
                     }
                 }
             }
@@ -788,11 +841,48 @@ class MainActivity : FlutterActivity() {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQ_VAULT_DEVICE_AUTH) {
-            val verified = resultCode == Activity.RESULT_OK
-            deviceLockVerifiedAtMs = if (verified) System.currentTimeMillis() else 0L
-            pendingDeviceAuthResult?.success(verified)
-            pendingDeviceAuthResult = null
+        if (requestCode == REQ_VAULT_PICK_MEDIA) {
+            val cb = pendingVaultPickResult
+            pendingVaultPickResult = null
+            if (cb == null) return
+            if (resultCode != Activity.RESULT_OK || data == null) {
+                cb.success(emptyList<Map<String, Any?>>())
+                return
+            }
+            val uris = mutableListOf<Uri>()
+            data.clipData?.let { clip ->
+                for (i in 0 until clip.itemCount) {
+                    clip.getItemAt(i).uri?.let { uris.add(it) }
+                }
+            }
+            if (uris.isEmpty()) {
+                data.data?.let { uris.add(it) }
+            }
+            if (uris.isEmpty()) {
+                cb.success(emptyList<Map<String, Any?>>())
+                return
+            }
+            activityScope.launch {
+                val imported = withContext(Dispatchers.IO) {
+                    uris.mapNotNull { u ->
+                        runCatching {
+                            MediaStorageHelper.importPickedUriToPrivate(this@MainActivity, u)
+                        }.getOrNull()
+                    }
+                }
+                cb.success(imported)
+            }
+        } else if (requestCode == REQ_VAULT_DELETE_PICKED) {
+            val cb = pendingVaultDeleteResult
+            pendingVaultDeleteResult = null
+            val total = if (resultCode == Activity.RESULT_OK) {
+                pendingVaultDirectDeletedCount + pendingVaultDeleteCandidateCount
+            } else {
+                pendingVaultDirectDeletedCount
+            }
+            pendingVaultDirectDeletedCount = 0
+            pendingVaultDeleteCandidateCount = 0
+            cb?.success(total)
         }
     }
 }

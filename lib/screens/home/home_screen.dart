@@ -20,6 +20,7 @@ import '../../widgets/empty_state.dart';
 import '../../widgets/image_preview_dialog.dart';
 import '../../widgets/private_download_toggle.dart';
 import '../../widgets/url_analyzer_card.dart';
+import '../../widgets/vault_pin_dialogs.dart';
 import '../../widgets/yt_flow_logo.dart';
 import '../settings/pro_upgrade_screen.dart';
 
@@ -1144,6 +1145,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     );
                   }
                 },
+                onHideToPrivate: () =>
+                    confirmAndHideDownloadToPrivate(context, ref, item),
                 onShare: () =>
                     ref.read(downloadsProvider.notifier).shareItem(item),
                 onDelete: () => confirmAndDeleteDownload(context, ref, item),

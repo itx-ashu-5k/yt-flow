@@ -144,8 +144,21 @@ class _MainShellState extends ConsumerState<MainShell>
     }
   }
 
+  Future<void> _syncExternalDeletions() async {
+    final removedIds = await ref
+        .read(downloadsProvider.notifier)
+        .pruneMissingPublicDownloads();
+    if (!mounted || removedIds.isEmpty) return;
+    final playingId = ref.read(mediaPlayerProvider).currentItem?.id;
+    if (playingId != null && removedIds.contains(playingId)) {
+      await ref.read(mediaPlayerProvider.notifier).close();
+    }
+  }
+
   Future<void> _onAppResumed() async {
-    ref.read(downloadsProvider.notifier).reloadFromDb();
+    await ref.read(downloadsProvider.notifier).reloadFromDb();
+    if (!mounted) return;
+    await _syncExternalDeletions();
     await ref.read(proProvider.notifier).refresh();
     if (!mounted) return;
     _checkPendingProNavigation();
@@ -244,6 +257,9 @@ class _MainShellState extends ConsumerState<MainShell>
                 selectedIndex: tabIndex,
                 onDestinationSelected: (idx) {
                   ref.read(navigationTabProvider.notifier).selectTab(idx);
+                  if (idx == 2 || idx == 0) {
+                    _syncExternalDeletions();
+                  }
                 },
                 destinations: [
                   const NavigationDestination(

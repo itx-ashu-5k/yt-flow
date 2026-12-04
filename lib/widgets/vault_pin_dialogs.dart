@@ -3,7 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/app_theme.dart';
+import '../models/download_item.dart';
 import '../providers/downloads_provider.dart';
+import '../providers/media_player_provider.dart';
 import '../providers/private_vault_provider.dart';
 
 const List<String> presetVaultSecurityQuestions = [
@@ -46,18 +48,75 @@ Future<bool> showVaultUpdateQuestionDialog(
 /// Returns `true` when PIN was reset or vault was wiped and reset.
 Future<bool> showVaultResetPinDialog(
   BuildContext context,
-  WidgetRef ref, {
-  VoidCallback? onBeforeDeviceLock,
-  VoidCallback? onAfterDeviceLock,
-}) async {
+  WidgetRef ref,
+) async {
   final ok = await showDialog<bool>(
     context: context,
-    builder: (_) => _VaultResetPinDialog(
-      onBeforeDeviceLock: onBeforeDeviceLock,
-      onAfterDeviceLock: onAfterDeviceLock,
-    ),
+    builder: (_) => const _VaultResetPinDialog(),
   );
   return ok == true;
+}
+
+/// Moves a completed public Video, Audio or Photo from Gallery/History into PIN-locked Private Folder.
+Future<bool> confirmAndHideDownloadToPrivate(
+  BuildContext context,
+  WidgetRef ref,
+  DownloadItem item,
+) async {
+  var status = ref.read(privateVaultProvider);
+  if (!status.hasPin) {
+    status = await ref.read(privateVaultProvider.notifier).refresh();
+  }
+  if (!status.hasPin && context.mounted) {
+    final setupOk = await showVaultSetupPinDialog(context, ref);
+    if (!setupOk) return false;
+  }
+  if (!context.mounted) return false;
+
+  final confirm = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('Hide in Private Folder?'),
+      content: Text(
+        'Move "${item.title}" out of your Gallery & History into your 4-digit PIN-locked Private Folder?',
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(ctx).pop(false),
+          child: const Text('Cancel'),
+        ),
+        FilledButton.icon(
+          onPressed: () => Navigator.of(ctx).pop(true),
+          icon: const Icon(Icons.lock_rounded, size: 17),
+          label: const Text('Hide Now'),
+        ),
+      ],
+    ),
+  );
+  if (confirm != true || !context.mounted) return false;
+
+  try {
+    final activeId = ref.read(mediaPlayerProvider).currentItem?.id;
+    if (activeId == item.id) {
+      await ref.read(mediaPlayerProvider.notifier).close();
+    }
+    await ref.read(downloadsProvider.notifier).movePublicItemToPrivate(item);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Moved "${item.title}" to Private Folder'),
+        ),
+      );
+    }
+    return true;
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not hide media: $e')),
+      );
+    }
+    return false;
+  }
 }
 
 class _PinField extends StatelessWidget {
@@ -510,16 +569,10 @@ class _VaultUpdateQuestionDialogState
   }
 }
 
-enum _ResetMode { menu, deviceNewPin, securityQuestion, wipeConfirm }
+enum _ResetMode { menu, securityQuestion, wipeConfirm }
 
 class _VaultResetPinDialog extends ConsumerStatefulWidget {
-  final VoidCallback? onBeforeDeviceLock;
-  final VoidCallback? onAfterDeviceLock;
-
-  const _VaultResetPinDialog({
-    this.onBeforeDeviceLock,
-    this.onAfterDeviceLock,
-  });
+  const _VaultResetPinDialog();
 
   @override
   ConsumerState<_VaultResetPinDialog> createState() =>
@@ -540,72 +593,6 @@ class _VaultResetPinDialogState extends ConsumerState<_VaultResetPinDialog> {
     _newPinCtrl.dispose();
     _confirmPinCtrl.dispose();
     super.dispose();
-  }
-
-  Future<void> _startDeviceLockReset() async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    widget.onBeforeDeviceLock?.call();
-    bool verified = false;
-    try {
-      verified = await ref.read(privateVaultProvider.notifier).verifyDeviceLock();
-    } finally {
-      widget.onAfterDeviceLock?.call();
-    }
-    if (!mounted) return;
-    if (verified) {
-      setState(() {
-        _busy = false;
-        _error = null;
-        _newPinCtrl.clear();
-        _confirmPinCtrl.clear();
-        _mode = _ResetMode.deviceNewPin;
-      });
-    } else {
-      setState(() {
-        _busy = false;
-        _error = 'Phone screen lock verification was cancelled or failed.';
-      });
-    }
-  }
-
-  Future<void> _submitDeviceNewPin() async {
-    final newPin = _newPinCtrl.text.trim();
-    final confirm = _confirmPinCtrl.text.trim();
-    if (!PrivateVaultNotifier.isValidFourDigitPin(newPin)) {
-      setState(() => _error = 'Enter a valid 4-digit PIN.');
-      return;
-    }
-    if (newPin != confirm) {
-      setState(() => _error = 'PINs do not match.');
-      return;
-    }
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      final res =
-          await ref.read(privateVaultProvider.notifier).resetWithDeviceLock(newPin);
-      if (!mounted) return;
-      if (res.ok) {
-        Navigator.of(context).pop(true);
-      } else {
-        setState(() {
-          _busy = false;
-          _error = res.error.isNotEmpty ? res.error : 'Could not reset PIN.';
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _busy = false;
-          _error = e.toString();
-        });
-      }
-    }
   }
 
   Future<void> _submitSecurityQuestionReset() async {
@@ -683,7 +670,6 @@ class _VaultResetPinDialogState extends ConsumerState<_VaultResetPinDialog> {
       title: Text(
         switch (_mode) {
           _ResetMode.menu => 'Forgot or Reset PIN',
-          _ResetMode.deviceNewPin => 'Set New 4-Digit PIN',
           _ResetMode.securityQuestion => 'Recover with Security Question',
           _ResetMode.wipeConfirm => 'Wipe Private Folder & Reset PIN?',
         },
@@ -699,16 +685,6 @@ class _VaultResetPinDialogState extends ConsumerState<_VaultResetPinDialog> {
                   style: TextStyle(fontSize: 12.5, color: c.muted),
                 ),
                 const SizedBox(height: 12),
-                _RecoveryOptionTile(
-                  icon: Icons.fingerprint_rounded,
-                  title: 'Use Phone Screen Lock',
-                  subtitle: status.canUseDeviceLock
-                      ? 'Verify Fingerprint, Face, or Phone PIN • Videos stay safe'
-                      : 'No phone screen lock enabled in Android Settings',
-                  enabled: status.canUseDeviceLock && !_busy,
-                  onTap: _startDeviceLockReset,
-                ),
-                const SizedBox(height: 8),
                 _RecoveryOptionTile(
                   icon: Icons.help_outline_rounded,
                   title: 'Answer Security Question',
@@ -736,21 +712,6 @@ class _VaultResetPinDialogState extends ConsumerState<_VaultResetPinDialog> {
                     _mode = _ResetMode.wipeConfirm;
                   }),
                 ),
-                _ErrorBanner(_error),
-              ],
-            ),
-          _ResetMode.deviceNewPin => Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  'Phone lock verified. Enter a new 4-digit PIN (your private files stay safe):',
-                  style: TextStyle(fontSize: 12.5, color: c.muted),
-                ),
-                const SizedBox(height: 12),
-                _PinField(controller: _newPinCtrl, label: 'New 4-Digit PIN'),
-                const SizedBox(height: 10),
-                _PinField(controller: _confirmPinCtrl, label: 'Confirm New PIN'),
                 _ErrorBanner(_error),
               ],
             ),
@@ -807,21 +768,6 @@ class _VaultResetPinDialogState extends ConsumerState<_VaultResetPinDialog> {
             TextButton(
               onPressed: _busy ? null : () => Navigator.of(context).pop(false),
               child: const Text('Close'),
-            ),
-          ],
-        _ResetMode.deviceNewPin => [
-            TextButton(
-              onPressed: _busy
-                  ? null
-                  : () => setState(() {
-                        _error = null;
-                        _mode = _ResetMode.menu;
-                      }),
-              child: const Text('Back'),
-            ),
-            FilledButton(
-              onPressed: _busy ? null : _submitDeviceNewPin,
-              child: Text(_busy ? 'Saving...' : 'Save New PIN'),
             ),
           ],
         _ResetMode.securityQuestion => [

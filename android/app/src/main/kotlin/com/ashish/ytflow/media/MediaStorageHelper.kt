@@ -8,11 +8,14 @@ import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import android.provider.DocumentsContract
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import com.ashish.ytflow.vault.PrivateVaultHelper
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.util.UUID
 
@@ -321,6 +324,23 @@ object MediaStorageHelper {
         }
     }
 
+    private fun extensionForFormat(format: String, mediaKind: String): String {
+        return when (format.uppercase()) {
+            "MP4" -> "mp4"
+            "WEBM" -> "webm"
+            "MP3" -> "mp3"
+            "M4A" -> "m4a"
+            "OPUS" -> "webm"
+            "PNG" -> "png"
+            "WEBP" -> "webp"
+            else -> when (mediaKind.lowercase()) {
+                "video" -> "mp4"
+                "image" -> "jpg"
+                else -> "mp3"
+            }
+        }
+    }
+
     fun movePrivateFileToPublic(
         context: Context,
         privatePath: String,
@@ -341,21 +361,12 @@ object MediaStorageHelper {
             targetLocationMode
         }
         val extFromFile = srcFile.extension.lowercase().takeIf { it.isNotBlank() }
-        val extFromFmt = when (format.uppercase()) {
-            "MP4" -> "mp4"
-            "WEBM" -> "webm"
-            "MP3" -> "mp3"
-            "M4A" -> "m4a"
-            "OPUS" -> "webm"
-            "PNG" -> "png"
-            "WEBP" -> "webp"
-            else -> if (mediaKind == "video") "mp4" else if (mediaKind == "image") "jpg" else "mp3"
-        }
+        val ext = extFromFile ?: extensionForFormat(format, mediaKind)
         val result = saveCompletedFile(
             context = context,
             sourceFile = srcFile,
             title = title,
-            extension = extFromFile ?: extFromFmt,
+            extension = ext,
             mimeType = mimeType,
             mediaKind = mediaKind,
             locationMode = resolvedMode,
@@ -366,25 +377,262 @@ object MediaStorageHelper {
         return result
     }
 
+    fun movePublicFileToPrivate(
+        context: Context,
+        uriOrPath: String,
+        mediaKind: String,
+        format: String,
+    ): SavedMediaResult {
+        if (uriOrPath.isBlank()) {
+            throw IllegalStateException("Source file path is empty.")
+        }
+        val ext = extensionForFormat(format, mediaKind)
+        val destDir = PrivateVaultHelper.getVaultMediaDir(context, mediaKind)
+        val hiddenName = "ytf_${UUID.randomUUID().toString().replace("-", "").take(16)}.$ext"
+        val destFile = File(destDir, hiddenName)
+
+        try {
+            val inputStream = if (uriOrPath.startsWith("content://")) {
+                context.contentResolver.openInputStream(Uri.parse(uriOrPath))
+            } else {
+                val srcFile = File(uriOrPath)
+                if (srcFile.exists()) FileInputStream(srcFile) else null
+            } ?: throw IllegalStateException("File no longer exists on device.")
+
+            inputStream.use { input ->
+                FileOutputStream(destFile).use { output ->
+                    input.copyTo(output, bufferSize = 64 * 1024)
+                }
+            }
+            if (!destFile.exists() || destFile.length() <= 0L) {
+                throw IllegalStateException("Failed to copy media into Private Folder.")
+            }
+        } catch (e: Exception) {
+            runCatching { destFile.delete() }
+            throw e
+        }
+
+        deleteFile(context, uriOrPath)
+        return SavedMediaResult(
+            uriString = destFile.absolutePath,
+            displayPath = "Private Folder",
+            fileSize = destFile.length(),
+        )
+    }
+
+    fun importPickedUriToPrivate(
+        context: Context,
+        pickedUri: Uri,
+    ): Map<String, Any?> {
+        val resolver = context.contentResolver
+        var displayName = ""
+        runCatching {
+            resolver.query(
+                pickedUri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null,
+            )?.use { c ->
+                val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && c.moveToFirst()) {
+                    displayName = c.getString(idx) ?: ""
+                }
+            }
+        }
+
+        val rawMime = resolver.getType(pickedUri)?.lowercase()?.trim() ?: ""
+        val nameExt = displayName.substringAfterLast('.', "").lowercase().trim()
+        val mediaKind = when {
+            rawMime.startsWith("video/") || nameExt in setOf("mp4", "webm", "mkv", "mov", "3gp", "avi", "m4v") -> "video"
+            rawMime.startsWith("image/") || nameExt in setOf("jpg", "jpeg", "png", "webp", "gif", "heic") -> "image"
+            rawMime.startsWith("audio/") || nameExt in setOf("mp3", "m4a", "aac", "opus", "ogg", "wav", "flac") -> "audio"
+            else -> throw IllegalArgumentException("Unsupported media type: ${displayName.ifEmpty { rawMime }}")
+        }
+
+        val resolvedExt = when {
+            nameExt.isNotBlank() && nameExt.length <= 5 -> nameExt
+            rawMime == "video/webm" -> "webm"
+            rawMime == "audio/mpeg" -> "mp3"
+            rawMime == "audio/mp4" -> "m4a"
+            rawMime == "audio/webm" -> "webm"
+            rawMime == "image/png" -> "png"
+            rawMime == "image/webp" -> "webp"
+            mediaKind == "video" -> "mp4"
+            mediaKind == "image" -> "jpg"
+            else -> "mp3"
+        }
+        val resolvedMime = when {
+            rawMime.isNotBlank() -> rawMime
+            mediaKind == "video" -> if (resolvedExt == "webm") "video/webm" else "video/mp4"
+            mediaKind == "image" -> when (resolvedExt) {
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                else -> "image/jpeg"
+            }
+            else -> if (resolvedExt == "m4a") "audio/mp4" else "audio/mpeg"
+        }
+
+        val destDir = PrivateVaultHelper.getVaultMediaDir(context, mediaKind)
+        val hiddenName = "ytf_${UUID.randomUUID().toString().replace("-", "").take(16)}.$resolvedExt"
+        var destFile = File(destDir, hiddenName)
+
+        try {
+            val stream = resolver.openInputStream(pickedUri)
+                ?: throw IllegalStateException("Cannot read selected file.")
+            stream.use { input ->
+                FileOutputStream(destFile).use { output ->
+                    input.copyTo(output, bufferSize = 64 * 1024)
+                }
+            }
+            if (!destFile.exists() || destFile.length() <= 0L) {
+                throw IllegalStateException("Imported file was empty.")
+            }
+            var finalExt = resolvedExt
+            var finalMime = resolvedMime
+            if (mediaKind == "image") {
+                val (detExt, detMime) = detectImageFormat(destFile, resolvedExt, resolvedMime)
+                if (detExt != resolvedExt) {
+                    val renamed = File(
+                        destDir,
+                        "${destFile.nameWithoutExtension}.$detExt",
+                    )
+                    if (destFile.renameTo(renamed)) {
+                        destFile = renamed
+                    }
+                    finalExt = detExt
+                    finalMime = detMime
+                }
+            }
+
+            val cleanTitle = displayName
+                .substringBeforeLast('.', displayName)
+                .trim()
+                .ifEmpty {
+                    when (mediaKind) {
+                        "video" -> "Private Video"
+                        "image" -> "Private Photo"
+                        else -> "Private Audio"
+                    }
+                }
+            val fmt = finalExt.uppercase().let { if (it == "JPEG") "JPG" else it }
+            val qLabel = when (mediaKind) {
+                "video" -> "Imported Video"
+                "image" -> "Imported Photo"
+                else -> "Imported Audio"
+            }
+
+            return mapOf(
+                "title" to cleanTitle,
+                "uploader" to "Phone Storage",
+                "mediaKind" to mediaKind,
+                "format" to fmt,
+                "mimeType" to finalMime,
+                "qualityLabel" to qLabel,
+                "savedUri" to destFile.absolutePath,
+                "totalBytes" to destFile.length(),
+                "sourceUri" to pickedUri.toString(),
+            )
+        } catch (e: Exception) {
+            runCatching { destFile.delete() }
+            throw e
+        }
+    }
+
+    /**
+     * Tries to delete original picked document URIs silently where supported by the document provider,
+     * and collects remaining MediaStore URIs so Android 11+ can request 1-tap system confirmation.
+     */
+    fun deleteOrCollectMediaStoreUris(
+        context: Context,
+        rawUris: List<String>,
+    ): Pair<Int, List<Uri>> {
+        val resolver = context.contentResolver
+        var directDeleted = 0
+        val pendingMediaUris = mutableListOf<Uri>()
+
+        for (raw in rawUris) {
+            if (raw.isBlank()) continue
+            val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: continue
+            var deleted = false
+            if (DocumentsContract.isDocumentUri(context, uri)) {
+                deleted = runCatching {
+                    DocumentsContract.deleteDocument(resolver, uri)
+                }.getOrDefault(false)
+            }
+            if (!deleted && uri.scheme == "file") {
+                val path = uri.path
+                if (!path.isNullOrBlank()) {
+                    deleted = runCatching { File(path).delete() }.getOrDefault(false)
+                }
+            }
+            if (deleted) {
+                directDeleted++
+                continue
+            }
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val mediaUri = when (uri.authority) {
+                    MediaStore.AUTHORITY -> uri
+                    else -> runCatching { MediaStore.getMediaUri(context, uri) }.getOrNull()
+                }
+                if (mediaUri != null) {
+                    pendingMediaUris.add(mediaUri)
+                }
+            }
+        }
+        return Pair(directDeleted, pendingMediaUris)
+    }
+
     fun fileExists(context: Context, uriOrPath: String): Boolean {
         if (uriOrPath.isBlank()) return false
         return try {
             if (uriOrPath.startsWith("content://")) {
-                context.contentResolver.query(
-                    Uri.parse(uriOrPath),
-                    arrayOf(MediaStore.MediaColumns._ID),
-                    null,
-                    null,
-                    null,
-                )?.use { cursor ->
-                    cursor.moveToFirst()
+                val uri = Uri.parse(uriOrPath)
+                val resolver = context.contentResolver
+                val projection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.IS_TRASHED)
+                } else {
+                    arrayOf(MediaStore.MediaColumns._ID)
+                }
+                val validRow = resolver.query(uri, projection, null, null, null)?.use { cursor ->
+                    if (!cursor.moveToFirst()) {
+                        false
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        val trashIdx = cursor.getColumnIndex(MediaStore.MediaColumns.IS_TRASHED)
+                        trashIdx < 0 || cursor.getInt(trashIdx) != 1
+                    } else {
+                        true
+                    }
                 } ?: false
+                if (!validRow) return false
+
+                return try {
+                    resolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+                } catch (_: FileNotFoundException) {
+                    false
+                } catch (_: IllegalArgumentException) {
+                    false
+                } catch (_: SecurityException) {
+                    // Preserve entry if provider permission is transiently unavailable.
+                    true
+                }
             } else {
                 File(uriOrPath).exists()
             }
         } catch (_: Exception) {
             false
         }
+    }
+
+    fun findMissingFileIds(context: Context, entries: List<Pair<String, String>>): List<String> {
+        val missing = mutableListOf<String>()
+        for ((id, uri) in entries) {
+            if (id.isNotBlank() && uri.isNotBlank() && !fileExists(context, uri)) {
+                missing.add(id)
+            }
+        }
+        return missing
     }
 
     fun getTempCacheBytes(context: Context): Long {

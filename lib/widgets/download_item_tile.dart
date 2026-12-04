@@ -14,6 +14,7 @@ class DownloadItemTile extends StatelessWidget {
   final VoidCallback? onShare;
   final VoidCallback? onDelete;
   final VoidCallback? onUnhide;
+  final VoidCallback? onHideToPrivate;
   final bool maskSensitiveDetails;
 
   const DownloadItemTile({
@@ -26,6 +27,7 @@ class DownloadItemTile extends StatelessWidget {
     this.onShare,
     this.onDelete,
     this.onUnhide,
+    this.onHideToPrivate,
     this.maskSensitiveDetails = false,
   });
 
@@ -218,6 +220,12 @@ class DownloadItemTile extends StatelessWidget {
                         onPressed: onUnhide,
                         icon: const Icon(Icons.lock_open_rounded, size: 17),
                         label: const Text('Unhide'),
+                      ),
+                    if (onHideToPrivate != null)
+                      TextButton.icon(
+                        onPressed: onHideToPrivate,
+                        icon: const Icon(Icons.lock_outline_rounded, size: 17),
+                        label: const Text('Hide'),
                       ),
                     if (onShare != null)
                       TextButton.icon(

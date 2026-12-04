@@ -126,7 +126,7 @@ jobs:
           else
             gh release create "${TAG}" release-assets/* \
               --title "YT Flow ${TAG}" \
-              --notes "YT Flow ${TAG}: PIN-Locked Private Folder & Private Downloads (4-digit PIN, Change PIN, Screen Lock + Security Question + Wipe Reset, hidden from Gallery/History/Recents, FLAG_SECURE screen privacy, free for all users) alongside Auto-Ratio 9:16/16:9 Player & YouTube/IG/FB downloader."
+              --notes "YT Flow ${TAG}: Hide Any Video/Music/Photo to PIN-Locked Private Folder (from History or Phone Storage), Auto-Sync Cleanup when deleted from Gallery/File Manager, and Clean PIN Reset (Security Question & Wipe Reset)."
           fi
 
       - name: Publish In-App Update Manifest (version.json)
@@ -138,7 +138,7 @@ jobs:
           {
             "latestVersion": "${VER_NAME}",
             "versionCode": ${VER_CODE},
-            "changelog": "• Private Download Toggle: Save any YouTube, Instagram, or Facebook link straight into your hidden Private Folder\n• 4-Digit PIN Lock: History top-right Lock icon & Settings entry with Change PIN, 3-way Forgot/Reset PIN (Phone Screen Lock, Security Question, or Wipe & Reset), Auto-Lock & Screenshot block\n• Auto-Ratio 9:16/16:9 Video Player & instant touch-to-hide controls",
+            "changelog": "• Hide Any Media to Private Folder: Move Videos, Audio & Photos from History or import directly from Phone Gallery/Files into PIN-locked storage\n• Auto-Sync Storage Cleanup: Deleting a downloaded file from Gallery or File Manager automatically removes it from YT Flow History\n• Streamlined Vault PIN Reset (Security Question recovery & Wipe Reset)",
             "apks": {
               "arm64-v8a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-arm64-v8a-higher-signed.apk",
               "armeabi-v7a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-armeabi-v7a-lower-signed.apk",

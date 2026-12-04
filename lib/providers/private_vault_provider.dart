@@ -9,7 +9,6 @@ class PrivateVaultStatus {
   final bool hasPin;
   final bool hasSecurityQuestion;
   final String securityQuestion;
-  final bool canUseDeviceLock;
   final int failedAttempts;
   final int lockoutRemainingMs;
   final int maxAttempts;
@@ -18,7 +17,6 @@ class PrivateVaultStatus {
     this.hasPin = false,
     this.hasSecurityQuestion = false,
     this.securityQuestion = '',
-    this.canUseDeviceLock = false,
     this.failedAttempts = 0,
     this.lockoutRemainingMs = 0,
     this.maxAttempts = 5,
@@ -29,7 +27,6 @@ class PrivateVaultStatus {
       hasPin: map['hasPin'] == true,
       hasSecurityQuestion: map['hasSecurityQuestion'] == true,
       securityQuestion: (map['securityQuestion'] as String?) ?? '',
-      canUseDeviceLock: map['canUseDeviceLock'] == true,
       failedAttempts: (map['failedAttempts'] as num?)?.toInt() ?? 0,
       lockoutRemainingMs: (map['lockoutRemainingMs'] as num?)?.toInt() ?? 0,
       maxAttempts: (map['maxAttempts'] as num?)?.toInt() ?? 5,
@@ -126,16 +123,6 @@ class PrivateVaultNotifier extends Notifier<PrivateVaultStatus> {
       question: question,
       answer: answer,
     );
-    await refresh();
-    return VaultActionResult.fromMap(raw);
-  }
-
-  Future<bool> verifyDeviceLock() async {
-    return NativeBridge.instance.vaultVerifyDeviceLock();
-  }
-
-  Future<VaultActionResult> resetWithDeviceLock(String newPin) async {
-    final raw = await NativeBridge.instance.vaultResetWithDeviceLock(newPin);
     await refresh();
     return VaultActionResult.fromMap(raw);
   }
