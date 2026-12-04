@@ -1400,6 +1400,12 @@ class _SeededDownloadsNotifier extends DownloadsNotifier {
 
   @override
   List<DownloadItem> build() => seed;
+
+  @override
+  Future<void> persistDownloadRecord(DownloadItem item) async {}
+
+  @override
+  Future<void> deleteDownloadRecord(String id) async {}
 }
 
 class _FakePrivateVaultNotifier extends PrivateVaultNotifier {

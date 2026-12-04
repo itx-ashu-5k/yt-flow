@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -552,6 +553,16 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
         .toList();
   }
 
+  @visibleForTesting
+  Future<void> persistDownloadRecord(DownloadItem item) async {
+    await DatabaseService.instance.upsertDownload(item);
+  }
+
+  @visibleForTesting
+  Future<void> deleteDownloadRecord(String id) async {
+    await DatabaseService.instance.deleteById(id);
+  }
+
   Future<void> _updateTransferredItem(
     DownloadItem item, {
     required bool targetIsPrivate,
@@ -578,11 +589,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
       nextList[idx] = updated;
       state = nextList;
     }
-    try {
-      await DatabaseService.instance.upsertDownload(updated);
-    } catch (_) {
-      // Ignore in widget tests without sqflite binding
-    }
+    await persistDownloadRecord(updated);
   }
 
   Future<void> movePrivateItemToPublic(DownloadItem item) async {
@@ -655,11 +662,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
         updatedAtMs: nowBase + i,
         isPrivate: true,
       );
-      try {
-        await DatabaseService.instance.upsertDownload(item);
-      } catch (_) {
-        // Ignore in widget tests without sqflite binding
-      }
+      await persistDownloadRecord(item);
       added.add(item);
     }
 
@@ -689,7 +692,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
       final missingSet = missingIds.toSet();
       state = state.where((e) => !missingSet.contains(e.id)).toList();
       for (final id in missingSet) {
-        await DatabaseService.instance.deleteById(id);
+        await deleteDownloadRecord(id);
       }
       return missingSet.toList();
     } catch (_) {
