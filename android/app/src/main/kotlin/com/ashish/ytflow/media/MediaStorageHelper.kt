@@ -106,7 +106,6 @@ object MediaStorageHelper {
         val fileName = "$cleanTitle ($uniqueSuffix).$extension"
         val isVideo = mediaKind == "video"
         val isImage = mediaKind == "image"
-        val isFile = mediaKind == "file"
 
         if (locationMode == "private_vault") {
             val destDir = PrivateVaultHelper.getVaultMediaDir(context, mediaKind)
@@ -128,7 +127,6 @@ object MediaStorageHelper {
             val subDir = when {
                 isVideo -> "videos"
                 isImage -> "images"
-                isFile -> "files"
                 else -> "audio"
             }
             val destDir = File(context.getExternalFilesDir(null) ?: context.filesDir, "YTFlow/$subDir")
@@ -151,11 +149,10 @@ object MediaStorageHelper {
             val subFolder = when {
                 isVideo -> "Video"
                 isImage -> "Images"
-                isFile -> "Files"
                 else -> "Music"
             }
             val (collection, relPath) = when {
-                locationMode == "downloads" || isFile -> Pair(
+                locationMode == "downloads" -> Pair(
                     MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
                     "${Environment.DIRECTORY_DOWNLOADS}/$APP_FOLDER/$subFolder",
                 )
@@ -178,7 +175,7 @@ object MediaStorageHelper {
                 put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
                 put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
-                if (!isVideo && !isImage && !isFile && locationMode != "downloads") {
+                if (!isVideo && !isImage && locationMode != "downloads") {
                     put(
                         MediaStore.Audio.Media.TITLE,
                         title.trim().takeIf { it.isNotEmpty() } ?: cleanTitle,
@@ -225,7 +222,7 @@ object MediaStorageHelper {
         } else {
             @Suppress("DEPRECATION")
             val baseDir = when {
-                locationMode == "downloads" || isFile -> Environment.getExternalStoragePublicDirectory(
+                locationMode == "downloads" -> Environment.getExternalStoragePublicDirectory(
                     Environment.DIRECTORY_DOWNLOADS,
                 )
                 isVideo -> Environment.getExternalStoragePublicDirectory(
@@ -241,10 +238,9 @@ object MediaStorageHelper {
             val subFolder = when {
                 isVideo -> "Video"
                 isImage -> "Images"
-                isFile -> "Files"
                 else -> "Music"
             }
-            val destDir = if (locationMode == "downloads" || isFile) {
+            val destDir = if (locationMode == "downloads") {
                 File(baseDir, "$APP_FOLDER/$subFolder")
             } else {
                 File(baseDir, APP_FOLDER)
@@ -329,22 +325,18 @@ object MediaStorageHelper {
     }
 
     private fun extensionForFormat(format: String, mediaKind: String): String {
-        val upper = format.trim().uppercase()
-        return when (upper) {
+        return when (format.uppercase()) {
             "MP4" -> "mp4"
             "WEBM" -> "webm"
             "MP3" -> "mp3"
             "M4A" -> "m4a"
             "OPUS" -> "webm"
-            "JPG", "JPEG" -> "jpg"
             "PNG" -> "png"
             "WEBP" -> "webp"
-            else -> when {
-                upper.length in 2..6 && upper.all { it.isLetterOrDigit() } -> upper.lowercase()
-                mediaKind.lowercase() == "video" -> "mp4"
-                mediaKind.lowercase() == "image" -> "jpg"
-                mediaKind.lowercase() == "audio" -> "mp3"
-                else -> "bin"
+            else -> when (mediaKind.lowercase()) {
+                "video" -> "mp4"
+                "image" -> "jpg"
+                else -> "mp3"
             }
         }
     }

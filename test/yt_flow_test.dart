@@ -1392,114 +1392,13 @@ void main() {
       expect(moved.displayPath, 'Private Folder');
       expect(moved.savedUri, contains('private_vault'));
     });
-  });
 
-  group('Universal Link Support (Options 1, 2, 3)', () {
-    test('detects any public website URL while keeping plain text as search', () {
-      expect(
-        Formatters.looksLikeAnyUrl('https://files.example.com/archive.zip'),
-        isTrue,
-      );
-      expect(
-        Formatters.looksLikeAnyUrl('vimeo.com/123456'),
-        isTrue,
-      );
-      expect(
-        Formatters.looksLikeAnyUrl('best relaxing piano music'),
-        isFalse,
-      );
-      expect(
-        Formatters.extractAnyUrl('Check this https://x.com/user/status/12345, cool!'),
-        'https://x.com/user/status/12345',
-      );
-      expect(Formatters.platformLabel('x', 'video'), 'X / Twitter Video');
-      expect(Formatters.platformLabel('reddit', 'video'), 'Reddit Video');
-      expect(Formatters.platformLabel('web', 'file'), 'Direct File');
-    });
-
-    test('AnalyzedVideo parses generic fileOptions and HLS/requestHeaders', () {
-      final filePost = AnalyzedVideo.fromMap({
-        'id': 'web_1',
-        'platform': 'web',
-        'mediaSubType': 'file',
-        'title': 'Annual Report',
-        'url': 'https://docs.example.org/report.pdf',
-        'uploader': 'docs.example.org',
-        'durationSeconds': 0,
-        'thumbnailUrl': '',
-        'viewCount': 0,
-        'fileOptions': [
-          {
-            'title': 'Annual Report',
-            'fileName': 'annual-report.pdf',
-            'url': 'https://docs.example.org/report.pdf',
-            'extension': 'pdf',
-            'format': 'PDF',
-            'mimeType': 'application/pdf',
-            'estimatedBytes': 2097152,
-            'requestHeaders': {'Referer': 'https://docs.example.org/'},
-          },
-        ],
-      });
-      expect(filePost.isFileOnly, isTrue);
-      expect(filePost.fileOptions.length, 1);
-      expect(filePost.fileOptions.first.format, 'PDF');
-      expect(filePost.fileOptions.first.requestHeaders['Referer'], 'https://docs.example.org/');
-
-      final hlsVideo = AnalyzedVideo.fromMap({
-        'id': 'web_2',
-        'platform': 'vimeo',
-        'mediaSubType': 'video',
-        'title': 'Trailer',
-        'url': 'https://vimeo.com/42',
-        'uploader': 'Director',
-        'durationSeconds': 90,
-        'thumbnailUrl': '',
-        'viewCount': 0,
-        'videoOptions': [
-          {
-            'resolution': 1080,
-            'qualityLabel': '1080p (HLS)',
-            'format': 'MP4',
-            'codec': 'hls',
-            'fps': 30,
-            'bitrateBps': 3200000,
-            'estimatedBytes': 0,
-            'isEstimatedSize': true,
-            'needsMuxing': false,
-            'isHls': true,
-            'videoUrl': 'https://vod.example.com/1080.m3u8',
-            'audioUrl': '',
-            'videoItag': -2,
-            'audioItag': -1,
-            'requestHeaders': {'User-Agent': 'YTFlow'},
-          },
-        ],
-        'audioOptions': const [],
-      });
-      expect(hlsVideo.videoOptions.first.isHls, isTrue);
-      expect(hlsVideo.videoOptions.first.requestHeaders['User-Agent'], 'YTFlow');
-    });
-
-    testWidgets('UrlAnalyzerCard auto-analyzes on pasted website link and launches browser', (
+    testWidgets('UrlAnalyzerCard has no Browser button and auto-analyzes YouTube/IG/FB links on paste', (
       tester,
     ) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       final analyzedUrls = <String>[];
-      var browserTapped = false;
-
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
-        if (call.method == 'Clipboard.getData') {
-          return {'text': 'https://vimeo.com/987654'};
-        }
-        return null;
-      });
-      addTearDown(() {
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(SystemChannels.platform, null);
-      });
 
       await tester.pumpWidget(
         ProviderScope(
@@ -1515,7 +1414,6 @@ void main() {
                   initialText: '',
                   isLoading: false,
                   onAnalyze: analyzedUrls.add,
-                  onOpenBrowser: () => browserTapped = true,
                 ),
               ),
             ),
@@ -1523,114 +1421,17 @@ void main() {
         ),
       );
 
-      // Pasting directly into the text box (length jump >= 8 + URL) triggers auto-fetch.
+      expect(find.byIcon(Icons.public_rounded), findsNothing);
+
       await tester.enterText(
         find.byType(TextField),
-        'https://files.example.org/pack.zip',
+        'https://youtube.com/post/Ugkx12345678',
       );
       await tester.pump();
-      expect(analyzedUrls, ['https://files.example.org/pack.zip']);
+      expect(analyzedUrls, ['https://youtube.com/post/Ugkx12345678']);
 
-      // Tapping Paste fetches from clipboard and triggers auto-analyze for any site.
-      await tester.tap(find.text('Paste'));
-      await tester.pump();
-      expect(analyzedUrls, [
-        'https://files.example.org/pack.zip',
-        'https://vimeo.com/987654',
-      ]);
-
-      // Tapping In-App Sniffer Browser button invokes callback.
-      await tester.tap(find.byIcon(Icons.public_rounded));
-      await tester.pump();
-      expect(browserTapped, isTrue);
-    });
-
-    testWidgets('enqueueFile and HistoryScreen render document downloads with Files filter', (
-      tester,
-    ) async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      final sentCalls = <String>[];
-
-      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-          .setMockMethodCallHandler(const MethodChannel('com.ashish.ytflow/native'), (call) async {
-        sentCalls.add(call.method);
-        if (call.method == 'requestPermissions') return true;
-        if (call.method == 'enqueueDownload') return true;
-        if (call.method == 'getStorageInfo') {
-          return {'tempCacheBytes': 0, 'freeBytes': 1024 * 1024 * 1024};
-        }
-        return null;
-      });
-      addTearDown(() {
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-            .setMockMethodCallHandler(const MethodChannel('com.ashish.ytflow/native'), null);
-      });
-
-      final container = ProviderContainer(
-        overrides: [
-          sharedPreferencesProvider.overrideWithValue(prefs),
-          downloadsProvider.overrideWith(() => _SeededDownloadsNotifier(const [])),
-        ],
-      );
-      addTearDown(container.dispose);
-
-      const post = AnalyzedVideo(
-        id: 'web_doc',
-        platform: 'web',
-        mediaSubType: 'file',
-        title: 'Handbook PDF',
-        url: 'https://example.org/handbook.pdf',
-        uploader: 'example.org',
-        durationSeconds: 0,
-        thumbnailUrl: '',
-        viewCount: 0,
-        videoOptions: [],
-        audioOptions: [],
-        fileOptions: [
-          FileDownloadOption(
-            title: 'Handbook PDF',
-            fileName: 'handbook.pdf',
-            url: 'https://example.org/handbook.pdf',
-            extension: 'pdf',
-            format: 'PDF',
-            mimeType: 'application/pdf',
-            estimatedBytes: 512000,
-          ),
-        ],
-      );
-
-      final queuedDoc = await container
-          .read(downloadsProvider.notifier)
-          .enqueueFile(post, post.fileOptions.first);
-      expect(queuedDoc.isDocument, isTrue);
-      expect(queuedDoc.format, 'PDF');
-      expect(sentCalls, contains('enqueueDownload'));
-
-      final completedDoc = queuedDoc.copyWith(
-        status: DownloadStatus.completed,
-        progress: 1.0,
-        downloadedBytes: 512000,
-        savedUri: 'content://media/external/downloads/99',
-        displayPath: 'Download/YT Flow/Files/handbook.pdf',
-      );
-
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            sharedPreferencesProvider.overrideWithValue(prefs),
-            downloadsProvider.overrideWith(() => _SeededDownloadsNotifier([completedDoc])),
-            privateVaultProvider.overrideWith(_FakePrivateVaultNotifier.new),
-            mediaPlayerProvider.overrideWith(_FakeMediaPlayerNotifier.new),
-          ],
-          child: const YtFlowApp(homeOverride: Scaffold(body: HistoryScreen())),
-        ),
-      );
-      await tester.pump();
-
-      expect(find.text('Files (1)'), findsOneWidget);
-      expect(find.text('Handbook PDF'), findsOneWidget);
-      expect(find.text('Open'), findsOneWidget);
+      expect(Formatters.platformLabel('youtube', 'carousel'), 'YouTube Post');
+      expect(Formatters.platformLabel('youtube', 'photo'), 'YouTube Photo');
     });
   });
 }

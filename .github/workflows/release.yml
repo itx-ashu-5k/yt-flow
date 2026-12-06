@@ -126,7 +126,7 @@ jobs:
           else
             gh release create "${TAG}" release-assets/* \
               --title "YT Flow ${TAG}" \
-              --notes "YT Flow ${TAG}: Keeps phone screen awake automatically while video playback is active (FLAG_KEEP_SCREEN_ON), plus full Universal Link Support (auto-paste fetch, generic web/platform/HLS downloader, WebView Sniffer & In-App Browser)."
+              --notes "YT Flow ${TAG}: Focused YouTube, Instagram & Facebook Downloader — fixes YouTube Community Photo/Carousel post sharing (youtube.com/post/...), keeps screen awake during video playback (FLAG_KEEP_SCREEN_ON), removes In-App Browser bloat, and includes PIN-Locked Private Folder."
           fi
 
       - name: Publish In-App Update Manifest (version.json)
@@ -138,7 +138,7 @@ jobs:
           {
             "latestVersion": "${VER_NAME}",
             "versionCode": ${VER_CODE},
-            "changelog": "• Video Player Keep-Screen-Awake Fix: Phone display stays on automatically while watching videos and resumes normal sleep on pause/completion\n• Universal Link Support: Paste any website URL to auto-fetch Videos, Audio, Photos & Documents (PDF/ZIP/APK)\n• Popular Platforms, HLS & In-App Browser: X/Twitter, Reddit, Pinterest, Vimeo, Dailymotion, SoundCloud & WebView Media Sniffer",
+            "changelog": "• YouTube Community Posts Support: Share or paste YouTube Photo & Multi-Photo Carousel posts cleanly (fixes link extraction error)\n• Video Player Keep-Screen-Awake Fix: Phone display stays on automatically while watching videos\n• Focused & Lean YT/IG/FB Engine: Removed Browser/Generic Website bloat to keep the APK fast and clean",
             "apks": {
               "arm64-v8a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-arm64-v8a-higher-signed.apk",
               "armeabi-v7a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-armeabi-v7a-lower-signed.apk",

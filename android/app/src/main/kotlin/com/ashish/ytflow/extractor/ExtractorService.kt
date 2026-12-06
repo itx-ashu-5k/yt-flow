@@ -1,6 +1,5 @@
 package com.ashish.ytflow.extractor
 
-import android.content.Context
 import org.schabi.newpipe.extractor.Image
 import org.schabi.newpipe.extractor.MediaFormat
 import org.schabi.newpipe.extractor.NewPipe
@@ -28,14 +27,6 @@ import kotlin.math.max
 
 object ExtractorService {
     private val initialized = AtomicBoolean(false)
-
-    @Volatile
-    private var appContext: Context? = null
-
-    fun init(context: Context) {
-        appContext = context.applicationContext
-        ensureInitialized()
-    }
 
     fun ensureInitialized() {
         if (initialized.compareAndSet(false, true)) {
@@ -67,8 +58,7 @@ object ExtractorService {
             trimmed.startsWith("m.youtube.com/", ignoreCase = true) ||
             trimmed.startsWith("music.youtube.com/", ignoreCase = true) ||
             trimmed.startsWith("youtu.be/", ignoreCase = true) ||
-            SocialMediaExtractor.looksLikeSocialHostPrefix(trimmed) ||
-            UniversalExtractor.looksLikeGenericHostUrl(trimmed)
+            SocialMediaExtractor.looksLikeSocialHostPrefix(trimmed)
         ) {
             trimmed = "https://$trimmed"
         } else if (trimmed.startsWith("http://", ignoreCase = true)) {
@@ -100,47 +90,36 @@ object ExtractorService {
             if (SocialMediaExtractor.detectPlatform(maybeUrl) != null) {
                 return SocialMediaExtractor.extractSocialMap(maybeUrl)
             }
-            val ytLinkType = ServiceList.YouTube.getLinkTypeByUrl(maybeUrl)
-            if (ytLinkType != StreamingService.LinkType.NONE) {
-                return when (ytLinkType) {
-                    StreamingService.LinkType.STREAM -> extractStreamWithCanonicalFallback(maybeUrl)
-                    StreamingService.LinkType.PLAYLIST -> {
-                        try {
-                            extractPlaylistMap(maybeUrl)
-                        } catch (e: Exception) {
-                            val videoId = extractQueryParam(maybeUrl, "v")
-                            if (!videoId.isNullOrBlank()) {
-                                extractStreamWithCanonicalFallback(
-                                    "https://www.youtube.com/watch?v=$videoId",
-                                )
-                            } else {
-                                throw e
-                            }
+            if (!YouTubeCommunityExtractor.isYouTubeHost(maybeUrl)) {
+                throw IllegalArgumentException(
+                    "Only YouTube, Instagram, and Facebook links are supported.",
+                )
+            }
+            if (YouTubeCommunityExtractor.extractPostId(maybeUrl) != null) {
+                return YouTubeCommunityExtractor.extractCommunityPostMap(maybeUrl) { vidUrl ->
+                    extractStreamWithCanonicalFallback(vidUrl)
+                }
+            }
+            val linkType = ServiceList.YouTube.getLinkTypeByUrl(maybeUrl)
+            return when (linkType) {
+                StreamingService.LinkType.STREAM -> extractStreamWithCanonicalFallback(maybeUrl)
+                StreamingService.LinkType.PLAYLIST -> {
+                    try {
+                        extractPlaylistMap(maybeUrl)
+                    } catch (e: Exception) {
+                        val videoId = extractQueryParam(maybeUrl, "v")
+                        if (!videoId.isNullOrBlank()) {
+                            extractStreamWithCanonicalFallback(
+                                "https://www.youtube.com/watch?v=$videoId",
+                            )
+                        } else {
+                            throw e
                         }
                     }
-                    StreamingService.LinkType.CHANNEL -> extractChannelMap(maybeUrl)
-                    else -> extractStreamWithCanonicalFallback(maybeUrl)
                 }
+                StreamingService.LinkType.CHANNEL -> extractChannelMap(maybeUrl)
+                else -> extractStreamWithCanonicalFallback(maybeUrl)
             }
-
-            // Try built-in NewPipe extra services (SoundCloud, Bandcamp, PeerTube, MediaCCC)
-            val extraService = runCatching { NewPipe.getServiceByUrl(maybeUrl) }.getOrNull()
-            if (extraService != null && extraService.serviceId != ServiceList.YouTube.serviceId) {
-                val extraType = extraService.getLinkTypeByUrl(maybeUrl)
-                if (extraType == StreamingService.LinkType.STREAM) {
-                    val platName = extraService.serviceInfo.name.lowercase()
-                    val extraRes = runCatching {
-                        extractStreamMap(maybeUrl, platform = platName)
-                    }.getOrNull()
-                    if (extraRes != null) return extraRes
-                } else if (extraType == StreamingService.LinkType.PLAYLIST) {
-                    val extraPlaylist = runCatching { extractPlaylistMap(maybeUrl) }.getOrNull()
-                    if (extraPlaylist != null) return extraPlaylist
-                }
-            }
-
-            // Universal website extractor (direct files, X/Reddit/Pinterest/Vimeo/Dailymotion, HTML, WebView sniffer)
-            return UniversalExtractor.extractUniversal(maybeUrl, appContext)
         }
 
         return searchYouTube(trimmed)
@@ -404,7 +383,7 @@ object ExtractorService {
         )
     }
 
-    fun extractStreamMap(url: String, platform: String = "youtube"): Map<String, Any?> {
+    fun extractStreamMap(url: String): Map<String, Any?> {
         ensureInitialized()
         val info = StreamInfo.getInfo(url)
         if (info.streamType == StreamType.LIVE_STREAM ||
@@ -412,7 +391,7 @@ object ExtractorService {
         ) {
             throw IllegalArgumentException("Live streams are not supported for offline download.")
         }
-        return buildStreamMapFromBundle(toNormalizedBundle(info), platform = platform)
+        return buildStreamMapFromBundle(toNormalizedBundle(info))
     }
 
     fun resolveFreshStreams(
@@ -438,12 +417,6 @@ object ExtractorService {
             )
         }
         ensureInitialized()
-        if (ServiceList.YouTube.getLinkTypeByUrl(pageUrl) == StreamingService.LinkType.NONE) {
-            val extra = runCatching { NewPipe.getServiceByUrl(pageUrl) }.getOrNull()
-            if (extra == null || extra.serviceId == ServiceList.YouTube.serviceId) {
-                return UniversalExtractor.resolveFreshUrl(pageUrl, isAudioOnly)
-            }
-        }
         val bundle = try {
             toNormalizedBundle(StreamInfo.getInfo(pageUrl))
         } catch (err: Exception) {
@@ -558,10 +531,7 @@ object ExtractorService {
         )
     }
 
-    private fun buildStreamMapFromBundle(
-        bundle: NormalizedMediaBundle,
-        platform: String = "youtube",
-    ): Map<String, Any?> {
+    private fun buildStreamMapFromBundle(bundle: NormalizedMediaBundle): Map<String, Any?> {
         val audioTracks = buildAudioTracksFromBundle(bundle.audios, bundle.durationSeconds)
         val defaultTrackKey = (audioTracks.firstOrNull()?.get("trackKey") as? String) ?: ""
         val defaultTrackAudios = if (defaultTrackKey.isNotBlank()) {
@@ -593,7 +563,7 @@ object ExtractorService {
         return mapOf(
             "kind" to "video",
             "id" to bundle.id,
-            "platform" to platform,
+            "platform" to "youtube",
             "mediaSubType" to "video",
             "title" to bundle.title,
             "url" to bundle.url,

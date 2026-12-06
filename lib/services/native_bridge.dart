@@ -97,14 +97,6 @@ class NativeBridge {
     });
   }
 
-  Future<bool> openInAppBrowser({String? url}) async {
-    return await _channel.invokeMethod<bool>(
-          'openInAppBrowser',
-          {'url': url ?? ''},
-        ) ??
-        false;
-  }
-
   Future<bool> openExternalUrl(String url) async {
     return await _channel.invokeMethod<bool>('openExternalUrl', {'url': url}) ??
         false;

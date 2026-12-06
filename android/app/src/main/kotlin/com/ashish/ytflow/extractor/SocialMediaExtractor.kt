@@ -185,7 +185,10 @@ object SocialMediaExtractor {
         return try {
             val uri = URI(rawUrl)
             val host = uri.host?.lowercase() ?: return rawUrl
-            if (host == "l.facebook.com" || host == "lm.facebook.com") {
+            if (host == "l.facebook.com" ||
+                host == "lm.facebook.com" ||
+                host == "l.instagram.com"
+            ) {
                 val uParam = extractQueryParam(rawUrl, "u")?.let {
                     URLDecoder.decode(it, StandardCharsets.UTF_8.name())
                 }

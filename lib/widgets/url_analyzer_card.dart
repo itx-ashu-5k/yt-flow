@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme/app_theme.dart';
 import '../core/utils/formatters.dart';
 
-/// Shared URL & YouTube search bar with auto-fetch on paste and In-App Sniffer Browser launcher.
+/// Shared URL & YouTube search bar with Paste Link and Analyze Link actions.
 class UrlAnalyzerCard extends StatefulWidget {
   final String initialText;
   final bool isLoading;
@@ -12,7 +12,6 @@ class UrlAnalyzerCard extends StatefulWidget {
   final String? clipboardCandidate;
   final ValueChanged<String> onAnalyze;
   final VoidCallback? onDismissClipboard;
-  final VoidCallback? onOpenBrowser;
 
   const UrlAnalyzerCard({
     super.key,
@@ -22,7 +21,6 @@ class UrlAnalyzerCard extends StatefulWidget {
     this.errorText,
     this.clipboardCandidate,
     this.onDismissClipboard,
-    this.onOpenBrowser,
   });
 
   @override
@@ -65,8 +63,8 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
     final delta = trimmed.length - _previousText.trim().length;
     _previousText = newValue;
     if (widget.isLoading || trimmed.isEmpty) return;
-    if (delta >= 8 && Formatters.looksLikeAnyUrl(trimmed)) {
-      final extracted = Formatters.extractAnyUrl(trimmed);
+    if (delta >= 8 && Formatters.looksLikeSupportedUrl(trimmed)) {
+      final extracted = Formatters.extractSupportedUrl(trimmed);
       if (extracted.isNotEmpty && extracted != _lastAutoTriggeredUrl) {
         _lastAutoTriggeredUrl = extracted;
         widget.onAnalyze(extracted);
@@ -84,13 +82,14 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
       );
       return;
     }
-    final isUrl = Formatters.looksLikeAnyUrl(text);
-    final cleaned = isUrl ? Formatters.extractAnyUrl(text) : text;
+    final cleaned = Formatters.looksLikeSupportedUrl(text)
+        ? Formatters.extractSupportedUrl(text)
+        : text;
     _controller.text = cleaned;
     _previousText = cleaned;
     _controller.selection = TextSelection.collapsed(offset: cleaned.length);
     setState(() {});
-    if (isUrl) {
+    if (Formatters.looksLikeSupportedUrl(cleaned)) {
       _lastAutoTriggeredUrl = cleaned;
       widget.onAnalyze(cleaned);
     }
@@ -178,7 +177,7 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
                 _triggerAutoAnalyzeIfPastedUrl(val);
               },
               decoration: InputDecoration(
-                hintText: 'Paste any website link or search YouTube...',
+                hintText: 'Paste YouTube, Instagram, FB link or search...',
                 prefixIcon: Icon(Icons.link_rounded, color: c.muted),
                 suffixIcon: _controller.text.isNotEmpty
                     ? IconButton(
@@ -207,14 +206,14 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
                     ),
                     icon: const Icon(Icons.content_paste_rounded, size: 17),
                     label: const Text(
-                      'Paste',
+                      'Paste Link',
                       maxLines: 1,
                       softWrap: false,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 10),
                 Expanded(
                   flex: 5,
                   child: FilledButton.icon(
@@ -222,7 +221,7 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
                         ? null
                         : () => widget.onAnalyze(_controller.text),
                     style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
                     ),
                     icon: widget.isLoading
                         ? const SizedBox(
@@ -232,21 +231,13 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
                           )
                         : const Icon(Icons.auto_awesome_rounded, size: 17),
                     label: Text(
-                      widget.isLoading ? 'Fetching...' : 'Analyze',
+                      widget.isLoading ? 'Analyzing...' : 'Analyze Link',
                       maxLines: 1,
                       softWrap: false,
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ),
-                if (widget.onOpenBrowser != null) ...[
-                  const SizedBox(width: 8),
-                  IconButton.outlined(
-                    tooltip: 'Open In-App Sniffer Browser',
-                    onPressed: widget.onOpenBrowser,
-                    icon: const Icon(Icons.public_rounded, size: 20),
-                  ),
-                ],
               ],
             ),
             if (widget.errorText != null && widget.errorText!.isNotEmpty) ...[
@@ -258,32 +249,16 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(color: c.danger.withValues(alpha: 0.35)),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                child: Row(
                   children: [
-                    Row(
-                      children: [
-                        Icon(Icons.error_outline_rounded, size: 18, color: c.danger),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            widget.errorText!,
-                            style: TextStyle(fontSize: 12.5, color: c.danger),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (widget.onOpenBrowser != null) ...[
-                      const SizedBox(height: 8),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton.icon(
-                          onPressed: widget.onOpenBrowser,
-                          icon: const Icon(Icons.public_rounded, size: 16),
-                          label: const Text('Open in Sniffer Browser'),
-                        ),
+                    Icon(Icons.error_outline_rounded, size: 18, color: c.danger),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        widget.errorText!,
+                        style: TextStyle(fontSize: 12.5, color: c.danger),
                       ),
-                    ],
+                    ),
                   ],
                 ),
               ),

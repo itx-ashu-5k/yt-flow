@@ -104,7 +104,6 @@ class ShareSheetActivity : Activity() {
     private var audioTracks: List<Map<String, Any?>> = emptyList()
     private var playlistItems: List<Map<String, Any?>> = emptyList()
     private var postItems: List<Map<String, Any?>> = emptyList()
-    private var fileOptions: List<Map<String, Any?>> = emptyList()
     private val selectedPlaylistIndices = LinkedHashSet<Int>()
     private var selectedVideoIdx = 0
     private var selectedAudioIdx = 0
@@ -114,7 +113,6 @@ class ShareSheetActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ExtractorService.init(applicationContext)
         prefs = NativePrefsStore.load(this)
         isProActive = ProLicenseHelper.isProActive(this)
         setupColors()
@@ -317,31 +315,10 @@ class ShareSheetActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, dp(12), 0, 0)
         }
-        val browserFallbackBtn = Button(this).apply {
-            text = "Open Browser"
-            isAllCaps = false
-            textSize = 13.5f
-            background = GradientDrawable().apply {
-                setColor(softColor)
-                cornerRadius = dp(12).toFloat()
-                setStroke(dp(1), borderColor)
-            }
-            setTextColor(inkColor)
-            setOnClickListener {
-                val bIntent = Intent(this@ShareSheetActivity, SnifferBrowserActivity::class.java).apply {
-                    if (currentSharedUrl.isNotBlank()) {
-                        putExtra(SnifferBrowserActivity.EXTRA_INITIAL_URL, currentSharedUrl)
-                    }
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                startActivity(bIntent)
-                finish()
-            }
-        }
         val retryBtn = Button(this).apply {
             text = "Retry"
             isAllCaps = false
-            textSize = 13.5f
+            textSize = 14f
             typeface = Typeface.DEFAULT_BOLD
             background = GradientDrawable().apply {
                 setColor(inkColor)
@@ -357,7 +334,7 @@ class ShareSheetActivity : Activity() {
         val dismissBtn = Button(this).apply {
             text = "Close"
             isAllCaps = false
-            textSize = 13.5f
+            textSize = 14f
             background = GradientDrawable().apply {
                 setColor(softColor)
                 cornerRadius = dp(12).toFloat()
@@ -368,11 +345,7 @@ class ShareSheetActivity : Activity() {
         }
         errBtns.addView(
             dismissBtn,
-            LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(8) },
-        )
-        errBtns.addView(
-            browserFallbackBtn,
-            LinearLayout.LayoutParams(0, dp(44), 1.2f).apply { rightMargin = dp(8) },
+            LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(10) },
         )
         errBtns.addView(
             retryBtn,
@@ -710,8 +683,6 @@ class ShareSheetActivity : Activity() {
                     audioTracks = (result["audioTracks"] as? List<Map<String, Any?>>) ?: emptyList()
                     @Suppress("UNCHECKED_CAST")
                     postItems = (result["postItems"] as? List<Map<String, Any?>>) ?: emptyList()
-                    @Suppress("UNCHECKED_CAST")
-                    fileOptions = (result["fileOptions"] as? List<Map<String, Any?>>) ?: emptyList()
                     selectedTrackIdx = 0
                     playlistItems = emptyList()
                     selectedPlaylistIndices.clear()
@@ -725,22 +696,13 @@ class ShareSheetActivity : Activity() {
                         }
                         val sub = "${postItems.size} items • ${platform.replaceFirstChar { it.uppercase() }}"
                         subtitleText.text = "$mediaUploader • $sub"
-                    } else if (videoOptions.isEmpty() && audioOptions.isEmpty() && postItems.isNotEmpty()) {
+                    } else if (videoOptions.isEmpty() && postItems.isNotEmpty()) {
                         analyzedKind = "photo"
                         val itemFmt = (postItems.first()["format"] as? String) ?: "JPG"
                         val label = "${platform.replaceFirstChar { it.uppercase() }} Photo • $itemFmt"
                         subtitleText.text = "$mediaUploader • $label"
-                    } else if (videoOptions.isEmpty() && audioOptions.isEmpty() && fileOptions.isNotEmpty()) {
-                        analyzedKind = "file"
-                        val f = fileOptions.first()
-                        val fmt = (f["format"] as? String) ?: "FILE"
-                        val sz = (f["estimatedBytes"] as? Number)?.toLong() ?: 0L
-                        subtitleText.text = "$mediaUploader • $fmt${if (sz > 0L) " • ${formatBytes(sz, false)}" else ""}"
                     } else {
                         analyzedKind = "video"
-                        if (videoOptions.isEmpty() && audioOptions.isNotEmpty()) {
-                            selectedKind = "audio"
-                        }
                         pickDefaultSelections()
                         val rightMeta = if (dur > 0L) {
                             formatDuration(dur)
@@ -847,27 +809,6 @@ class ShareSheetActivity : Activity() {
         chipsRow.removeAllViews()
         trackChipsRow.removeAllViews()
         playlistContainer.removeAllViews()
-
-        if (analyzedKind == "file") {
-            toggleRow.visibility = View.GONE
-            trackSectionLabel.visibility = View.GONE
-            trackChipsScroll.visibility = View.GONE
-            playlistContainer.visibility = View.GONE
-            val fileOpt = fileOptions.firstOrNull()
-            if (fileOpt != null) {
-                val fmt = (fileOpt["format"] as? String) ?: "FILE"
-                val sz = (fileOpt["estimatedBytes"] as? Number)?.toLong() ?: 0L
-                val fileName = (fileOpt["fileName"] as? String) ?: mediaTitle
-                chipsRow.addView(createChip("$fmt File", true) {})
-                summaryText.text = "$fileName • ${if (sz > 0L) formatBytes(sz, false) else "Ready to download"}"
-                downloadBtn.text = "Download File ($fmt)"
-                downloadBtn.isEnabled = true
-            } else {
-                summaryText.text = "File unavailable"
-                downloadBtn.isEnabled = false
-            }
-            return
-        }
 
         if (analyzedKind == "photo") {
             toggleRow.visibility = View.GONE
@@ -1203,65 +1144,9 @@ class ShareSheetActivity : Activity() {
                 "playlist" -> enqueuePlaylistAndClose()
                 "carousel" -> enqueueCarouselAndClose(selectedPlaylistIndices.toList().sorted())
                 "photo" -> enqueueCarouselAndClose(listOf(0))
-                "file" -> enqueueFileAndClose()
                 else -> enqueueSingleAndClose()
             }
         }
-    }
-
-    private fun headersMapToJson(rawHeaders: Any?): String {
-        val map = rawHeaders as? Map<*, *> ?: return ""
-        val obj = org.json.JSONObject()
-        for ((k, v) in map) {
-            val ks = k?.toString()?.trim().orEmpty()
-            val vs = v?.toString()?.trim().orEmpty()
-            if (ks.isNotBlank() && vs.isNotBlank()) obj.put(ks, vs)
-        }
-        return if (obj.length() > 0) obj.toString() else ""
-    }
-
-    private fun enqueueFileAndClose() {
-        val opt = fileOptions.firstOrNull() ?: return
-        val now = System.currentTimeMillis()
-        val id = UUID.randomUUID().toString()
-        val fmt = (opt["format"] as? String) ?: "BIN"
-        val mime = (opt["mimeType"] as? String) ?: "application/octet-stream"
-        val url = (opt["url"] as? String) ?: return
-        val sz = (opt["estimatedBytes"] as? Number)?.toLong() ?: 0L
-        val title = (opt["title"] as? String)?.takeIf { it.isNotBlank() } ?: mediaTitle
-        val isPrivateTask = privateMode && PrivateVaultHelper.hasPin(this)
-        val resolvedLoc = if (isPrivateTask) "private_vault" else prefs.locationMode
-        val spec = DownloadTaskSpec(
-            id = id,
-            title = title,
-            uploader = mediaUploader,
-            pageUrl = pageUrl,
-            thumbnailUrl = mediaThumbUrl,
-            mediaKind = "file",
-            format = fmt,
-            qualityLabel = fmt,
-            resolution = 0,
-            bitrateKbps = 0,
-            videoUrl = url,
-            audioUrl = "",
-            needsMuxing = false,
-            needsTranscode = false,
-            videoItag = -1,
-            audioItag = -1,
-            expectedBytes = sz,
-            locationMode = resolvedLoc,
-            wifiOnly = prefs.wifiOnly,
-            notificationsEnabled = prefs.notificationsEnabled,
-            isPrivate = isPrivateTask,
-            requestHeadersJson = headersMapToJson(opt["requestHeaders"]),
-        )
-        dispatchSpec(spec, mime, now)
-        Toast.makeText(
-            this,
-            if (isPrivateTask) "Saving privately into Private Folder..." else "Download started in background",
-            Toast.LENGTH_SHORT,
-        ).show()
-        finish()
     }
 
     private fun enqueueSingleAndClose() {
@@ -1334,7 +1219,6 @@ class ShareSheetActivity : Activity() {
                 notificationsEnabled = prefs.notificationsEnabled,
                 audioTrackKey = trackKey,
                 isPrivate = isPrivateTask,
-                requestHeadersJson = headersMapToJson(opt["requestHeaders"]),
             )
         } else {
             val opt = audioOptions.getOrNull(selectedAudioIdx) ?: return
@@ -1575,7 +1459,6 @@ class ShareSheetActivity : Activity() {
             putExtra(DownloadForegroundService.EXTRA_NOTIFICATIONS_ENABLED, spec.notificationsEnabled)
             putExtra(DownloadForegroundService.EXTRA_AUDIO_TRACK_KEY, spec.audioTrackKey)
             putExtra(DownloadForegroundService.EXTRA_IS_PRIVATE, spec.isPrivate)
-            putExtra(DownloadForegroundService.EXTRA_REQUEST_HEADERS_JSON, spec.requestHeadersJson)
         }
         ContextCompat.startForegroundService(this, svc)
     }

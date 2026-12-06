@@ -98,15 +98,13 @@ class DownloadItem {
 
   bool get isVideo => mediaKind == 'video';
   bool get isAudio => mediaKind == 'audio';
-  bool get isDocument => mediaKind == 'file';
   bool get isImage =>
       mediaKind == 'image' ||
-      (!isDocument &&
-          (mimeType.toLowerCase().startsWith('image/') ||
-              _imageFormats.contains(format.toUpperCase())));
+      mimeType.toLowerCase().startsWith('image/') ||
+      _imageFormats.contains(format.toUpperCase());
 
-  bool get isPlayableVideo => isVideo && !isImage && !isDocument;
-  bool get isPlayableAudio => isAudio && !isImage && !isDocument;
+  bool get isPlayableVideo => isVideo && !isImage;
+  bool get isPlayableAudio => isAudio && !isImage;
 
   String get duplicateSignature =>
       '${pageUrl.trim()}|$mediaKind|$qualityLabel|${format.toUpperCase()}|${isPrivate ? 'priv' : 'pub'}';

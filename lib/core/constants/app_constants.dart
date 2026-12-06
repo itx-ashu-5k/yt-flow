@@ -3,14 +3,14 @@ class AppConstants {
   AppConstants._();
 
   static const String appName = 'YT Flow';
-  static const String appVersion = '1.9.8';
-  static const int appBuildNumber = 5021;
+  static const String appVersion = '1.9.9';
+  static const int appBuildNumber = 5022;
   static const String developerName = 'Ashish';
   static const String landingPageUrl = 'https://itx-ashu-5k.github.io/yt-flow/';
   static const String developerWebsite = 'https://itx-ashu-5k.github.io/CV/';
   static const String updateManifestUrl =
       'https://raw.githubusercontent.com/itx-ashu-5k/yt-flow/main/version.json';
-  static const String appTagline = 'Universal Video, Audio, Photo & Web Downloader';
+  static const String appTagline = 'YouTube, Instagram & Facebook Downloader';
 
   // Direct UPI, Pro Plans, Referral Deal & Developer Support Contacts
   static const String upiId = 'ashishkhardah-1@oksbi';
