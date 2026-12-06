@@ -1,11 +1,11 @@
 {
-  "latestVersion": "1.9.6",
-  "versionCode": 5019,
-  "changelog": "• Hide Any Media to Private Folder: Move Videos, Audio & Photos from History or import directly from Phone Gallery/Files into PIN-locked storage\n• Auto-Sync Storage Cleanup: Deleting a downloaded file from Gallery or File Manager automatically removes it from YT Flow History\n• Streamlined Vault PIN Reset (Security Question recovery & Wipe Reset)",
+  "latestVersion": "1.9.7",
+  "versionCode": 5020,
+  "changelog": "• Universal Link Support: Paste any website URL to auto-fetch Videos, Audio, Photos & Documents (PDF/ZIP/APK)\n• Popular Platforms & HLS: Added X/Twitter, Reddit, Pinterest, Vimeo, Dailymotion, SoundCloud & .m3u8 HLS downloads\n• Built-in WebView Sniffer & In-App Browser: Capture live streams from JavaScript or login pages directly into Normal or Private Folder",
   "apks": {
-    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.6/YT-Flow-v1.9.6-arm64-v8a-higher-signed.apk",
-    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.6/YT-Flow-v1.9.6-armeabi-v7a-lower-signed.apk",
-    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.6/YT-Flow-v1.9.6-x86_64-signed.apk",
-    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.6/YT-Flow-v1.9.6-universal-signed.apk"
+    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.7/YT-Flow-v1.9.7-arm64-v8a-higher-signed.apk",
+    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.7/YT-Flow-v1.9.7-armeabi-v7a-lower-signed.apk",
+    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.7/YT-Flow-v1.9.7-x86_64-signed.apk",
+    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.7/YT-Flow-v1.9.7-universal-signed.apk"
   }
 }
