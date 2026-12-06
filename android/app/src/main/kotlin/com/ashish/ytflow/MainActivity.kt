@@ -88,11 +88,13 @@ class MainActivity : FlutterActivity() {
     override fun onStop() {
         if (!isChangingConfigurations) {
             playerManager?.pauseIfVideo()
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
         super.onStop()
     }
 
     override fun onDestroy() {
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         playerManager?.destroyManager()
         playerManager = null
         activityScope.cancel()
@@ -103,7 +105,16 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
 
         playerManager?.destroyManager()
-        val pm = LocalMediaPlayerManager(applicationContext, flutterEngine.renderer)
+        val pm = LocalMediaPlayerManager(
+            applicationContext,
+            flutterEngine.renderer,
+        ) { keepOn ->
+            if (keepOn) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
         playerManager = pm
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, METHOD_CHANNEL)

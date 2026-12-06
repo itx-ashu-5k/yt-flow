@@ -30,6 +30,7 @@ import kotlin.math.roundToInt
 class LocalMediaPlayerManager(
     private val context: Context,
     private val textureRegistry: TextureRegistry,
+    private val onScreenWakeLockChanged: ((Boolean) -> Unit)? = null,
 ) {
     companion object {
         @Volatile
@@ -38,6 +39,10 @@ class LocalMediaPlayerManager(
         @Volatile
         var currentMusicSnapshot: MusicNotificationSnapshot? = null
             private set
+
+        fun shouldKeepScreenOn(isVideo: Boolean, isPrepared: Boolean, isPlaying: Boolean): Boolean {
+            return isVideo && isPrepared && isPlaying
+        }
 
         fun handleExternalCommand(command: String) {
             val mgr = activeManager ?: return
@@ -116,6 +121,7 @@ class LocalMediaPlayerManager(
                 if (isPrepared && runCatching { mp.isPlaying }.getOrDefault(false)) {
                     runCatching { mp.pause() }
                     stopTicker()
+                    updateScreenKeepAwake(false)
                     emitState(eventType = "state")
                     syncMusicNotification()
                 }
@@ -238,6 +244,7 @@ class LocalMediaPlayerManager(
             runCatching { readyMp.start() }
             applyPlaybackSpeed(readyMp, currentSpeed)
             startTicker()
+            syncScreenKeepAwake()
             emitState(eventType = "prepared")
             syncMusicNotification()
         }
@@ -245,6 +252,7 @@ class LocalMediaPlayerManager(
         mp.setOnCompletionListener {
             if (token != sessionToken) return@setOnCompletionListener
             stopTicker()
+            updateScreenKeepAwake(false)
             emitState(eventType = "completed", forcedPositionMs = cachedDurationMs)
             syncMusicNotification(forcedPositionMs = cachedDurationMs.toLong())
         }
@@ -253,6 +261,7 @@ class LocalMediaPlayerManager(
             if (token != sessionToken) return@setOnErrorListener true
             stopTicker()
             isPrepared = false
+            updateScreenKeepAwake(false)
             clearMusicNotification()
             emitEvent(
                 mapOf(
@@ -296,6 +305,7 @@ class LocalMediaPlayerManager(
             applyPlaybackSpeed(mp, currentSpeed)
         }
         startTicker()
+        syncScreenKeepAwake()
         emitState("state")
         syncMusicNotification()
         return currentStateMap("state")
@@ -307,6 +317,7 @@ class LocalMediaPlayerManager(
             runCatching { mp.pause() }
         }
         stopTicker()
+        updateScreenKeepAwake(false)
         emitState("state")
         syncMusicNotification()
         return currentStateMap("state")
@@ -505,6 +516,7 @@ class LocalMediaPlayerManager(
     private fun releaseInternal(abandonFocus: Boolean) {
         stopTicker()
         unregisterNoisyReceiver()
+        updateScreenKeepAwake(false)
         isPrepared = false
         val mp = mediaPlayer
         mediaPlayer = null
@@ -525,6 +537,17 @@ class LocalMediaPlayerManager(
                 runCatching { audioManager?.abandonAudioFocusRequest(req) }
             }
             focusRequest = null
+        }
+    }
+
+    private fun syncScreenKeepAwake() {
+        val playing = runCatching { mediaPlayer?.isPlaying == true }.getOrDefault(false)
+        updateScreenKeepAwake(shouldKeepScreenOn(currentIsVideo, isPrepared, playing))
+    }
+
+    private fun updateScreenKeepAwake(keepOn: Boolean) {
+        mainHandler.post {
+            onScreenWakeLockChanged?.invoke(keepOn)
         }
     }
 
