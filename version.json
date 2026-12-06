@@ -1,11 +1,11 @@
 {
-  "latestVersion": "1.9.7",
-  "versionCode": 5020,
-  "changelog": "• Universal Link Support: Paste any website URL to auto-fetch Videos, Audio, Photos & Documents (PDF/ZIP/APK)\n• Popular Platforms & HLS: Added X/Twitter, Reddit, Pinterest, Vimeo, Dailymotion, SoundCloud & .m3u8 HLS downloads\n• Built-in WebView Sniffer & In-App Browser: Capture live streams from JavaScript or login pages directly into Normal or Private Folder",
+  "latestVersion": "1.9.8",
+  "versionCode": 5021,
+  "changelog": "• Video Player Keep-Screen-Awake Fix: Phone display stays on automatically while watching videos and resumes normal sleep on pause/completion\n• Universal Link Support: Paste any website URL to auto-fetch Videos, Audio, Photos & Documents (PDF/ZIP/APK)\n• Popular Platforms, HLS & In-App Browser: X/Twitter, Reddit, Pinterest, Vimeo, Dailymotion, SoundCloud & WebView Media Sniffer",
   "apks": {
-    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.7/YT-Flow-v1.9.7-arm64-v8a-higher-signed.apk",
-    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.7/YT-Flow-v1.9.7-armeabi-v7a-lower-signed.apk",
-    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.7/YT-Flow-v1.9.7-x86_64-signed.apk",
-    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.7/YT-Flow-v1.9.7-universal-signed.apk"
+    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.8/YT-Flow-v1.9.8-arm64-v8a-higher-signed.apk",
+    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.8/YT-Flow-v1.9.8-armeabi-v7a-lower-signed.apk",
+    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.8/YT-Flow-v1.9.8-x86_64-signed.apk",
+    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.8/YT-Flow-v1.9.8-universal-signed.apk"
   }
 }
