@@ -74,18 +74,42 @@ class Formatters {
         trimmed.contains('fb.com/');
   }
 
-  static bool looksLikeSupportedUrl(String text) =>
-      looksLikeYouTubeUrl(text) || looksLikeSocialUrl(text);
+  static bool looksLikeAnyUrl(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return false;
+    final lower = trimmed.toLowerCase();
+    if (lower.startsWith('https://') ||
+        lower.startsWith('http://') ||
+        lower.startsWith('www.')) {
+      return true;
+    }
+    if (RegExp(r'https?://[^\s<>"]+', caseSensitive: false).hasMatch(trimmed)) {
+      return true;
+    }
+    if (!trimmed.contains(' ') &&
+        RegExp(r'^[a-z0-9-]+(\.[a-z0-9-]+)+(?::\d+)?(/.*)?$',
+                caseSensitive: false)
+            .hasMatch(lower) &&
+        !lower.endsWith('.mp4') &&
+        !lower.endsWith('.mp3') &&
+        lower.contains('/')) {
+      return true;
+    }
+    return looksLikeYouTubeUrl(text) || looksLikeSocialUrl(text);
+  }
 
-  static String extractSupportedUrl(String text) {
+  static bool looksLikeSupportedUrl(String text) => looksLikeAnyUrl(text);
+
+  static String extractAnyUrl(String text) {
     final trimmed = text.trim();
     final match = RegExp(r'https?://[^\s<>"]+').firstMatch(trimmed);
     if (match != null) {
-      final candidate = match.group(0)!.replaceAll(RegExp(r'[.,)\]]+$'), '');
-      if (looksLikeSupportedUrl(candidate)) return candidate;
+      return match.group(0)!.replaceAll(RegExp(r'[.,)\]]+$'), '');
     }
     return trimmed;
   }
+
+  static String extractSupportedUrl(String text) => extractAnyUrl(text);
 
   static String platformLabel(String platform, String subType) {
     final p = platform.toLowerCase();
@@ -104,6 +128,30 @@ class Formatters {
         'photo' => 'Facebook Photo',
         'carousel' => 'Facebook Photos',
         _ => 'Facebook Video',
+      };
+    }
+    if (p == 'x') {
+      return switch (t) {
+        'photo' || 'carousel' => 'X / Twitter Photo',
+        _ => 'X / Twitter Video',
+      };
+    }
+    if (p == 'reddit') {
+      return t == 'photo' ? 'Reddit Photo' : 'Reddit Video';
+    }
+    if (p == 'pinterest') {
+      return t == 'video' ? 'Pinterest Video' : 'Pinterest Pin';
+    }
+    if (p == 'vimeo') return 'Vimeo Video';
+    if (p == 'dailymotion') return 'Dailymotion';
+    if (p == 'soundcloud') return 'SoundCloud';
+    if (p == 'bandcamp') return 'Bandcamp';
+    if (p == 'web') {
+      return switch (t) {
+        'file' => 'Direct File',
+        'audio' => 'Web Audio',
+        'photo' || 'carousel' => 'Web Image',
+        _ => 'Web Media',
       };
     }
     return 'YouTube';

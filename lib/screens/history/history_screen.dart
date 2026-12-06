@@ -14,7 +14,7 @@ import '../../widgets/image_preview_dialog.dart';
 import '../../widgets/vault_pin_dialogs.dart';
 import '../vault/private_folder_screen.dart';
 
-enum _HistoryFilter { all, videos, audio, images }
+enum _HistoryFilter { all, videos, audio, images, files }
 
 /// Tab 3: Completed Video, Audio & Image History with search, media filter, Open/Share/Delete.
 class HistoryScreen extends ConsumerStatefulWidget {
@@ -79,12 +79,14 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     final videoCount = completed.where((e) => e.isVideo).length;
     final audioCount = completed.where((e) => e.isAudio).length;
     final imageCount = completed.where((e) => e.isImage).length;
+    final fileCount = completed.where((e) => e.isDocument).length;
     final totalBytes = completed.fold<int>(0, (sum, e) => sum + e.totalBytes);
 
     final filtered = completed.where((item) {
       if (_filter == _HistoryFilter.videos && !item.isVideo) return false;
       if (_filter == _HistoryFilter.audio && !item.isAudio) return false;
       if (_filter == _HistoryFilter.images && !item.isImage) return false;
+      if (_filter == _HistoryFilter.files && !item.isDocument) return false;
       if (_searchQuery.trim().isNotEmpty) {
         final q = _searchQuery.trim().toLowerCase();
         return item.title.toLowerCase().contains(q) ||
@@ -190,6 +192,13 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                       onSelected: (_) =>
                           setState(() => _filter = _HistoryFilter.images),
                     ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: Text('Files ($fileCount)'),
+                      selected: _filter == _HistoryFilter.files,
+                      onSelected: (_) =>
+                          setState(() => _filter = _HistoryFilter.files),
+                    ),
                   ],
                 ),
               ),
@@ -215,6 +224,20 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     return DownloadItemTile(
                       item: item,
                       onOpen: () async {
+                        if (item.isDocument) {
+                          final opened = await NativeBridge.instance
+                              .openFile(item.savedUri, item.mimeType);
+                          if (!opened && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'No app found to open this file, or file was moved.',
+                                ),
+                              ),
+                            );
+                          }
+                          return;
+                        }
                         if (item.isImage) {
                           await showDownloadedImagePreview(context, ref, item);
                           return;

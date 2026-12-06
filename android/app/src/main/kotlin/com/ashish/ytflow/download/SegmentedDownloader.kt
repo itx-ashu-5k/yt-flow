@@ -64,6 +64,19 @@ object SegmentedDownloader {
         File("${destFile.absolutePath}.chunks.tmp").delete()
     }
 
+    private fun Request.Builder.applyCustomHeaders(headers: Map<String, String>): Request.Builder {
+        var hasUa = false
+        for ((k, v) in headers) {
+            if (v.isBlank()) continue
+            if (k.equals("User-Agent", ignoreCase = true)) hasUa = true
+            header(k, v)
+        }
+        if (!hasUa) {
+            header("User-Agent", USER_AGENT)
+        }
+        return this
+    }
+
     fun download(
         client: OkHttpClient,
         destFile: File,
@@ -71,6 +84,7 @@ object SegmentedDownloader {
         refreshUrl: () -> Unit,
         isPaused: () -> Boolean,
         isCancelled: () -> Boolean,
+        requestHeaders: Map<String, String> = emptyMap(),
         onProgress: (downloaded: Long, total: Long, speedBps: Long) -> Unit,
     ): Boolean {
         val refreshLock = Any()
@@ -92,6 +106,7 @@ object SegmentedDownloader {
         val probe = probeRemoteFile(
             client = client,
             getUrl = getUrl,
+            requestHeaders = requestHeaders,
             refreshUrlSafe = { v -> refreshUrlSafe(v) },
             urlVersion = urlVersion,
             isPaused = isPaused,
@@ -129,6 +144,7 @@ object SegmentedDownloader {
                 metaFile = metaFile,
                 totalBytes = totalBytes,
                 getUrl = getUrl,
+                requestHeaders = requestHeaders,
                 urlVersion = urlVersion,
                 refreshUrlSafe = { v -> refreshUrlSafe(v) },
                 isPaused = isPaused,
@@ -142,6 +158,7 @@ object SegmentedDownloader {
             destFile = destFile,
             knownTotalBytes = totalBytes,
             getUrl = getUrl,
+            requestHeaders = requestHeaders,
             urlVersion = urlVersion,
             refreshUrlSafe = { v -> refreshUrlSafe(v) },
             isPaused = isPaused,
@@ -159,6 +176,7 @@ object SegmentedDownloader {
     private fun probeRemoteFile(
         client: OkHttpClient,
         getUrl: () -> String,
+        requestHeaders: Map<String, String>,
         refreshUrlSafe: (Int) -> Unit,
         urlVersion: AtomicInteger,
         isPaused: () -> Boolean,
@@ -180,7 +198,7 @@ object SegmentedDownloader {
 
             val req = Request.Builder()
                 .url(currentUrl)
-                .header("User-Agent", USER_AGENT)
+                .applyCustomHeaders(requestHeaders)
                 .header("Range", "bytes=0-0")
                 .build()
 
@@ -222,6 +240,7 @@ object SegmentedDownloader {
         metaFile: File,
         totalBytes: Long,
         getUrl: () -> String,
+        requestHeaders: Map<String, String>,
         urlVersion: AtomicInteger,
         refreshUrlSafe: (Int) -> Unit,
         isPaused: () -> Boolean,
@@ -336,6 +355,7 @@ object SegmentedDownloader {
                                     client = client,
                                     activeCalls = activeCalls,
                                     getUrl = getUrl,
+                                    requestHeaders = requestHeaders,
                                     urlVersion = urlVersion,
                                     refreshUrlSafe = refreshUrlSafe,
                                     abortSignal = abortSignal,
@@ -397,6 +417,7 @@ object SegmentedDownloader {
         client: OkHttpClient,
         activeCalls: MutableSet<Call>,
         getUrl: () -> String,
+        requestHeaders: Map<String, String>,
         urlVersion: AtomicInteger,
         refreshUrlSafe: (Int) -> Unit,
         abortSignal: AtomicBoolean,
@@ -426,7 +447,7 @@ object SegmentedDownloader {
 
             val req = Request.Builder()
                 .url(url)
-                .header("User-Agent", USER_AGENT)
+                .applyCustomHeaders(requestHeaders)
                 .header("Range", "bytes=$cursor-$chunkEnd")
                 .build()
 
@@ -486,6 +507,7 @@ object SegmentedDownloader {
         destFile: File,
         knownTotalBytes: Long,
         getUrl: () -> String,
+        requestHeaders: Map<String, String>,
         urlVersion: AtomicInteger,
         refreshUrlSafe: (Int) -> Unit,
         isPaused: () -> Boolean,
@@ -519,7 +541,7 @@ object SegmentedDownloader {
 
             val reqBuilder = Request.Builder()
                 .url(currentUrl)
-                .header("User-Agent", USER_AGENT)
+                .applyCustomHeaders(requestHeaders)
             if (existingBytes > 0L) {
                 reqBuilder.header("Range", "bytes=$existingBytes-")
             }

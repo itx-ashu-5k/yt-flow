@@ -109,7 +109,8 @@ object PrivateVaultHelper {
         val subDir = when (mediaKind.lowercase()) {
             "video" -> "videos"
             "image" -> "images"
-            else -> "audio"
+            "audio" -> "audio"
+            else -> "files"
         }
         val dir = File(getVaultRootDir(context), subDir)
         if (!dir.exists()) {

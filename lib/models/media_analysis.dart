@@ -77,6 +77,19 @@ class AudioTrackOption {
   }
 }
 
+Map<String, String> _parseHeadersMap(dynamic raw) {
+  if (raw is! Map) return const {};
+  final out = <String, String>{};
+  raw.forEach((key, value) {
+    final k = key?.toString().trim() ?? '';
+    final v = value?.toString().trim() ?? '';
+    if (k.isNotEmpty && v.isNotEmpty) {
+      out[k] = v;
+    }
+  });
+  return out;
+}
+
 /// Extracted video stream option ready for download & optional muxing.
 class VideoStreamOption {
   final int resolution;
@@ -88,11 +101,13 @@ class VideoStreamOption {
   final int estimatedBytes;
   final bool isEstimatedSize;
   final bool needsMuxing;
+  final bool isHls;
   final String videoUrl;
   final String audioUrl;
   final int videoItag;
   final int audioItag;
   final int videoSizeBytes;
+  final Map<String, String> requestHeaders;
 
   const VideoStreamOption({
     required this.resolution,
@@ -104,11 +119,13 @@ class VideoStreamOption {
     required this.estimatedBytes,
     required this.isEstimatedSize,
     required this.needsMuxing,
+    this.isHls = false,
     required this.videoUrl,
     required this.audioUrl,
     required this.videoItag,
     required this.audioItag,
     this.videoSizeBytes = 0,
+    this.requestHeaders = const {},
   });
 
   factory VideoStreamOption.fromMap(Map<dynamic, dynamic> map) {
@@ -122,11 +139,13 @@ class VideoStreamOption {
       estimatedBytes: (map['estimatedBytes'] as num?)?.toInt() ?? 0,
       isEstimatedSize: (map['isEstimatedSize'] as bool?) ?? true,
       needsMuxing: (map['needsMuxing'] as bool?) ?? false,
+      isHls: map['isHls'] == true,
       videoUrl: (map['videoUrl'] as String?) ?? '',
       audioUrl: (map['audioUrl'] as String?) ?? '',
       videoItag: (map['videoItag'] as num?)?.toInt() ?? -1,
       audioItag: (map['audioItag'] as num?)?.toInt() ?? -1,
       videoSizeBytes: (map['videoSizeBytes'] as num?)?.toInt() ?? 0,
+      requestHeaders: _parseHeadersMap(map['requestHeaders']),
     );
   }
 }
@@ -143,6 +162,7 @@ class AudioStreamOption {
   final String audioUrl;
   final int audioItag;
   final String sourceMime;
+  final Map<String, String> requestHeaders;
 
   const AudioStreamOption({
     required this.format,
@@ -155,6 +175,7 @@ class AudioStreamOption {
     required this.audioUrl,
     required this.audioItag,
     required this.sourceMime,
+    this.requestHeaders = const {},
   });
 
   factory AudioStreamOption.fromMap(Map<dynamic, dynamic> map) {
@@ -169,6 +190,43 @@ class AudioStreamOption {
       audioUrl: (map['audioUrl'] as String?) ?? '',
       audioItag: (map['audioItag'] as num?)?.toInt() ?? -1,
       sourceMime: (map['sourceMime'] as String?) ?? 'audio/mp4',
+      requestHeaders: _parseHeadersMap(map['requestHeaders']),
+    );
+  }
+}
+
+/// Direct document, archive, APK, or generic downloadable web file.
+class FileDownloadOption {
+  final String title;
+  final String fileName;
+  final String url;
+  final String extension;
+  final String format;
+  final String mimeType;
+  final int estimatedBytes;
+  final Map<String, String> requestHeaders;
+
+  const FileDownloadOption({
+    required this.title,
+    required this.fileName,
+    required this.url,
+    required this.extension,
+    required this.format,
+    required this.mimeType,
+    this.estimatedBytes = 0,
+    this.requestHeaders = const {},
+  });
+
+  factory FileDownloadOption.fromMap(Map<dynamic, dynamic> map) {
+    return FileDownloadOption(
+      title: (map['title'] as String?) ?? 'Web File',
+      fileName: (map['fileName'] as String?) ?? 'download.bin',
+      url: (map['url'] as String?) ?? '',
+      extension: (map['extension'] as String?) ?? 'bin',
+      format: (map['format'] as String?) ?? 'FILE',
+      mimeType: (map['mimeType'] as String?) ?? 'application/octet-stream',
+      estimatedBytes: (map['estimatedBytes'] as num?)?.toInt() ?? 0,
+      requestHeaders: _parseHeadersMap(map['requestHeaders']),
     );
   }
 }
@@ -242,6 +300,7 @@ class AnalyzedVideo {
   final List<AudioStreamOption> audioOptions;
   final List<AudioTrackOption> audioTracks;
   final List<PostMediaItem> postItems;
+  final List<FileDownloadOption> fileOptions;
 
   const AnalyzedVideo({
     required this.id,
@@ -257,15 +316,33 @@ class AnalyzedVideo {
     required this.audioOptions,
     this.audioTracks = const [],
     this.postItems = const [],
+    this.fileOptions = const [],
   });
 
   bool get isCarousel =>
       (mediaSubType == 'carousel' || postItems.length > 1) && postItems.isNotEmpty;
 
   bool get isPhotoOnly =>
-      videoOptions.isEmpty && postItems.length == 1 && postItems.first.isImage;
+      videoOptions.isEmpty &&
+      audioOptions.isEmpty &&
+      fileOptions.isEmpty &&
+      postItems.length == 1 &&
+      postItems.first.isImage;
 
-  bool get isSocialMedia => platform == 'instagram' || platform == 'facebook';
+  bool get isFileOnly =>
+      videoOptions.isEmpty &&
+      audioOptions.isEmpty &&
+      postItems.isEmpty &&
+      fileOptions.isNotEmpty;
+
+  bool get isAudioOnly =>
+      videoOptions.isEmpty &&
+      postItems.isEmpty &&
+      fileOptions.isEmpty &&
+      audioOptions.isNotEmpty;
+
+  bool get isNonYouTubePlatform => platform != 'youtube';
+  bool get isSocialMedia => isNonYouTubePlatform;
 
   AudioTrackOption? get defaultAudioTrack {
     if (audioTracks.isEmpty) return null;
@@ -280,6 +357,7 @@ class AnalyzedVideo {
     final rawAudios = (map['audioOptions'] as List?) ?? const [];
     final rawTracks = (map['audioTracks'] as List?) ?? const [];
     final rawPostItems = (map['postItems'] as List?) ?? const [];
+    final rawFileOptions = (map['fileOptions'] as List?) ?? const [];
     return AnalyzedVideo(
       id: (map['id'] as String?) ?? '',
       platform: (map['platform'] as String?) ?? 'youtube',
@@ -305,6 +383,10 @@ class AnalyzedVideo {
       postItems: rawPostItems
           .whereType<Map<dynamic, dynamic>>()
           .map(PostMediaItem.fromMap)
+          .toList(),
+      fileOptions: rawFileOptions
+          .whereType<Map<dynamic, dynamic>>()
+          .map(FileDownloadOption.fromMap)
           .toList(),
     );
   }

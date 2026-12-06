@@ -61,6 +61,7 @@ data class DownloadTaskSpec(
     val notificationsEnabled: Boolean,
     val audioTrackKey: String = "",
     val isPrivate: Boolean = false,
+    val requestHeadersJson: String = "",
 )
 
 class DownloadForegroundService : Service() {
@@ -94,6 +95,7 @@ class DownloadForegroundService : Service() {
         const val EXTRA_NOTIFICATIONS_ENABLED = "notificationsEnabled"
         const val EXTRA_AUDIO_TRACK_KEY = "audioTrackKey"
         const val EXTRA_IS_PRIVATE = "isPrivate"
+        const val EXTRA_REQUEST_HEADERS_JSON = "requestHeadersJson"
 
         private const val CHANNEL_PROGRESS = "yt_flow_progress"
         private const val CHANNEL_ALERTS = "yt_flow_alerts"
@@ -116,6 +118,7 @@ class DownloadForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        ExtractorService.init(applicationContext)
         createNotificationChannels()
     }
 
@@ -231,13 +234,48 @@ class DownloadForegroundService : Service() {
             // Refresh URLs if empty (e.g., queued from playlist/carousel item!)
             if ((spec.mediaKind == "video" && spec.videoUrl.isBlank()) ||
                 (spec.mediaKind == "image" && spec.videoUrl.isBlank()) ||
+                (spec.mediaKind == "file" && spec.videoUrl.isBlank()) ||
                 (spec.mediaKind == "audio" && spec.audioUrl.isBlank())
             ) {
                 emitStatus(id, "downloading", 0.0, 0L, spec.expectedBytes, 0L, "Resolving media streams...")
                 refreshTaskUrls(spec)
             }
 
-            if (spec.mediaKind == "image") {
+            if (spec.mediaKind == "file") {
+                val ok = downloadWithResume(
+                    spec = spec,
+                    isVideoStream = true,
+                    destFile = videoPart,
+                    isPaused = isPaused,
+                    isCancelled = isCancelled,
+                ) { dl, total, speed ->
+                    val frac = if (total > 0) dl.toDouble() / total else 0.0
+                    emitProgressAndNotify(
+                        spec,
+                        "downloading",
+                        frac.coerceIn(0.0, 0.98),
+                        dl,
+                        maxOf(spec.expectedBytes, total),
+                        speed,
+                        "Downloading ${spec.format} file...",
+                    )
+                }
+                if (!ok) return
+
+                val saved = MediaStorageHelper.saveCompletedFile(
+                    context = this,
+                    sourceFile = videoPart,
+                    title = spec.title,
+                    extension = outputExtension(spec),
+                    mimeType = outputMime(spec),
+                    mediaKind = "file",
+                    locationMode = spec.locationMode,
+                    artist = spec.uploader,
+                    album = spec.title,
+                )
+                cleanupTaskFiles(id)
+                emitCompleted(spec, saved.uriString, saved.displayPath, saved.fileSize)
+            } else if (spec.mediaKind == "image") {
                 val ok = downloadWithResume(
                     spec = spec,
                     isVideoStream = true,
@@ -428,6 +466,53 @@ class DownloadForegroundService : Service() {
                         title = spec.title,
                         extension = outputExtension(spec),
                         mimeType = outputMime(spec),
+                        mediaKind = "video",
+                        locationMode = spec.locationMode,
+                        artist = spec.uploader,
+                        album = spec.title,
+                    )
+                    cleanupTaskFiles(id)
+                    emitCompleted(spec, saved.uriString, saved.displayPath, saved.fileSize)
+                } else if (spec.videoItag == -2 || spec.videoUrl.contains(".m3u8", ignoreCase = true)) {
+                    val hlsHeaders = parseRequestHeaders(spec)
+                    val ok = try {
+                        HlsDownloader.downloadHls(
+                            client = YoutubeDownloaderImpl.instance.mediaClient,
+                            m3u8Url = spec.videoUrl,
+                            headers = hlsHeaders,
+                            destFile = mergedTemp,
+                            isPaused = { isPaused() || (globalWifiOnly && !isOnWifiOrUnmetered()) },
+                            isCancelled = isCancelled,
+                        ) { dl, total, speed ->
+                            val frac = if (total > 0) dl.toDouble() / total else 0.0
+                            emitProgressAndNotify(
+                                spec,
+                                "downloading",
+                                frac.coerceIn(0.0, 0.98),
+                                dl,
+                                maxOf(spec.expectedBytes, total),
+                                speed,
+                                "Downloading HLS stream...",
+                            )
+                        }
+                    } catch (e: InterruptedException) {
+                        if (isCancelled()) throw e
+                        val reason = if (globalWifiOnly && !isOnWifiOrUnmetered()) {
+                            "Waiting for Wi-Fi connection"
+                        } else {
+                            "Paused"
+                        }
+                        emitStatus(id, "paused", 0.0, 0L, spec.expectedBytes, 0L, reason)
+                        false
+                    }
+                    if (!ok) return
+
+                    val saved = MediaStorageHelper.saveCompletedFile(
+                        context = this,
+                        sourceFile = mergedTemp,
+                        title = spec.title,
+                        extension = "mp4",
+                        mimeType = "video/mp4",
                         mediaKind = "video",
                         locationMode = spec.locationMode,
                         artist = spec.uploader,
@@ -626,6 +711,7 @@ class DownloadForegroundService : Service() {
     ): Boolean {
         val wifiBlocked = { globalWifiOnly && !isOnWifiOrUnmetered() }
         val effectivePaused = { isPaused() || wifiBlocked() }
+        val reqHeaders = parseRequestHeaders(spec)
         return try {
             SegmentedDownloader.download(
                 client = YoutubeDownloaderImpl.instance.mediaClient,
@@ -634,6 +720,7 @@ class DownloadForegroundService : Service() {
                 refreshUrl = { refreshTaskUrlsThreadSafe(spec) },
                 isPaused = effectivePaused,
                 isCancelled = isCancelled,
+                requestHeaders = reqHeaders,
                 onProgress = onProgress,
             )
         } catch (e: InterruptedException) {
@@ -960,8 +1047,32 @@ class DownloadForegroundService : Service() {
             caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 
+    private fun parseRequestHeaders(spec: DownloadTaskSpec): Map<String, String> {
+        val out = linkedMapOf<String, String>()
+        if (spec.requestHeadersJson.isNotBlank()) {
+            runCatching {
+                val obj = org.json.JSONObject(spec.requestHeadersJson)
+                val keys = obj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = obj.optString(k)
+                    if (v.isNotBlank()) out[k] = v
+                }
+            }
+        }
+        if (!out.containsKey("Referer") &&
+            spec.pageUrl.startsWith("https://", ignoreCase = true) &&
+            !spec.pageUrl.contains("youtube.com", ignoreCase = true) &&
+            !spec.pageUrl.contains("youtu.be", ignoreCase = true)
+        ) {
+            out["Referer"] = spec.pageUrl
+        }
+        return out
+    }
+
     private fun outputExtension(spec: DownloadTaskSpec): String {
-        return when (spec.format.uppercase()) {
+        val upper = spec.format.trim().uppercase()
+        return when (upper) {
             "MP4" -> "mp4"
             "WEBM" -> "webm"
             "MP3" -> "mp3"
@@ -970,28 +1081,46 @@ class DownloadForegroundService : Service() {
             "JPG", "JPEG" -> "jpg"
             "PNG" -> "png"
             "WEBP" -> "webp"
-            else -> when (spec.mediaKind) {
-                "video" -> "mp4"
-                "image" -> "jpg"
-                else -> "mp3"
+            else -> when {
+                upper.length in 2..6 && upper.all { it.isLetterOrDigit() } -> upper.lowercase()
+                spec.mediaKind == "video" -> "mp4"
+                spec.mediaKind == "image" -> "jpg"
+                spec.mediaKind == "audio" -> "mp3"
+                else -> "bin"
             }
         }
     }
 
     private fun outputMime(spec: DownloadTaskSpec): String {
-        return when (spec.format.uppercase()) {
-            "MP4" -> "video/mp4"
+        val upper = spec.format.trim().uppercase()
+        return when (upper) {
+            "MP4", "M4V" -> "video/mp4"
             "WEBM" -> if (spec.mediaKind == "video") "video/webm" else "audio/webm"
+            "MKV" -> "video/x-matroska"
+            "MOV" -> "video/quicktime"
             "MP3" -> "audio/mpeg"
-            "M4A" -> "audio/mp4"
+            "M4A", "AAC" -> "audio/mp4"
             "OPUS" -> "audio/webm"
+            "OGG" -> "audio/ogg"
+            "WAV" -> "audio/wav"
+            "FLAC" -> "audio/flac"
             "JPG", "JPEG" -> "image/jpeg"
             "PNG" -> "image/png"
             "WEBP" -> "image/webp"
+            "GIF" -> "image/gif"
+            "PDF" -> "application/pdf"
+            "ZIP" -> "application/zip"
+            "RAR" -> "application/vnd.rar"
+            "7Z" -> "application/x-7z-compressed"
+            "APK" -> "application/vnd.android.package-archive"
+            "DOC" -> "application/msword"
+            "DOCX" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            "TXT" -> "text/plain"
             else -> when (spec.mediaKind) {
                 "video" -> "video/mp4"
                 "image" -> "image/jpeg"
-                else -> "audio/mpeg"
+                "audio" -> "audio/mpeg"
+                else -> "application/octet-stream"
             }
         }
     }
@@ -1025,6 +1154,7 @@ class DownloadForegroundService : Service() {
             audioTrackKey = intent.getStringExtra(EXTRA_AUDIO_TRACK_KEY)?.takeIf { it.isNotBlank() }
                 ?: NativePrefsStore.loadTaskAudioTrack(this, id),
             isPrivate = isPrivate,
+            requestHeadersJson = intent.getStringExtra(EXTRA_REQUEST_HEADERS_JSON) ?: "",
         )
     }
 

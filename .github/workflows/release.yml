@@ -126,7 +126,7 @@ jobs:
           else
             gh release create "${TAG}" release-assets/* \
               --title "YT Flow ${TAG}" \
-              --notes "YT Flow ${TAG}: Hide Any Video/Music/Photo to PIN-Locked Private Folder (from History or Phone Storage), Auto-Sync Cleanup when deleted from Gallery/File Manager, and Clean PIN Reset (Security Question & Wipe Reset)."
+              --notes "YT Flow ${TAG}: Universal Link Support (Auto-Fetch on Paste for any website, Direct File & HTML Media Scanner, X/Reddit/Pinterest/Vimeo/Dailymotion/SoundCloud support, HLS .m3u8 Downloader, Background WebView Sniffer, and Built-in In-App Sniffer Browser)."
           fi
 
       - name: Publish In-App Update Manifest (version.json)
@@ -138,7 +138,7 @@ jobs:
           {
             "latestVersion": "${VER_NAME}",
             "versionCode": ${VER_CODE},
-            "changelog": "• Hide Any Media to Private Folder: Move Videos, Audio & Photos from History or import directly from Phone Gallery/Files into PIN-locked storage\n• Auto-Sync Storage Cleanup: Deleting a downloaded file from Gallery or File Manager automatically removes it from YT Flow History\n• Streamlined Vault PIN Reset (Security Question recovery & Wipe Reset)",
+            "changelog": "• Universal Link Support: Paste any website URL to auto-fetch Videos, Audio, Photos & Documents (PDF/ZIP/APK)\n• Popular Platforms & HLS: Added X/Twitter, Reddit, Pinterest, Vimeo, Dailymotion, SoundCloud & .m3u8 HLS downloads\n• Built-in WebView Sniffer & In-App Browser: Capture live streams from JavaScript or login pages directly into Normal or Private Folder",
             "apks": {
               "arm64-v8a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-arm64-v8a-higher-signed.apk",
               "armeabi-v7a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-armeabi-v7a-lower-signed.apk",

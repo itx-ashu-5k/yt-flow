@@ -17,7 +17,7 @@ import '../../widgets/empty_state.dart';
 import '../../widgets/image_preview_dialog.dart';
 import '../../widgets/vault_pin_dialogs.dart';
 
-enum _VaultFilter { all, videos, audio, images }
+enum _VaultFilter { all, videos, audio, images, files }
 
 /// PIN-locked Private Folder storing hidden downloaded Videos, Audio & Photos in sandboxed storage.
 class PrivateFolderScreen extends ConsumerStatefulWidget {
@@ -697,6 +697,7 @@ class _PrivateFolderScreenState extends ConsumerState<PrivateFolderScreen>
     final videoCount = completedPrivate.where((e) => e.isVideo).length;
     final audioCount = completedPrivate.where((e) => e.isAudio).length;
     final imageCount = completedPrivate.where((e) => e.isImage).length;
+    final fileCount = completedPrivate.where((e) => e.isDocument).length;
     final totalBytes =
         completedPrivate.fold<int>(0, (sum, e) => sum + e.totalBytes);
 
@@ -704,6 +705,7 @@ class _PrivateFolderScreenState extends ConsumerState<PrivateFolderScreen>
       if (_filter == _VaultFilter.videos && !item.isVideo) return false;
       if (_filter == _VaultFilter.audio && !item.isAudio) return false;
       if (_filter == _VaultFilter.images && !item.isImage) return false;
+      if (_filter == _VaultFilter.files && !item.isDocument) return false;
       if (_searchQuery.trim().isNotEmpty) {
         final q = _searchQuery.trim().toLowerCase();
         return item.title.toLowerCase().contains(q) ||
@@ -849,6 +851,13 @@ class _PrivateFolderScreenState extends ConsumerState<PrivateFolderScreen>
                       onSelected: (_) =>
                           setState(() => _filter = _VaultFilter.images),
                     ),
+                    const SizedBox(width: 8),
+                    ChoiceChip(
+                      label: Text('Files ($fileCount)'),
+                      selected: _filter == _VaultFilter.files,
+                      onSelected: (_) =>
+                          setState(() => _filter = _VaultFilter.files),
+                    ),
                   ],
                 ),
               ),
@@ -881,6 +890,20 @@ class _PrivateFolderScreenState extends ConsumerState<PrivateFolderScreen>
                     return DownloadItemTile(
                       item: item,
                       onOpen: () async {
+                        if (item.isDocument) {
+                          final opened = await NativeBridge.instance
+                              .openFile(item.savedUri, item.mimeType);
+                          if (!opened && context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'No app found to open this private file.',
+                                ),
+                              ),
+                            );
+                          }
+                          return;
+                        }
                         if (item.isImage) {
                           await showDownloadedImagePreview(context, ref, item);
                           return;

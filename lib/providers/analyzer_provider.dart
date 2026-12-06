@@ -89,7 +89,7 @@ class AnalyzerNotifier extends Notifier<AnalyzerState> {
     final trimmed = rawInput.trim();
     if (trimmed.isEmpty) {
       state = state.copyWith(
-        errorMessage: 'Paste a YouTube, Instagram, or Facebook link — or enter a search query.',
+        errorMessage: 'Paste any website link — or enter a YouTube search query.',
       );
       return;
     }

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +17,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
   StreamSubscription<Map<dynamic, dynamic>>? _sub;
   final Map<String, int> _lastDbWriteMs = {};
   final Map<String, String> _audioTrackKeys = {};
+  final Map<String, Map<String, String>> _requestHeadersByTask = {};
 
   @override
   List<DownloadItem> build() {
@@ -214,6 +216,9 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     if (hasCustomTrack) {
       _audioTrackKeys[id] = audioTrack.trackKey;
     }
+    if (option.requestHeaders.isNotEmpty) {
+      _requestHeadersByTask[id] = option.requestHeaders;
+    }
 
     final item = DownloadItem(
       id: id,
@@ -230,7 +235,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
       audioUrl: chosenAudioUrl,
       needsMuxing: option.needsMuxing,
       needsTranscode: false,
-      videoItag: option.videoItag,
+      videoItag: option.isHls ? -2 : option.videoItag,
       audioItag: chosenAudioItag,
       status: DownloadStatus.queued,
       progress: 0.0,
@@ -283,6 +288,9 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     if (hasCustomTrack) {
       _audioTrackKeys[id] = audioTrack.trackKey;
     }
+    if (option.requestHeaders.isNotEmpty) {
+      _requestHeadersByTask[id] = option.requestHeaders;
+    }
 
     final mime = switch (option.format.toUpperCase()) {
       'MP3' => 'audio/mpeg',
@@ -315,6 +323,55 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
       savedUri: '',
       displayPath: '',
       mimeType: mime,
+      errorMessage: '',
+      createdAtMs: now,
+      updatedAtMs: now,
+      isPrivate: isPrivate,
+    );
+
+    await _persistAndDispatch(item, isResume: false);
+    return item;
+  }
+
+  /// Enqueues any direct document, archive, APK, or generic web file.
+  Future<DownloadItem> enqueueFile(
+    AnalyzedVideo post,
+    FileDownloadOption fileOpt, {
+    bool isPrivate = false,
+  }) async {
+    await NativeBridge.instance.requestPermissions();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final id = _uuid.v4();
+    if (fileOpt.requestHeaders.isNotEmpty) {
+      _requestHeadersByTask[id] = fileOpt.requestHeaders;
+    }
+
+    final item = DownloadItem(
+      id: id,
+      title: fileOpt.title.isNotEmpty ? fileOpt.title : post.title,
+      uploader: post.uploader,
+      pageUrl: post.url,
+      thumbnailUrl: post.thumbnailUrl,
+      mediaKind: 'file',
+      format: fileOpt.format.toUpperCase(),
+      qualityLabel: '${fileOpt.format.toUpperCase()} File',
+      resolution: 0,
+      bitrateKbps: 0,
+      videoUrl: fileOpt.url,
+      audioUrl: '',
+      needsMuxing: false,
+      needsTranscode: false,
+      videoItag: -1,
+      audioItag: -1,
+      status: DownloadStatus.queued,
+      progress: 0.0,
+      downloadedBytes: 0,
+      totalBytes: fileOpt.estimatedBytes,
+      speedBps: 0,
+      phaseText: isPrivate ? 'Queued (Private)...' : 'Queued...',
+      savedUri: '',
+      displayPath: '',
+      mimeType: fileOpt.mimeType,
       errorMessage: '',
       createdAtMs: now,
       updatedAtMs: now,
@@ -716,9 +773,10 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     } else {
       state = [item, ...state];
     }
-    await DatabaseService.instance.upsertDownload(item);
+    await persistDownloadRecord(item);
 
     final settings = ref.read(settingsProvider);
+    final reqHeaders = _requestHeadersByTask[item.id];
     final payload = <String, dynamic>{
       'id': item.id,
       'title': item.title,
@@ -743,6 +801,8 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
       'notificationsEnabled': settings.notificationsEnabled,
       'audioTrackKey': _audioTrackKeys[item.id] ?? '',
       'isPrivate': item.isPrivate,
+      'requestHeadersJson':
+          (reqHeaders != null && reqHeaders.isNotEmpty) ? jsonEncode(reqHeaders) : '',
     };
 
     if (isResume) {

@@ -62,6 +62,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        ExtractorService.init(applicationContext)
         if (intent?.getBooleanExtra("openProScreen", false) == true) {
             pendingOpenPro = true
         }
@@ -226,6 +227,16 @@ class MainActivity : FlutterActivity() {
                     )
                 }
                 startService(intent)
+                result.success(true)
+            }
+            "openInAppBrowser" -> {
+                val initialUrl = call.argument<String>("url") ?: ""
+                val intent = Intent(this, SnifferBrowserActivity::class.java).apply {
+                    if (initialUrl.isNotBlank()) {
+                        putExtra(SnifferBrowserActivity.EXTRA_INITIAL_URL, initialUrl)
+                    }
+                }
+                startActivity(intent)
                 result.success(true)
             }
             "openExternalUrl" -> {
@@ -797,6 +808,10 @@ class MainActivity : FlutterActivity() {
             putExtra(
                 DownloadForegroundService.EXTRA_IS_PRIVATE,
                 call.argument<Boolean>("isPrivate") ?: false,
+            )
+            putExtra(
+                DownloadForegroundService.EXTRA_REQUEST_HEADERS_JSON,
+                call.argument<String>("requestHeadersJson") ?: "",
             )
         }
     }

@@ -206,14 +206,20 @@ class DownloadItemTile extends StatelessWidget {
                     TextButton.icon(
                       onPressed: onOpen,
                       icon: Icon(
-                        item.isImage
-                            ? Icons.image_rounded
-                            : (item.isAudio
-                                ? Icons.music_note_rounded
-                                : Icons.play_circle_outline_rounded),
+                        item.isDocument
+                            ? Icons.description_rounded
+                            : (item.isImage
+                                ? Icons.image_rounded
+                                : (item.isAudio
+                                    ? Icons.music_note_rounded
+                                    : Icons.play_circle_outline_rounded)),
                         size: 17,
                       ),
-                      label: Text(item.isImage ? 'View' : 'Play'),
+                      label: Text(
+                        item.isDocument
+                            ? 'Open'
+                            : (item.isImage ? 'View' : 'Play'),
+                      ),
                     ),
                     if (onUnhide != null)
                       TextButton.icon(
@@ -297,21 +303,25 @@ class _ThumbnailBox extends StatelessWidget {
                 item.thumbnailUrl,
                 fit: BoxFit.cover,
                 errorBuilder: (_, _, _) => Icon(
-                  item.isImage
-                      ? Icons.image_rounded
-                      : (item.isVideo
-                          ? Icons.movie_rounded
-                          : Icons.music_note_rounded),
+                  item.isDocument
+                      ? Icons.description_rounded
+                      : (item.isImage
+                          ? Icons.image_rounded
+                          : (item.isVideo
+                              ? Icons.movie_rounded
+                              : Icons.music_note_rounded)),
                   color: c.muted,
                 ),
               )
             else
               Icon(
-                item.isImage
-                    ? Icons.image_rounded
-                    : (item.isVideo
-                        ? Icons.movie_rounded
-                        : Icons.music_note_rounded),
+                item.isDocument
+                    ? Icons.description_rounded
+                    : (item.isImage
+                        ? Icons.image_rounded
+                        : (item.isVideo
+                            ? Icons.movie_rounded
+                            : Icons.music_note_rounded)),
                 color: c.muted,
               ),
             Positioned(
@@ -324,11 +334,13 @@ class _ThumbnailBox extends StatelessWidget {
                   borderRadius: BorderRadius.circular(5),
                 ),
                 child: Icon(
-                  item.isImage
-                      ? Icons.photo_camera_rounded
-                      : (item.isVideo
-                          ? Icons.videocam_rounded
-                          : Icons.headphones_rounded),
+                  item.isDocument
+                      ? Icons.insert_drive_file_rounded
+                      : (item.isImage
+                          ? Icons.photo_camera_rounded
+                          : (item.isVideo
+                              ? Icons.videocam_rounded
+                              : Icons.headphones_rounded)),
                   size: 12,
                   color: Colors.white,
                 ),

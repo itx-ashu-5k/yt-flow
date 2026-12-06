@@ -132,8 +132,8 @@ class _MainShellState extends ConsumerState<MainShell>
         return;
       }
 
-      if (settings.autoDetectClipboard && Formatters.looksLikeSupportedUrl(text)) {
-        final extracted = Formatters.extractSupportedUrl(text);
+      if (settings.autoDetectClipboard && Formatters.looksLikeAnyUrl(text)) {
+        final extracted = Formatters.extractAnyUrl(text);
         final activeUrl = ref.read(analyzerProvider).activeVideo?.url;
         if (activeUrl != extracted) {
           ref.read(analyzerProvider.notifier).setClipboardCandidate(extracted);

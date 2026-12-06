@@ -13,6 +13,7 @@ import '../../providers/navigation_provider.dart';
 import '../../providers/private_vault_provider.dart';
 import '../../providers/pro_provider.dart';
 import '../../providers/settings_provider.dart';
+import '../../services/native_bridge.dart';
 import '../../widgets/delete_download_dialog.dart';
 import '../../widgets/download_item_tile.dart';
 import '../../widgets/duplicate_dialog.dart';
@@ -46,7 +47,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void _syncDefaults(AnalyzedVideo video) {
     if (_lastVideoUrl == video.url) return;
     _lastVideoUrl = video.url;
-    _selectedKind = 'video';
+    _selectedKind =
+        (video.videoOptions.isEmpty && video.audioOptions.isNotEmpty)
+            ? 'audio'
+            : 'video';
     _saveToPrivateFolder = false;
     _selectedSlideIndices
       ..clear()
@@ -250,6 +254,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 onAnalyze: (input) {
                   _lastVideoUrl = null;
                   ref.read(analyzerProvider.notifier).analyze(input);
+                },
+                onOpenBrowser: () {
+                  final txt = analyzer.inputText.trim();
+                  final target = Formatters.looksLikeAnyUrl(txt)
+                      ? Formatters.extractAnyUrl(txt)
+                      : null;
+                  NativeBridge.instance.openInAppBrowser(url: target);
                 },
               ),
               if (analyzer.isLoading) ...[
@@ -605,25 +616,34 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ],
             ),
             const SizedBox(height: 14),
-            if (video.isPhotoOnly) ...[
+            if (video.isFileOnly) ...[
+              _buildDirectFilesSection(context, video),
+            ] else if (video.isPhotoOnly) ...[
               _buildSinglePhotoSection(context, video, video.postItems.first),
             ] else if (video.isCarousel) ...[
               _buildCarouselSection(context, video),
             ] else ...[
               SegmentedButton<String>(
-                segments: const [
-                  ButtonSegment(
-                    value: 'video',
-                    icon: Icon(Icons.videocam_rounded, size: 18),
-                    label: Text('Video'),
-                  ),
-                  ButtonSegment(
-                    value: 'audio',
-                    icon: Icon(Icons.music_note_rounded, size: 18),
-                    label: Text('Audio'),
-                  ),
+                segments: [
+                  if (video.videoOptions.isNotEmpty)
+                    const ButtonSegment(
+                      value: 'video',
+                      icon: Icon(Icons.videocam_rounded, size: 18),
+                      label: Text('Video'),
+                    ),
+                  if (video.audioOptions.isNotEmpty || !video.isNonYouTubePlatform)
+                    const ButtonSegment(
+                      value: 'audio',
+                      icon: Icon(Icons.music_note_rounded, size: 18),
+                      label: Text('Audio'),
+                    ),
                 ],
-                selected: {_selectedKind},
+                selected: {
+                  if (_selectedKind == 'video' && video.videoOptions.isEmpty && video.audioOptions.isNotEmpty)
+                    'audio'
+                  else
+                    _selectedKind,
+                },
                 onSelectionChanged: (set) {
                   setState(() => _selectedKind = set.first);
                 },
@@ -855,10 +875,97 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           : 'Download ${selectedAudioOpt.format} (${selectedAudioOpt.qualityLabel})$trackSuffix'),
                 ),
               ),
+              if (video.fileOptions.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                _buildDirectFilesSection(context, video),
+              ],
             ],
           ],
         ),
       ),
+    );
+  }
+
+  Future<void> _startFileDownload(
+    AnalyzedVideo post,
+    FileDownloadOption fileOpt,
+  ) async {
+    final isPrivate =
+        _saveToPrivateFolder && ref.read(privateVaultProvider).hasPin;
+    final proceed = await confirmDuplicateIfAny(
+      context,
+      ref,
+      pageUrl: post.url,
+      mediaKind: 'file',
+      qualityLabel: '${fileOpt.format.toUpperCase()} File',
+      format: fileOpt.format.toUpperCase(),
+      isPrivate: isPrivate,
+    );
+    if (!proceed || !mounted) return;
+    await ref
+        .read(downloadsProvider.notifier)
+        .enqueueFile(post, fileOpt, isPrivate: isPrivate);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            isPrivate
+                ? 'Saving file privately into Private Folder...'
+                : 'File download started in background',
+          ),
+        ),
+      );
+    }
+  }
+
+  Widget _buildDirectFilesSection(BuildContext context, AnalyzedVideo post) {
+    final c = context.ytColors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!post.isFileOnly)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              'Attached Downloadable Files',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: c.ink,
+              ),
+            ),
+          ),
+        if (post.isFileOnly)
+          PrivateDownloadToggle(
+            value: _saveToPrivateFolder,
+            onChanged: (v) => setState(() => _saveToPrivateFolder = v),
+            margin: const EdgeInsets.only(bottom: 12),
+          ),
+        ...post.fileOptions.map((fileOpt) {
+          final sizeLabel = fileOpt.estimatedBytes > 0
+              ? Formatters.bytes(fileOpt.estimatedBytes)
+              : fileOpt.format.toUpperCase();
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                _StreamSummaryBox(
+                  title: fileOpt.fileName,
+                  subtitle: 'Saves into Download/YT Flow/Files • ${fileOpt.format}',
+                  sizeText: sizeLabel,
+                ),
+                const SizedBox(height: 10),
+                FilledButton.icon(
+                  onPressed: () => _startFileDownload(post, fileOpt),
+                  icon: const Icon(Icons.download_rounded, size: 19),
+                  label: Text('Download ${fileOpt.format} File'),
+                ),
+              ],
+            ),
+          );
+        }),
+      ],
     );
   }
 
@@ -1110,7 +1217,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             icon: Icons.download_done_rounded,
             title: 'No Downloads Yet',
             subtitle:
-                'Paste a YouTube, Instagram, or Facebook link above — or tap Share -> YT Flow inside those apps.',
+                'Paste any website link above, use the In-App Sniffer Browser, or tap Share -> YT Flow inside other apps.',
           )
         else
           ListView.separated(
@@ -1123,6 +1230,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               return DownloadItemTile(
                 item: item,
                 onOpen: () async {
+                  if (item.isDocument) {
+                    final opened = await NativeBridge.instance
+                        .openFile(item.savedUri, item.mimeType);
+                    if (!opened && context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'No app found to open this file, or file was moved.',
+                          ),
+                        ),
+                      );
+                    }
+                    return;
+                  }
                   if (item.isImage) {
                     await showDownloadedImagePreview(context, ref, item);
                     return;
