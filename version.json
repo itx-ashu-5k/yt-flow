@@ -1,11 +1,11 @@
 {
-  "latestVersion": "1.9.8",
-  "versionCode": 5021,
-  "changelog": "• Video Player Keep-Screen-Awake Fix: Phone display stays on automatically while watching videos and resumes normal sleep on pause/completion\n• Universal Link Support: Paste any website URL to auto-fetch Videos, Audio, Photos & Documents (PDF/ZIP/APK)\n• Popular Platforms, HLS & In-App Browser: X/Twitter, Reddit, Pinterest, Vimeo, Dailymotion, SoundCloud & WebView Media Sniffer",
+  "latestVersion": "1.9.9",
+  "versionCode": 5022,
+  "changelog": "• YouTube Community Posts Support: Share or paste YouTube Photo & Multi-Photo Carousel posts cleanly (fixes link extraction error)\n• Video Player Keep-Screen-Awake Fix: Phone display stays on automatically while watching videos\n• Focused & Lean YT/IG/FB Engine: Removed Browser/Generic Website bloat to keep the APK fast and clean",
   "apks": {
-    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.8/YT-Flow-v1.9.8-arm64-v8a-higher-signed.apk",
-    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.8/YT-Flow-v1.9.8-armeabi-v7a-lower-signed.apk",
-    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.8/YT-Flow-v1.9.8-x86_64-signed.apk",
-    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.8/YT-Flow-v1.9.8-universal-signed.apk"
+    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.9/YT-Flow-v1.9.9-arm64-v8a-higher-signed.apk",
+    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.9/YT-Flow-v1.9.9-armeabi-v7a-lower-signed.apk",
+    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.9/YT-Flow-v1.9.9-x86_64-signed.apk",
+    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.9/YT-Flow-v1.9.9-universal-signed.apk"
   }
 }
