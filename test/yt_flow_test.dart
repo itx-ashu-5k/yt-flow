@@ -1448,7 +1448,7 @@ void main() {
             sharedPreferencesProvider.overrideWithValue(prefs),
             downloadsProvider.overrideWith(_FakeDownloadsNotifier.new),
           ],
-          child: const YtFlowApp(homeOverride: SettingsScreen()),
+          child: const YtFlowApp(homeOverride: Scaffold(body: SettingsScreen())),
         ),
       );
       await tester.pumpAndSettle();
