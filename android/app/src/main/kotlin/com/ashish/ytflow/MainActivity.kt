@@ -218,6 +218,7 @@ class MainActivity : FlutterActivity() {
             "updateServicePrefs" -> {
                 val wifiOnly = call.argument<Boolean>("wifiOnly") ?: false
                 val notificationsEnabled = call.argument<Boolean>("notificationsEnabled") ?: true
+                val maxConcurrent = call.argument<Int>("maxConcurrentDownloads") ?: 3
                 NativePrefsStore.save(
                     context = this,
                     defaultVideoRes = call.argument<Int>("defaultVideoRes") ?: 720,
@@ -227,6 +228,7 @@ class MainActivity : FlutterActivity() {
                     locationMode = call.argument<String>("locationMode") ?: "downloads",
                     wifiOnly = wifiOnly,
                     notificationsEnabled = notificationsEnabled,
+                    maxConcurrentDownloads = maxConcurrent,
                 )
                 val intent = Intent(this, DownloadForegroundService::class.java).apply {
                     action = DownloadForegroundService.ACTION_UPDATE_PREFS
@@ -235,6 +237,7 @@ class MainActivity : FlutterActivity() {
                         DownloadForegroundService.EXTRA_NOTIFICATIONS_ENABLED,
                         notificationsEnabled,
                     )
+                    putExtra(DownloadForegroundService.EXTRA_MAX_CONCURRENT, maxConcurrent)
                 }
                 startService(intent)
                 result.success(true)
@@ -808,6 +811,10 @@ class MainActivity : FlutterActivity() {
             putExtra(
                 DownloadForegroundService.EXTRA_IS_PRIVATE,
                 call.argument<Boolean>("isPrivate") ?: false,
+            )
+            putExtra(
+                DownloadForegroundService.EXTRA_MAX_CONCURRENT,
+                call.argument<Int>("maxConcurrentDownloads") ?: 3,
             )
         }
     }

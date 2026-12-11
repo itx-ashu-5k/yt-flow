@@ -48,6 +48,7 @@ class AppSettings {
   final int ignoredUpdateVersionCode;
   final String referralCode;
   final String referredByCode;
+  final int maxConcurrentDownloads;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
@@ -63,7 +64,12 @@ class AppSettings {
     this.ignoredUpdateVersionCode = 0,
     this.referralCode = '',
     this.referredByCode = '',
+    this.maxConcurrentDownloads = 3,
   });
+
+  String get concurrentDownloadsLabel => maxConcurrentDownloads <= 0
+      ? 'Unlimited (All at once)'
+      : '$maxConcurrentDownloads ${maxConcurrentDownloads == 1 ? 'file' : 'files'} at once';
 
   AppSettings copyWith({
     ThemeMode? themeMode,
@@ -79,6 +85,7 @@ class AppSettings {
     int? ignoredUpdateVersionCode,
     String? referralCode,
     String? referredByCode,
+    int? maxConcurrentDownloads,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -95,6 +102,8 @@ class AppSettings {
           ignoredUpdateVersionCode ?? this.ignoredUpdateVersionCode,
       referralCode: referralCode ?? this.referralCode,
       referredByCode: referredByCode ?? this.referredByCode,
+      maxConcurrentDownloads:
+          maxConcurrentDownloads ?? this.maxConcurrentDownloads,
     );
   }
 }

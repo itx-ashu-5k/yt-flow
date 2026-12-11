@@ -27,6 +27,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
   static const _kIgnoredUpdateCode = 'ytf_ignored_update_code';
   static const _kReferralCode = 'ytf_referral_code';
   static const _kReferredByCode = 'ytf_referred_by_code';
+  static const _kMaxConcurrent = 'ytf_max_concurrent_downloads';
 
   static String generateRandomReferralCode() {
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -68,6 +69,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       referredByCode: AppConstants.normalizeReferralCode(
         _prefs.getString(_kReferredByCode) ?? '',
       ),
+      maxConcurrentDownloads: _prefs.getInt(_kMaxConcurrent) ?? 3,
     );
     Future.microtask(() async {
       if (storedRef.isEmpty) {
@@ -160,6 +162,13 @@ class SettingsNotifier extends Notifier<AppSettings> {
     await _prefs.setString(_kReferredByCode, norm);
   }
 
+  Future<void> setMaxConcurrentDownloads(int count) async {
+    final normalized = count <= 0 ? 0 : count.clamp(1, 32);
+    state = state.copyWith(maxConcurrentDownloads: normalized);
+    await _prefs.setInt(_kMaxConcurrent, normalized);
+    await _syncServicePrefs(state);
+  }
+
   Future<void> _syncServicePrefs(AppSettings s) async {
     try {
       await NativeBridge.instance.updateServicePrefs(
@@ -170,6 +179,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
         locationMode: s.downloadLocation.key,
         wifiOnly: s.wifiOnly,
         notificationsEnabled: s.notificationsEnabled,
+        maxConcurrentDownloads: s.maxConcurrentDownloads,
       );
     } catch (_) {
       // Ignore in widget tests

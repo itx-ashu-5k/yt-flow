@@ -91,6 +91,7 @@ object Mp3Transcoder {
             val bufferInfo = MediaCodec.BufferInfo()
             var inputDone = false
             var outputDone = false
+            var pcmScratch = ShortArray(8192)
             var mp3Scratch = ByteArray(32768)
             var lastReportedPct = -1
 
@@ -100,7 +101,7 @@ object Mp3Transcoder {
                 }
 
                 if (!inputDone) {
-                    val inIdx = codec.dequeueInputBuffer(10_000)
+                    val inIdx = codec.dequeueInputBuffer(2_000)
                     if (inIdx >= 0) {
                         val inBuf = codec.getInputBuffer(inIdx)
                         if (inBuf != null) {
@@ -123,9 +124,12 @@ object Mp3Transcoder {
                     }
                 }
 
-                val outIdx = codec.dequeueOutputBuffer(bufferInfo, 10_000)
-                when {
-                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                while (!outputDone) {
+                    if (isCancelled()) {
+                        throw InterruptedException("Cancelled")
+                    }
+                    val outIdx = codec.dequeueOutputBuffer(bufferInfo, 2_000)
+                    if (outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                         val newFmt = codec.outputFormat
                         if (newFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                             sampleRate = newFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
@@ -133,52 +137,57 @@ object Mp3Transcoder {
                         if (newFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
                             channelCount = newFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                         }
+                        continue
                     }
-                    outIdx >= 0 -> {
-                        val outBuf = codec.getOutputBuffer(outIdx)
-                        if (outBuf != null && bufferInfo.size > 0) {
-                            ensureLameInitialized()
-                            outBuf.position(bufferInfo.offset)
-                            outBuf.limit(bufferInfo.offset + bufferInfo.size)
-                            val shortBuf = outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                            val totalShorts = shortBuf.remaining()
-                            val pcm = ShortArray(totalShorts)
-                            shortBuf.get(pcm)
+                    if (outIdx < 0) {
+                        break
+                    }
 
-                            val ch = channelCount.coerceIn(1, 2)
-                            val samplesPerCh = totalShorts / ch
-                            if (samplesPerCh > 0) {
-                                val neededOut = max(16384, (samplesPerCh * 1.25 + 7200).toInt())
-                                if (mp3Scratch.size < neededOut) {
-                                    mp3Scratch = ByteArray(neededOut)
-                                }
-                                val encoded = lame.nativeEncodeBuffer(
-                                    lameHandle,
-                                    pcm,
-                                    samplesPerCh,
-                                    ch,
-                                    mp3Scratch,
-                                )
-                                if (encoded > 0) {
-                                    outStream.write(mp3Scratch, 0, encoded)
-                                }
+                    val outBuf = codec.getOutputBuffer(outIdx)
+                    if (outBuf != null && bufferInfo.size > 0) {
+                        ensureLameInitialized()
+                        outBuf.position(bufferInfo.offset)
+                        outBuf.limit(bufferInfo.offset + bufferInfo.size)
+                        val shortBuf = outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+                        val totalShorts = shortBuf.remaining()
+                        if (pcmScratch.size < totalShorts) {
+                            pcmScratch = ShortArray(totalShorts)
+                        }
+                        shortBuf.get(pcmScratch, 0, totalShorts)
+
+                        val ch = channelCount.coerceIn(1, 2)
+                        val samplesPerCh = totalShorts / ch
+                        if (samplesPerCh > 0) {
+                            val neededOut = max(16384, (samplesPerCh * 1.25 + 7200).toInt())
+                            if (mp3Scratch.size < neededOut) {
+                                mp3Scratch = ByteArray(neededOut)
+                            }
+                            val encoded = lame.nativeEncodeBuffer(
+                                lameHandle,
+                                pcmScratch,
+                                samplesPerCh,
+                                ch,
+                                mp3Scratch,
+                            )
+                            if (encoded > 0) {
+                                outStream.write(mp3Scratch, 0, encoded)
                             }
                         }
-                        codec.releaseOutputBuffer(outIdx, false)
+                    }
+                    codec.releaseOutputBuffer(outIdx, false)
 
-                        if (durationUs > 1L && bufferInfo.presentationTimeUs >= 0) {
-                            val pct = ((bufferInfo.presentationTimeUs.toDouble() / durationUs) * 100.0)
-                                .toInt()
-                                .coerceIn(0, 99)
-                            if (pct > lastReportedPct) {
-                                lastReportedPct = pct
-                                onProgress(pct / 100.0)
-                            }
+                    if (durationUs > 1L && bufferInfo.presentationTimeUs >= 0) {
+                        val pct = ((bufferInfo.presentationTimeUs.toDouble() / durationUs) * 100.0)
+                            .toInt()
+                            .coerceIn(0, 99)
+                        if (pct > lastReportedPct) {
+                            lastReportedPct = pct
+                            onProgress(pct / 100.0)
                         }
+                    }
 
-                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                            outputDone = true
-                        }
+                    if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        outputDone = true
                     }
                 }
             }

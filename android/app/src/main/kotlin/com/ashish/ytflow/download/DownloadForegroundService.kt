@@ -29,10 +29,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
+import okhttp3.Call
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -61,6 +62,7 @@ data class DownloadTaskSpec(
     val notificationsEnabled: Boolean,
     val audioTrackKey: String = "",
     val isPrivate: Boolean = false,
+    val maxConcurrentDownloads: Int = 3,
 )
 
 class DownloadForegroundService : Service() {
@@ -94,16 +96,23 @@ class DownloadForegroundService : Service() {
         const val EXTRA_NOTIFICATIONS_ENABLED = "notificationsEnabled"
         const val EXTRA_AUDIO_TRACK_KEY = "audioTrackKey"
         const val EXTRA_IS_PRIVATE = "isPrivate"
+        const val EXTRA_MAX_CONCURRENT = "maxConcurrentDownloads"
 
         private const val CHANNEL_PROGRESS = "yt_flow_progress"
         private const val CHANNEL_ALERTS = "yt_flow_alerts"
         private const val FG_NOTIFICATION_ID = 4101
+
+        fun effectiveConcurrencyLimit(configured: Int): Int {
+            return if (configured <= 0) 64 else configured.coerceIn(1, 32)
+        }
     }
 
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val queueSemaphore = Semaphore(2)
+    private val slotLock = Any()
+    private val activeDownloadSlots = ConcurrentHashMap.newKeySet<String>()
     private val tasks = ConcurrentHashMap<String, DownloadTaskSpec>()
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val activeCallsByTask = ConcurrentHashMap<String, MutableSet<Call>>()
     private val pauseFlags = ConcurrentHashMap<String, AtomicBoolean>()
     private val cancelFlags = ConcurrentHashMap<String, AtomicBoolean>()
     private val refreshTimestamps = ConcurrentHashMap<String, Long>()
@@ -114,8 +123,15 @@ class DownloadForegroundService : Service() {
     @Volatile
     private var globalNotificationsEnabled = true
 
+    @Volatile
+    private var globalMaxConcurrent = 3
+
     override fun onCreate() {
         super.onCreate()
+        val storedPrefs = NativePrefsStore.load(this)
+        globalWifiOnly = storedPrefs.wifiOnly
+        globalNotificationsEnabled = storedPrefs.notificationsEnabled
+        globalMaxConcurrent = storedPrefs.maxConcurrentDownloads
         createNotificationChannels()
     }
 
@@ -129,6 +145,7 @@ class DownloadForegroundService : Service() {
                 val spec = parseSpec(intent) ?: return START_NOT_STICKY
                 globalWifiOnly = spec.wifiOnly
                 globalNotificationsEnabled = spec.notificationsEnabled
+                globalMaxConcurrent = spec.maxConcurrentDownloads
                 NativePrefsStore.saveTaskAudioTrack(this, spec.id, spec.audioTrackKey)
                 tasks[spec.id] = spec
                 pauseFlags[spec.id] = AtomicBoolean(false)
@@ -143,6 +160,15 @@ class DownloadForegroundService : Service() {
             ACTION_PAUSE -> {
                 val id = intent.getStringExtra(EXTRA_ID) ?: return START_NOT_STICKY
                 pauseFlags.getOrPut(id) { AtomicBoolean(false) }.set(true)
+                cancelCallsForTask(id)
+                // If queued waiting for a concurrency slot (or service had no live job), pause immediately.
+                if (activeJobs[id]?.isActive != true || !activeDownloadSlots.contains(id)) {
+                    activeJobs[id]?.cancel()
+                    val savedSoFar = getExistingPartBytes(id)
+                    val total = maxOf(tasks[id]?.expectedBytes ?: 0L, savedSoFar)
+                    val frac = if (total > 0L) (savedSoFar.toDouble() / total).coerceIn(0.0, 0.99) else 0.0
+                    emitStatus(id, "paused", frac, savedSoFar, total, 0L, "Paused")
+                }
             }
             ACTION_RESUME -> {
                 val spec = parseSpec(intent)
@@ -153,6 +179,9 @@ class DownloadForegroundService : Service() {
                         EXTRA_NOTIFICATIONS_ENABLED,
                         globalNotificationsEnabled,
                     )
+                    if (intent.hasExtra(EXTRA_MAX_CONCURRENT)) {
+                        globalMaxConcurrent = intent.getIntExtra(EXTRA_MAX_CONCURRENT, globalMaxConcurrent)
+                    }
                     pauseFlags.getOrPut(existing.id) { AtomicBoolean(false) }.set(false)
                     cancelFlags.getOrPut(existing.id) { AtomicBoolean(false) }.set(false)
                     ensureForeground(notificationTitle(existing), 0, "Resuming...")
@@ -162,7 +191,9 @@ class DownloadForegroundService : Service() {
             ACTION_CANCEL -> {
                 val id = intent.getStringExtra(EXTRA_ID) ?: return START_NOT_STICKY
                 cancelFlags.getOrPut(id) { AtomicBoolean(false) }.set(true)
-                if (activeJobs[id]?.isActive != true) {
+                cancelCallsForTask(id)
+                if (activeJobs[id]?.isActive != true || !activeDownloadSlots.contains(id)) {
+                    activeJobs[id]?.cancel()
                     cleanupTaskFiles(id)
                     tasks.remove(id)
                     emitStatus(id, "cancelled", 0.0, 0L, 0L, 0L, "Cancelled")
@@ -175,6 +206,9 @@ class DownloadForegroundService : Service() {
                     EXTRA_NOTIFICATIONS_ENABLED,
                     globalNotificationsEnabled,
                 )
+                if (intent.hasExtra(EXTRA_MAX_CONCURRENT)) {
+                    globalMaxConcurrent = intent.getIntExtra(EXTRA_MAX_CONCURRENT, globalMaxConcurrent)
+                }
             }
         }
         return START_NOT_STICKY
@@ -185,14 +219,72 @@ class DownloadForegroundService : Service() {
         super.onDestroy()
     }
 
-    private fun startTaskJob(spec: DownloadTaskSpec) {
-        if (activeJobs[spec.id]?.isActive == true) return
-        val job = serviceScope.launch {
-            queueSemaphore.withPermit {
-                runTask(spec)
+    private fun cancelCallsForTask(id: String) {
+        activeCallsByTask[id]?.toList()?.forEach { call ->
+            runCatching { call.cancel() }
+        }
+    }
+
+    private suspend fun acquireDownloadSlot(
+        id: String,
+        isPaused: () -> Boolean,
+        isCancelled: () -> Boolean,
+    ): Boolean {
+        while (true) {
+            if (isCancelled() || isPaused()) {
+                return false
             }
-            activeJobs.remove(spec.id)
-            checkStopSelf()
+            synchronized(slotLock) {
+                val limit = effectiveConcurrencyLimit(globalMaxConcurrent)
+                if (activeDownloadSlots.size < limit || activeDownloadSlots.contains(id)) {
+                    activeDownloadSlots.add(id)
+                    return true
+                }
+            }
+            delay(120L)
+        }
+    }
+
+    private fun releaseDownloadSlot(id: String) {
+        synchronized(slotLock) {
+            activeDownloadSlots.remove(id)
+        }
+    }
+
+    private fun startTaskJob(spec: DownloadTaskSpec) {
+        val prevJob = activeJobs[spec.id]
+        val job = serviceScope.launch {
+            if (prevJob != null && prevJob.isActive) {
+                cancelCallsForTask(spec.id)
+                runCatching { prevJob.join() }
+            }
+            var acquired = false
+            try {
+                acquired = acquireDownloadSlot(
+                    id = spec.id,
+                    isPaused = { pauseFlags[spec.id]?.get() == true },
+                    isCancelled = { cancelFlags[spec.id]?.get() == true },
+                )
+                if (acquired) {
+                    runTask(spec)
+                } else if (cancelFlags[spec.id]?.get() == true) {
+                    cleanupTaskFiles(spec.id)
+                    emitStatus(spec.id, "cancelled", 0.0, 0L, spec.expectedBytes, 0L, "Cancelled")
+                } else if (pauseFlags[spec.id]?.get() == true) {
+                    val savedSoFar = getExistingPartBytes(spec.id)
+                    val total = maxOf(spec.expectedBytes, savedSoFar)
+                    val frac = if (total > 0L) (savedSoFar.toDouble() / total).coerceIn(0.0, 0.99) else 0.0
+                    emitStatus(spec.id, "paused", frac, savedSoFar, total, 0L, "Paused")
+                }
+            } finally {
+                if (acquired) releaseDownloadSlot(spec.id)
+                activeCallsByTask.remove(spec.id)
+                val cur = coroutineContext[Job]
+                if (activeJobs[spec.id] == cur) {
+                    activeJobs.remove(spec.id)
+                }
+                checkStopSelf()
+            }
         }
         activeJobs[spec.id] = job
     }
@@ -403,6 +495,9 @@ class DownloadForegroundService : Service() {
                         "Merging ${spec.format}...",
                     )
 
+                    if (mergedTemp.exists()) {
+                        mergedTemp.delete()
+                    }
                     MediaMuxerHelper.muxVideoAndAudio(
                         videoFile = videoPart,
                         audioFile = audioPart,
@@ -471,30 +566,52 @@ class DownloadForegroundService : Service() {
                     emitCompleted(spec, saved.uriString, saved.displayPath, saved.fileSize)
                 }
             } else {
-                // Audio download
+                // Audio download (fetch cover artwork concurrently when transcoding to MP3)
                 val dlWeight = if (spec.needsTranscode) 0.70 else 0.98
-                val ok = downloadWithResume(
-                    spec = spec,
-                    isVideoStream = false,
-                    destFile = audioPart,
-                    isPaused = isPaused,
-                    isCancelled = isCancelled,
-                ) { dl, total, speed ->
-                    val frac = if (total > 0) dl.toDouble() / total else 0.0
-                    emitProgressAndNotify(
-                        spec,
-                        "downloading",
-                        (frac * dlWeight).coerceIn(0.0, dlWeight),
-                        dl,
-                        maxOf(spec.expectedBytes, total),
-                        speed,
-                        "Downloading audio...",
-                    )
+                var artBytes: ByteArray? = null
+                val ok = coroutineScope {
+                    val artDeferred = if (spec.needsTranscode) {
+                        async(Dispatchers.IO) {
+                            YoutubeDownloaderImpl.instance.fetchAlbumArtJpegBytes(
+                                url = spec.thumbnailUrl,
+                                pageUrl = spec.pageUrl,
+                            )
+                        }
+                    } else {
+                        null
+                    }
+                    val dlOk = downloadWithResume(
+                        spec = spec,
+                        isVideoStream = false,
+                        destFile = audioPart,
+                        isPaused = isPaused,
+                        isCancelled = isCancelled,
+                    ) { dl, total, speed ->
+                        val frac = if (total > 0) dl.toDouble() / total else 0.0
+                        emitProgressAndNotify(
+                            spec,
+                            "downloading",
+                            (frac * dlWeight).coerceIn(0.0, dlWeight),
+                            dl,
+                            maxOf(spec.expectedBytes, total),
+                            speed,
+                            "Downloading audio...",
+                        )
+                    }
+                    if (dlOk && artDeferred != null) {
+                        artBytes = runCatching { artDeferred.await() }.getOrNull()
+                    } else {
+                        artDeferred?.cancel()
+                    }
+                    dlOk
                 }
                 if (!ok) return
 
                 val finalSourceFile: File
                 if (spec.needsTranscode) {
+                    if (mergedTemp.exists()) {
+                        mergedTemp.delete()
+                    }
                     emitProgressAndNotify(
                         spec,
                         "encoding",
@@ -503,10 +620,6 @@ class DownloadForegroundService : Service() {
                         maxOf(spec.expectedBytes, audioPart.lengthIfExists()),
                         0L,
                         "Encoding ${spec.bitrateKbps} kbps MP3...",
-                    )
-                    val artBytes = YoutubeDownloaderImpl.instance.fetchAlbumArtJpegBytes(
-                        url = spec.thumbnailUrl,
-                        pageUrl = spec.pageUrl,
                     )
                     Mp3Transcoder.transcodeToMp3(
                         inputFile = audioPart,
@@ -626,6 +739,7 @@ class DownloadForegroundService : Service() {
     ): Boolean {
         val wifiBlocked = { globalWifiOnly && !isOnWifiOrUnmetered() }
         val effectivePaused = { isPaused() || wifiBlocked() }
+        val taskCalls = activeCallsByTask.getOrPut(spec.id) { ConcurrentHashMap.newKeySet() }
         return try {
             SegmentedDownloader.download(
                 client = YoutubeDownloaderImpl.instance.mediaClient,
@@ -634,6 +748,7 @@ class DownloadForegroundService : Service() {
                 refreshUrl = { refreshTaskUrlsThreadSafe(spec) },
                 isPaused = effectivePaused,
                 isCancelled = isCancelled,
+                activeCalls = taskCalls,
                 onProgress = onProgress,
             )
         } catch (e: InterruptedException) {
@@ -1025,6 +1140,7 @@ class DownloadForegroundService : Service() {
             audioTrackKey = intent.getStringExtra(EXTRA_AUDIO_TRACK_KEY)?.takeIf { it.isNotBlank() }
                 ?: NativePrefsStore.loadTaskAudioTrack(this, id),
             isPrivate = isPrivate,
+            maxConcurrentDownloads = intent.getIntExtra(EXTRA_MAX_CONCURRENT, globalMaxConcurrent),
         )
     }
 

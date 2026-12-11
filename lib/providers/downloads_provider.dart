@@ -741,6 +741,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
           item.isPrivate ? 'private_vault' : settings.downloadLocation.key,
       'wifiOnly': settings.wifiOnly,
       'notificationsEnabled': settings.notificationsEnabled,
+      'maxConcurrentDownloads': settings.maxConcurrentDownloads,
       'audioTrackKey': _audioTrackKeys[item.id] ?? '',
       'isPrivate': item.isPrivate,
     };

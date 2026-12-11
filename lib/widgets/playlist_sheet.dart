@@ -12,6 +12,7 @@ import '../providers/private_vault_provider.dart';
 import '../providers/pro_provider.dart';
 import '../providers/settings_provider.dart';
 import '../screens/settings/pro_upgrade_screen.dart';
+import 'download_started_popup.dart';
 import 'private_download_toggle.dart';
 
 /// Batch selection sheet for downloading multiple items from a YouTube playlist.
@@ -100,8 +101,20 @@ class _PlaylistBatchSheetState extends ConsumerState<PlaylistBatchSheet> {
         );
 
     if (!mounted) return;
+    final rootOverlay = Overlay.maybeOf(context, rootOverlay: true);
     Navigator.of(context).pop();
     ref.read(navigationTabProvider.notifier).selectTab(1);
+    if (entries.isNotEmpty) {
+      showDownloadStartedPopup(
+        context,
+        title: entries.length == 1
+            ? entries.first.title
+            : widget.playlist.title,
+        isPrivate: isPrivate,
+        count: entries.length,
+        overlayOverride: rootOverlay,
+      );
+    }
   }
 
   @override

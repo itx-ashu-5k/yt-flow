@@ -41,8 +41,8 @@ class YoutubeDownloaderImpl private constructor() : Downloader() {
         .build()
 
     private val mediaDispatcher = Dispatcher().apply {
-        maxRequests = 32
-        maxRequestsPerHost = 16
+        maxRequests = 96
+        maxRequestsPerHost = 24
     }
 
     val mediaClient: OkHttpClient = OkHttpClient.Builder()

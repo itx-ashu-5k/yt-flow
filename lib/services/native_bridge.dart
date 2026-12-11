@@ -85,6 +85,7 @@ class NativeBridge {
     required String locationMode,
     required bool wifiOnly,
     required bool notificationsEnabled,
+    int maxConcurrentDownloads = 3,
   }) async {
     await _channel.invokeMethod<bool>('updateServicePrefs', {
       'defaultVideoRes': defaultVideoRes,
@@ -94,6 +95,7 @@ class NativeBridge {
       'locationMode': locationMode,
       'wifiOnly': wifiOnly,
       'notificationsEnabled': notificationsEnabled,
+      'maxConcurrentDownloads': maxConcurrentDownloads,
     });
   }
 

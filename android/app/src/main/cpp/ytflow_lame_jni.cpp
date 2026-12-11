@@ -53,7 +53,8 @@ Java_com_ashish_ytflow_audio_LameEncoder_nativeInit(
     lame_set_mode(gfp, safeChannels == 1 ? MONO : JOINT_STEREO);
     lame_set_VBR(gfp, vbr_off);
     lame_set_brate(gfp, bitrateKbps);
-    lame_set_quality(gfp, 2);
+    // q=5 gives ~2-3x faster mobile ARM encoding than q=2 with indistinguishable CBR quality.
+    lame_set_quality(gfp, 5);
     lame_set_bWriteVbrTag(gfp, 0);
     lame_set_write_id3tag_automatic(gfp, 0);
 

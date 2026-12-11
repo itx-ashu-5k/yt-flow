@@ -72,6 +72,9 @@ class ShareSheetActivity : Activity() {
     private lateinit var loadingContainer: LinearLayout
     private lateinit var errorContainer: LinearLayout
     private lateinit var errorText: TextView
+    private lateinit var startedContainer: LinearLayout
+    private lateinit var startedTitleText: TextView
+    private lateinit var startedSubText: TextView
     private lateinit var contentContainer: LinearLayout
 
     private lateinit var thumbView: ImageView
@@ -360,6 +363,51 @@ class ShareSheetActivity : Activity() {
         )
         outer.addView(
             errorContainer,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+
+        // Brief "Download Started" popup container shown for ~1 second on enqueue
+        startedContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            visibility = View.GONE
+            setPadding(dp(12), dp(22), dp(12), dp(18))
+        }
+        startedTitleText = TextView(this).apply {
+            text = "✓ Download Started"
+            setTextColor(Color.parseColor("#16A34A"))
+            textSize = 18f
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+        }
+        startedSubText = TextView(this).apply {
+            text = "Downloading in background"
+            setTextColor(mutedColor)
+            textSize = 13.5f
+            gravity = Gravity.CENTER
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(0, dp(6), 0, 0)
+        }
+        startedContainer.addView(
+            startedTitleText,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        startedContainer.addView(
+            startedSubText,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ),
+        )
+        outer.addView(
+            startedContainer,
             LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1284,12 +1332,31 @@ class ShareSheetActivity : Activity() {
         }
 
         dispatchSpec(spec, mime, now)
-        Toast.makeText(
-            this,
-            if (spec.isPrivate) "Saving to Private Folder..." else "Downloading in background...",
-            Toast.LENGTH_SHORT,
-        ).show()
-        finish()
+        showStartedAndFinish(
+            if (spec.isPrivate) "Saving to Private Folder" else spec.title,
+            spec.isPrivate,
+        )
+    }
+
+    private fun showStartedAndFinish(subtitle: String, isPrivateTask: Boolean) {
+        loadingContainer.visibility = View.GONE
+        errorContainer.visibility = View.GONE
+        contentContainer.visibility = View.GONE
+        startedTitleText.text = if (isPrivateTask) {
+            "✓ Private Download Started"
+        } else {
+            "✓ Download Started"
+        }
+        startedSubText.text = subtitle
+        startedContainer.visibility = View.VISIBLE
+        startedContainer.postDelayed(
+            {
+                if (!isFinishing && !isDestroyed) {
+                    finish()
+                }
+            },
+            950L,
+        )
     }
 
     private fun enqueuePlaylistAndClose() {
@@ -1340,16 +1407,14 @@ class ShareSheetActivity : Activity() {
             )
             dispatchSpec(spec, mime, baseNow + idx)
         }
-        Toast.makeText(
-            this,
+        showStartedAndFinish(
             if (isPrivateTask) {
                 "Queued $queuedCount items to Private Folder"
             } else {
                 "Queued $queuedCount items in background"
             },
-            Toast.LENGTH_SHORT,
-        ).show()
-        finish()
+            isPrivateTask,
+        )
     }
 
     private fun enqueueCarouselAndClose(indices: List<Int>) {
@@ -1399,16 +1464,14 @@ class ShareSheetActivity : Activity() {
             dispatchSpec(spec, mime, baseNow + queuedCount)
             queuedCount++
         }
-        Toast.makeText(
-            this,
+        showStartedAndFinish(
             if (isPrivateTask) {
-                if (queuedCount > 1) "Queued $queuedCount items to Private Folder" else "Saving to Private Folder..."
+                if (queuedCount > 1) "Queued $queuedCount items to Private Folder" else "Saving to Private Folder"
             } else {
-                if (queuedCount > 1) "Queued $queuedCount items in background" else "Downloading in background..."
+                if (queuedCount > 1) "Queued $queuedCount items in background" else mediaTitle
             },
-            Toast.LENGTH_SHORT,
-        ).show()
-        finish()
+            isPrivateTask,
+        )
     }
 
     private fun dispatchSpec(spec: DownloadTaskSpec, mime: String, nowMs: Long) {
@@ -1459,6 +1522,7 @@ class ShareSheetActivity : Activity() {
             putExtra(DownloadForegroundService.EXTRA_NOTIFICATIONS_ENABLED, spec.notificationsEnabled)
             putExtra(DownloadForegroundService.EXTRA_AUDIO_TRACK_KEY, spec.audioTrackKey)
             putExtra(DownloadForegroundService.EXTRA_IS_PRIVATE, spec.isPrivate)
+            putExtra(DownloadForegroundService.EXTRA_MAX_CONCURRENT, prefs.maxConcurrentDownloads)
         }
         ContextCompat.startForegroundService(this, svc)
     }

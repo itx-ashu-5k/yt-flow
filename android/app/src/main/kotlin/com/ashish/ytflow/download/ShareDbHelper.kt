@@ -14,6 +14,7 @@ data class NativeUserPrefs(
     val locationMode: String = "media_library",
     val wifiOnly: Boolean = false,
     val notificationsEnabled: Boolean = true,
+    val maxConcurrentDownloads: Int = 3,
 )
 
 object NativePrefsStore {
@@ -28,6 +29,7 @@ object NativePrefsStore {
         locationMode: String,
         wifiOnly: Boolean,
         notificationsEnabled: Boolean,
+        maxConcurrentDownloads: Int = 3,
     ) {
         context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
             .putInt("defaultVideoRes", defaultVideoRes)
@@ -37,6 +39,7 @@ object NativePrefsStore {
             .putString("locationMode", locationMode)
             .putBoolean("wifiOnly", wifiOnly)
             .putBoolean("notificationsEnabled", notificationsEnabled)
+            .putInt("maxConcurrentDownloads", maxConcurrentDownloads)
             .apply()
     }
 
@@ -70,6 +73,7 @@ object NativePrefsStore {
             locationMode = p.getString("locationMode", "downloads") ?: "downloads",
             wifiOnly = p.getBoolean("wifiOnly", false),
             notificationsEnabled = p.getBoolean("notificationsEnabled", true),
+            maxConcurrentDownloads = p.getInt("maxConcurrentDownloads", 3),
         )
     }
 }

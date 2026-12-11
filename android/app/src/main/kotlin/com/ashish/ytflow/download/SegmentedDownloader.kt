@@ -71,6 +71,7 @@ object SegmentedDownloader {
         refreshUrl: () -> Unit,
         isPaused: () -> Boolean,
         isCancelled: () -> Boolean,
+        activeCalls: MutableSet<Call>? = null,
         onProgress: (downloaded: Long, total: Long, speedBps: Long) -> Unit,
     ): Boolean {
         val refreshLock = Any()
@@ -96,6 +97,7 @@ object SegmentedDownloader {
             urlVersion = urlVersion,
             isPaused = isPaused,
             isCancelled = isCancelled,
+            activeCalls = activeCalls,
         )
 
         val inlineResp = probe.inlineFullResponse
@@ -133,6 +135,7 @@ object SegmentedDownloader {
                 refreshUrlSafe = { v -> refreshUrlSafe(v) },
                 isPaused = isPaused,
                 isCancelled = isCancelled,
+                activeCalls = activeCalls,
                 onProgress = onProgress,
             )
         }
@@ -146,6 +149,7 @@ object SegmentedDownloader {
             refreshUrlSafe = { v -> refreshUrlSafe(v) },
             isPaused = isPaused,
             isCancelled = isCancelled,
+            activeCalls = activeCalls,
             onProgress = onProgress,
         )
     }
@@ -163,6 +167,7 @@ object SegmentedDownloader {
         urlVersion: AtomicInteger,
         isPaused: () -> Boolean,
         isCancelled: () -> Boolean,
+        activeCalls: MutableSet<Call>?,
     ): ProbeResult {
         var attempt = 0
         while (attempt < 2) {
@@ -184,7 +189,16 @@ object SegmentedDownloader {
                 .header("Range", "bytes=0-0")
                 .build()
 
-            val resp = client.newCall(req).execute()
+            val call = client.newCall(req)
+            activeCalls?.add(call)
+            val resp = try {
+                call.execute()
+            } catch (e: IOException) {
+                activeCalls?.remove(call)
+                if (isPaused() || isCancelled()) throw InterruptedException()
+                throw e
+            }
+            activeCalls?.remove(call)
             if ((resp.code == 403 || resp.code == 410) && attempt == 1) {
                 resp.close()
                 refreshUrlSafe(seenVersion)
@@ -226,6 +240,7 @@ object SegmentedDownloader {
         refreshUrlSafe: (Int) -> Unit,
         isPaused: () -> Boolean,
         isCancelled: () -> Boolean,
+        externalCalls: MutableSet<Call>?,
         onProgress: (downloaded: Long, total: Long, speedBps: Long) -> Unit,
     ): Boolean {
         val loadedMeta = readMetadata(metaFile)?.takeIf {
@@ -299,7 +314,7 @@ object SegmentedDownloader {
 
         val workerTotal = minOf(WORKER_COUNT, pendingChunks)
         val abortSignal = AtomicBoolean(false)
-        val activeCalls = ConcurrentHashMap.newKeySet<Call>()
+        val activeChunkCalls = ConcurrentHashMap.newKeySet<Call>()
         val nextChunk = AtomicInteger(0)
         val metaLock = Any()
         val firstError = AtomicReference<Throwable?>(null)
@@ -308,9 +323,15 @@ object SegmentedDownloader {
 
         fun cancelAllActive() {
             abortSignal.set(true)
-            for (call in activeCalls) {
+            for (call in activeChunkCalls) {
                 try {
                     call.cancel()
+                } catch (_: Exception) {
+                }
+            }
+            externalCalls?.forEach {
+                try {
+                    it.cancel()
                 } catch (_: Exception) {
                 }
             }
@@ -334,7 +355,8 @@ object SegmentedDownloader {
                                     raf = raf,
                                     buffer = buffer,
                                     client = client,
-                                    activeCalls = activeCalls,
+                                    activeCalls = activeChunkCalls,
+                                    externalCalls = externalCalls,
                                     getUrl = getUrl,
                                     urlVersion = urlVersion,
                                     refreshUrlSafe = refreshUrlSafe,
@@ -396,6 +418,7 @@ object SegmentedDownloader {
         buffer: ByteArray,
         client: OkHttpClient,
         activeCalls: MutableSet<Call>,
+        externalCalls: MutableSet<Call>?,
         getUrl: () -> String,
         urlVersion: AtomicInteger,
         refreshUrlSafe: (Int) -> Unit,
@@ -432,6 +455,7 @@ object SegmentedDownloader {
 
             val call = client.newCall(req)
             activeCalls.add(call)
+            externalCalls?.add(call)
             try {
                 call.execute().use { resp ->
                     if ((resp.code == 403 || resp.code == 410) && !urlRefreshed) {
@@ -477,6 +501,7 @@ object SegmentedDownloader {
                 }
             } finally {
                 activeCalls.remove(call)
+                externalCalls?.remove(call)
             }
         }
     }
@@ -490,6 +515,7 @@ object SegmentedDownloader {
         refreshUrlSafe: (Int) -> Unit,
         isPaused: () -> Boolean,
         isCancelled: () -> Boolean,
+        activeCalls: MutableSet<Call>?,
         onProgress: (downloaded: Long, total: Long, speedBps: Long) -> Unit,
     ): Boolean {
         var attempt = 0
@@ -524,44 +550,53 @@ object SegmentedDownloader {
                 reqBuilder.header("Range", "bytes=$existingBytes-")
             }
 
-            client.newCall(reqBuilder.build()).execute().use { resp ->
-                if ((resp.code == 403 || resp.code == 410) && attempt == 1) {
-                    refreshUrlSafe(seenVersion)
-                    return@use
-                }
-                if (resp.code == 416) {
-                    if (knownTotalBytes > 0L && existingBytes >= knownTotalBytes) {
-                        onProgress(knownTotalBytes, knownTotalBytes, 0L)
-                        return true
+            val call = client.newCall(reqBuilder.build())
+            activeCalls?.add(call)
+            try {
+                call.execute().use { resp ->
+                    if ((resp.code == 403 || resp.code == 410) && attempt == 1) {
+                        refreshUrlSafe(seenVersion)
+                        return@use
                     }
-                    destFile.delete()
-                    return@use
-                }
-                if (!resp.isSuccessful) {
-                    throw IOException("HTTP ${resp.code} while downloading stream")
-                }
+                    if (resp.code == 416) {
+                        if (knownTotalBytes > 0L && existingBytes >= knownTotalBytes) {
+                            onProgress(knownTotalBytes, knownTotalBytes, 0L)
+                            return true
+                        }
+                        destFile.delete()
+                        return@use
+                    }
+                    if (!resp.isSuccessful) {
+                        throw IOException("HTTP ${resp.code} while downloading stream")
+                    }
 
-                val isPartial = resp.code == 206
-                val append = isPartial && existingBytes > 0L
-                val startOffset = if (append) existingBytes else 0L
-                val contentLen = resp.body?.contentLength() ?: -1L
-                val totalBytes = when {
-                    contentLen > 0L && append -> startOffset + contentLen
-                    contentLen > 0L -> contentLen
-                    knownTotalBytes > 0L -> knownTotalBytes
-                    else -> 0L
-                }
+                    val isPartial = resp.code == 206
+                    val append = isPartial && existingBytes > 0L
+                    val startOffset = if (append) existingBytes else 0L
+                    val contentLen = resp.body?.contentLength() ?: -1L
+                    val totalBytes = when {
+                        contentLen > 0L && append -> startOffset + contentLen
+                        contentLen > 0L -> contentLen
+                        knownTotalBytes > 0L -> knownTotalBytes
+                        else -> 0L
+                    }
 
-                return writeResponseSequential(
-                    resp = resp,
-                    destFile = destFile,
-                    append = append,
-                    existingBytes = startOffset,
-                    knownTotalBytes = totalBytes,
-                    isPaused = isPaused,
-                    isCancelled = isCancelled,
-                    onProgress = onProgress,
-                )
+                    return writeResponseSequential(
+                        resp = resp,
+                        destFile = destFile,
+                        append = append,
+                        existingBytes = startOffset,
+                        knownTotalBytes = totalBytes,
+                        isPaused = isPaused,
+                        isCancelled = isCancelled,
+                        onProgress = onProgress,
+                    )
+                }
+            } catch (e: IOException) {
+                if (isPaused() || isCancelled()) throw InterruptedException()
+                throw e
+            } finally {
+                activeCalls?.remove(call)
             }
         }
         throw IOException("Download failed after URL refresh retry")
@@ -592,36 +627,43 @@ object SegmentedDownloader {
         var lastEmitBytes = downloaded
         var smoothedSpeed = 0L
 
-        body.byteStream().use { input ->
-            FileOutputStream(destFile, append).use { output ->
-                val buffer = ByteArray(IO_BUFFER_SIZE)
-                while (true) {
-                    if (isPaused() || isCancelled()) {
-                        output.flush()
-                        throw InterruptedException()
-                    }
-                    val read = input.read(buffer)
-                    if (read == -1) break
-                    output.write(buffer, 0, read)
-                    downloaded += read.toLong()
-
-                    val now = System.currentTimeMillis()
-                    val elapsed = now - lastEmitTime
-                    if (elapsed >= REPORT_INTERVAL_MS) {
-                        val delta = (downloaded - lastEmitBytes).coerceAtLeast(0L)
-                        val instant = if (elapsed > 0L) (delta * 1000L) / elapsed else 0L
-                        smoothedSpeed = if (smoothedSpeed == 0L) {
-                            instant
-                        } else {
-                            (smoothedSpeed * 6L + instant * 4L) / 10L
+        try {
+            body.byteStream().use { input ->
+                FileOutputStream(destFile, append).use { output ->
+                    val buffer = ByteArray(IO_BUFFER_SIZE)
+                    while (true) {
+                        if (isPaused() || isCancelled()) {
+                            output.flush()
+                            throw InterruptedException()
                         }
-                        lastEmitTime = now
-                        lastEmitBytes = downloaded
-                        onProgress(downloaded, maxOf(totalBytes, downloaded), smoothedSpeed)
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        output.write(buffer, 0, read)
+                        downloaded += read.toLong()
+
+                        val now = System.currentTimeMillis()
+                        val elapsed = now - lastEmitTime
+                        if (elapsed >= REPORT_INTERVAL_MS) {
+                            val delta = (downloaded - lastEmitBytes).coerceAtLeast(0L)
+                            val instant = if (elapsed > 0L) (delta * 1000L) / elapsed else 0L
+                            smoothedSpeed = if (smoothedSpeed == 0L) {
+                                instant
+                            } else {
+                                (smoothedSpeed * 6L + instant * 4L) / 10L
+                            }
+                            lastEmitTime = now
+                            lastEmitBytes = downloaded
+                            onProgress(downloaded, maxOf(totalBytes, downloaded), smoothedSpeed)
+                        }
                     }
+                    output.flush()
                 }
-                output.flush()
             }
+        } catch (e: IOException) {
+            if (isPaused() || isCancelled()) {
+                throw InterruptedException()
+            }
+            throw e
         }
 
         onProgress(downloaded, maxOf(totalBytes, downloaded), smoothedSpeed)

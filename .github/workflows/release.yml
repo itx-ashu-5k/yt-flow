@@ -126,7 +126,7 @@ jobs:
           else
             gh release create "${TAG}" release-assets/* \
               --title "YT Flow ${TAG}" \
-              --notes "YT Flow ${TAG}: Focused YouTube, Instagram & Facebook Downloader — fixes YouTube Community Photo/Carousel post sharing (youtube.com/post/...), keeps screen awake during video playback (FLAG_KEEP_SCREEN_ON), removes In-App Browser bloat, and includes PIN-Locked Private Folder."
+              --notes "YT Flow ${TAG}: Adds configurable Simultaneous Downloads (1 up to Unlimited), fixes Pause & Resume state/socket cancellation, adds an instant 1-second 'Download Started' confirmation popup, and speeds up native MP3 encoding."
           fi
 
       - name: Publish In-App Update Manifest (version.json)
@@ -138,7 +138,7 @@ jobs:
           {
             "latestVersion": "${VER_NAME}",
             "versionCode": ${VER_CODE},
-            "changelog": "• YouTube Community Posts Support: Share or paste YouTube Photo & Multi-Photo Carousel posts cleanly (fixes link extraction error)\n• Video Player Keep-Screen-Awake Fix: Phone display stays on automatically while watching videos\n• Focused & Lean YT/IG/FB Engine: Removed Browser/Generic Website bloat to keep the APK fast and clean",
+            "changelog": "• Simultaneous Downloads Setting: Download 1 to 12 files or Unlimited at once (Settings -> Simultaneous Downloads)\n• Reliable Pause & Resume: Immediate socket pause without Failed states, queued pause support, and fast Resume\n• 1-Second Download Popup: Instant floating 'Download Started' popup across in-app and Share Sheet downloads\n• Faster MP3 Encoding: Optimized native libmp3lame (-O3), buffer reuse, and concurrent album-art fetch",
             "apks": {
               "arm64-v8a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-arm64-v8a-higher-signed.apk",
               "armeabi-v7a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-armeabi-v7a-lower-signed.apk",

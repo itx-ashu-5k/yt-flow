@@ -2,7 +2,8 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:material_ui/material_ui.dart' show Icons, Scaffold, TextField;
+import 'package:material_ui/material_ui.dart'
+    show ElevatedButton, Icons, Scaffold, TextField;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -28,6 +29,7 @@ import 'package:yt_flow/screens/shell/main_shell.dart';
 import 'package:yt_flow/screens/vault/private_folder_screen.dart';
 import 'package:yt_flow/utils/pro_clipboard_helper.dart';
 import 'package:yt_flow/widgets/built_in_player_overlay.dart';
+import 'package:yt_flow/widgets/download_started_popup.dart';
 import 'package:yt_flow/widgets/playlist_sheet.dart';
 import 'package:yt_flow/widgets/pro_clipboard_dialog.dart';
 import 'package:yt_flow/widgets/upi_qr_card.dart';
@@ -1432,6 +1434,85 @@ void main() {
 
       expect(Formatters.platformLabel('youtube', 'carousel'), 'YouTube Post');
       expect(Formatters.platformLabel('youtube', 'photo'), 'YouTube Photo');
+    });
+
+    testWidgets('SettingsScreen updates Simultaneous Downloads to Unlimited', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            downloadsProvider.overrideWith(_FakeDownloadsNotifier.new),
+          ],
+          child: const YtFlowApp(homeOverride: SettingsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.scrollUntilVisible(
+        find.text('Simultaneous Downloads'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Simultaneous Downloads'), findsOneWidget);
+      expect(find.text('3 files at once'), findsOneWidget);
+
+      await tester.tap(find.text('Simultaneous Downloads'));
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Unlimited (All at once)'));
+      await tester.tap(find.text('Unlimited (All at once)'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Unlimited (All at once)'), findsOneWidget);
+      expect(prefs.getInt('ytf_max_concurrent_downloads'), 0);
+    });
+
+    testWidgets('showDownloadStartedPopup appears and auto-dismisses after ~1s', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            downloadsProvider.overrideWith(_FakeDownloadsNotifier.new),
+          ],
+          child: YtFlowApp(
+            homeOverride: Scaffold(
+              body: Builder(
+                builder: (ctx) => ElevatedButton(
+                  onPressed: () => showDownloadStartedPopup(
+                    ctx,
+                    title: 'Sample Audio Track',
+                  ),
+                  child: const Text('Trigger Popup'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Trigger Popup'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.text('Download Started'), findsOneWidget);
+      expect(find.text('Sample Audio Track'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 950));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Download Started'), findsNothing);
     });
   });
 }

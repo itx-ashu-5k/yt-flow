@@ -2,8 +2,8 @@ cmake_minimum_required(VERSION 3.18.1)
 
 project(ytflow_lame LANGUAGES C CXX)
 
-set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Os -fPIC")
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Os -std=c++17 -fexceptions -fPIC")
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O3 -fPIC")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O3 -std=c++17 -fexceptions -fPIC")
 
 set(LAME_DIR "${CMAKE_CURRENT_SOURCE_DIR}/lame")
 

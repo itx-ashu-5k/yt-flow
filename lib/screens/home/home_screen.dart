@@ -15,6 +15,7 @@ import '../../providers/pro_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../widgets/delete_download_dialog.dart';
 import '../../widgets/download_item_tile.dart';
+import '../../widgets/download_started_popup.dart';
 import '../../widgets/duplicate_dialog.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/image_preview_dialog.dart';
@@ -209,11 +210,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           .read(downloadsProvider.notifier)
           .enqueueAudio(video, opt, audioTrack: track, isPrivate: isPrivate);
     }
-    if (isPrivate && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Saving privately into PIN-locked Private Folder...'),
-        ),
+    if (mounted) {
+      showDownloadStartedPopup(
+        context,
+        title: video.title,
+        isPrivate: isPrivate,
       );
     }
   }
@@ -437,21 +438,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       isPrivate: isPrivate,
     );
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          count > 0
-              ? (isPrivate
-                  ? (count == 1
-                      ? 'Saving privately into Private Folder...'
-                      : 'Queued $count items into Private Folder')
-                  : (count == 1
-                      ? 'Download started in background'
-                      : 'Queued $count items in background'))
-              : 'Selected items are already downloaded or queued',
+    if (count > 0) {
+      showDownloadStartedPopup(
+        context,
+        title: count == 1 ? post.title : '$count items from ${post.title}',
+        isPrivate: isPrivate,
+        count: count,
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Selected items are already downloaded or queued'),
         ),
-      ),
-    );
+      );
+    }
   }
 
   Widget _buildAnalyzedCard(BuildContext context, AnalyzedVideo video) {

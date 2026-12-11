@@ -218,6 +218,15 @@ class SettingsScreen extends ConsumerWidget {
                       trailing: const Icon(Icons.chevron_right_rounded),
                       onTap: () => _pickDownloadLocation(context, ref, settings),
                     ),
+                    const Divider(),
+                    ListTile(
+                      leading: const Icon(Icons.downloading_rounded),
+                      title: const Text('Simultaneous Downloads'),
+                      subtitle: Text(settings.concurrentDownloadsLabel),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () =>
+                          _pickMaxConcurrentDownloads(context, ref, settings),
+                    ),
                   ],
                 ),
               ),
@@ -525,6 +534,43 @@ class SettingsScreen extends ConsumerWidget {
     );
     if (chosen != null) {
       await ref.read(settingsProvider.notifier).setDownloadLocation(chosen);
+    }
+  }
+
+  Future<void> _pickMaxConcurrentDownloads(
+    BuildContext context,
+    WidgetRef ref,
+    AppSettings settings,
+  ) async {
+    const options = <int>[1, 2, 3, 5, 8, 12, 0];
+    final chosen = await showDialog<int>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Simultaneous Downloads'),
+        children: [
+          for (final count in options)
+            RadioListTile<int>(
+              value: count,
+              groupValue: settings.maxConcurrentDownloads,
+              title: Text(
+                count <= 0
+                    ? 'Unlimited (All at once)'
+                    : '$count ${count == 1 ? 'file' : 'files'} at once',
+              ),
+              subtitle: count <= 0
+                  ? const Text('Start every queued download immediately')
+                  : count == 3
+                      ? const Text('Balanced speed & battery (Recommended)')
+                      : null,
+              onChanged: (v) => Navigator.of(ctx).pop(v),
+            ),
+        ],
+      ),
+    );
+    if (chosen != null) {
+      await ref
+          .read(settingsProvider.notifier)
+          .setMaxConcurrentDownloads(chosen);
     }
   }
 
