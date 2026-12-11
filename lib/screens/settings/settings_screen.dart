@@ -547,24 +547,27 @@ class SettingsScreen extends ConsumerWidget {
       context: context,
       builder: (ctx) => SimpleDialog(
         title: const Text('Simultaneous Downloads'),
-        children: [
-          for (final count in options)
-            RadioListTile<int>(
-              value: count,
-              groupValue: settings.maxConcurrentDownloads,
-              title: Text(
-                count <= 0
-                    ? 'Unlimited (All at once)'
-                    : '$count ${count == 1 ? 'file' : 'files'} at once',
-              ),
-              subtitle: count <= 0
-                  ? const Text('Start every queued download immediately')
-                  : count == 3
-                      ? const Text('Balanced speed & battery (Recommended)')
-                      : null,
-              onChanged: (v) => Navigator.of(ctx).pop(v),
+        children: options.map((count) {
+          final selected = settings.maxConcurrentDownloads == count;
+          return ListTile(
+            title: Text(
+              count <= 0
+                  ? 'Unlimited (All at once)'
+                  : '$count ${count == 1 ? 'file' : 'files'} at once',
             ),
-        ],
+            subtitle: count <= 0
+                ? const Text('Start every queued download immediately')
+                : count == 3
+                    ? const Text('Balanced speed & battery (Recommended)')
+                    : null,
+            trailing: Icon(
+              selected
+                  ? Icons.check_circle_rounded
+                  : Icons.radio_button_unchecked_rounded,
+            ),
+            onTap: () => Navigator.of(ctx).pop(count),
+          );
+        }).toList(),
       ),
     );
     if (chosen != null) {

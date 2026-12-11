@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../core/theme/app_theme.dart';
 
@@ -131,10 +131,10 @@ class _DownloadStartedBannerState extends State<_DownloadStartedBanner>
                       vertical: 12,
                     ),
                     decoration: BoxDecoration(
-                      color: c.card,
+                      color: Theme.of(context).cardColor,
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
-                        color: const Color(0xFF16A34A).withValues(alpha: 0.45),
+                        color: c.success.withValues(alpha: 0.45),
                       ),
                       boxShadow: [
                         BoxShadow(
@@ -151,15 +151,14 @@ class _DownloadStartedBannerState extends State<_DownloadStartedBanner>
                           width: 34,
                           height: 34,
                           decoration: BoxDecoration(
-                            color:
-                                const Color(0xFF16A34A).withValues(alpha: 0.14),
+                            color: c.success.withValues(alpha: 0.14),
                             shape: BoxShape.circle,
                           ),
                           child: Icon(
                             widget.isPrivate
                                 ? Icons.lock_rounded
                                 : Icons.downloading_rounded,
-                            color: const Color(0xFF16A34A),
+                            color: c.success,
                             size: 20,
                           ),
                         ),
