@@ -135,7 +135,7 @@ object SegmentedDownloader {
                 refreshUrlSafe = { v -> refreshUrlSafe(v) },
                 isPaused = isPaused,
                 isCancelled = isCancelled,
-                activeCalls = activeCalls,
+                externalCalls = activeCalls,
                 onProgress = onProgress,
             )
         }
