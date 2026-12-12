@@ -216,9 +216,12 @@ class SegmentedDownloaderResumeTest {
                             return@use
                         }
                         if (!allowFull.get()) {
-                            out.write(payload, 0, 220_000)
+                            out.write(payload, 0, 110_000)
                             out.flush()
-                            Thread.sleep(600)
+                            Thread.sleep(320)
+                            out.write(payload, 110_000, 110_000)
+                            out.flush()
+                            Thread.sleep(800)
                         } else {
                             out.write(payload, start.toInt(), sliceLen)
                             out.flush()
