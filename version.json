@@ -1,11 +1,11 @@
 {
-  "latestVersion": "1.9.10",
-  "versionCode": 5023,
-  "changelog": "• Simultaneous Downloads Setting: Download 1 to 12 files or Unlimited at once (Settings -> Simultaneous Downloads)\n• Reliable Pause & Resume: Immediate socket pause without Failed states, queued pause support, and fast Resume\n• 1-Second Download Popup: Instant floating 'Download Started' popup across in-app and Share Sheet downloads\n• Faster MP3 Encoding: Optimized native libmp3lame (-O3), buffer reuse, and concurrent album-art fetch",
+  "latestVersion": "1.9.11",
+  "versionCode": 5024,
+  "changelog": "• YouTube Link & Search Video Fix: Fixes 'null)' extraction errors and adds iOS, Android & TVHTML5 fallbacks for restricted/cartoon/embed-disabled videos\n• True Byte-Level Pause & Resume: Saves exact byte checkpoints inside active chunks and completed streams so Resume continues right where it paused",
   "apks": {
-    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.10/YT-Flow-v1.9.10-arm64-v8a-higher-signed.apk",
-    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.10/YT-Flow-v1.9.10-armeabi-v7a-lower-signed.apk",
-    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.10/YT-Flow-v1.9.10-x86_64-signed.apk",
-    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.10/YT-Flow-v1.9.10-universal-signed.apk"
+    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.11/YT-Flow-v1.9.11-arm64-v8a-higher-signed.apk",
+    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.11/YT-Flow-v1.9.11-armeabi-v7a-lower-signed.apk",
+    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.11/YT-Flow-v1.9.11-x86_64-signed.apk",
+    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.9.11/YT-Flow-v1.9.11-universal-signed.apk"
   }
 }
