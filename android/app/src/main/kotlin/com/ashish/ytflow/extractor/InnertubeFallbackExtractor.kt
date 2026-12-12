@@ -74,6 +74,8 @@ internal object InnertubeFallbackExtractor {
         val hl: String,
         val gl: String,
         val isAndroidVr: Boolean = false,
+        val isAndroid: Boolean = false,
+        val isIos: Boolean = false,
         val needsEmbed: Boolean = false,
         val needsSts: Boolean = false,
     )
@@ -142,6 +144,33 @@ internal object InnertubeFallbackExtractor {
                 hl = lang,
                 gl = country,
                 isAndroidVr = true,
+            ),
+            ClientProfile(
+                name = "IOS",
+                clientId = "5",
+                clientVersion = "20.10.4",
+                userAgent = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+                hl = lang,
+                gl = country,
+                isIos = true,
+            ),
+            ClientProfile(
+                name = "ANDROID",
+                clientId = "3",
+                clientVersion = "20.10.38",
+                userAgent = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip",
+                hl = lang,
+                gl = country,
+                isAndroid = true,
+            ),
+            ClientProfile(
+                name = "TVHTML5",
+                clientId = "7",
+                clientVersion = "7.20250601.00.00",
+                userAgent = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+                hl = lang,
+                gl = country,
+                needsSts = true,
             ),
             ClientProfile(
                 name = "WEB_EMBEDDED_PLAYER",
@@ -216,7 +245,9 @@ internal object InnertubeFallbackExtractor {
                 throw e
             } catch (e: Exception) {
                 if (lastFailureReason == null) {
-                    lastFailureReason = e.message
+                    lastFailureReason = e.message?.trim()?.takeIf {
+                        it.isNotEmpty() && !it.equals("null", ignoreCase = true)
+                    }
                 }
             }
         }
@@ -242,6 +273,17 @@ internal object InnertubeFallbackExtractor {
                 put("androidSdkVersion", 32)
                 put("osName", "Android")
                 put("osVersion", "12L")
+            } else if (profile.isAndroid) {
+                put("deviceMake", "Google")
+                put("deviceModel", "Pixel 8")
+                put("androidSdkVersion", 34)
+                put("osName", "Android")
+                put("osVersion", "14")
+            } else if (profile.isIos) {
+                put("deviceMake", "Apple")
+                put("deviceModel", "iPhone16,2")
+                put("osName", "iPhone")
+                put("osVersion", "18.3.2.22D82")
             }
         }
 

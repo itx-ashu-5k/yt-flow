@@ -179,22 +179,32 @@ object ExtractorService {
         return InnertubeFallbackExtractor.extractVideoIdFromUrl(url)
     }
 
-    private fun humanizeExtractionError(primary: Exception, fallback: Exception?): String {
-        val raw = (primary.message ?: fallback?.message ?: "").trim()
-        val lower = raw.lowercase()
+    internal fun humanizeExtractionError(primary: Exception, fallback: Exception?): String {
+        val rawPrimary = primary.message?.trim()?.takeIf {
+            it.isNotEmpty() && !it.equals("null", ignoreCase = true)
+        }
+        val rawFallback = fallback?.message?.trim()?.takeIf {
+            it.isNotEmpty() && !it.equals("null", ignoreCase = true)
+        }
+        val raw = rawPrimary ?: rawFallback ?: ""
+        val combinedLower = listOfNotNull(rawPrimary, rawFallback).joinToString(" ").lowercase()
         return when {
-            lower.contains("private") ->
+            combinedLower.contains("private") ->
                 "This video is private and cannot be downloaded."
-            lower.contains("paid video") || lower.contains("members") ->
+            combinedLower.contains("paid video") || combinedLower.contains("members") ->
                 "Members-only or paid videos cannot be downloaded."
-            lower.contains("country") || lower.contains("geo") ->
+            combinedLower.contains("country") || combinedLower.contains("geo") ->
                 "This video is blocked in your country/region by the uploader."
-            lower.contains("inappropriate") || lower.contains("age-restricted") ->
+            combinedLower.contains("inappropriate") || combinedLower.contains("age-restricted") ->
                 "Age-restricted videos require signing in on YouTube and cannot be fetched anonymously."
-            lower.contains("live") ->
+            combinedLower.contains("live") ->
                 "Live streams are not supported for offline download."
-            lower.contains("unplayable") || lower.contains("not available") || lower.contains("a bot") ->
+            combinedLower.contains("unplayable") ||
+                combinedLower.contains("not available") ||
+                combinedLower.contains("a bot") ->
                 "YouTube temporarily restricted this video or link is unavailable. Tap Retry or try another video."
+            rawFallback != null && (rawPrimary == null || rawPrimary.contains("nullpointer", ignoreCase = true)) ->
+                rawFallback
             raw.isNotEmpty() -> raw
             else -> "Could not load video streams. Check network connection and retry."
         }
@@ -391,7 +401,11 @@ object ExtractorService {
         ) {
             throw IllegalArgumentException("Live streams are not supported for offline download.")
         }
-        return buildStreamMapFromBundle(toNormalizedBundle(info))
+        val bundle = toNormalizedBundle(info)
+        if (bundle.videos.isEmpty() && bundle.audios.isEmpty()) {
+            throw IllegalStateException("No playable progressive or adaptive streams returned.")
+        }
+        return buildStreamMapFromBundle(bundle)
     }
 
     fun resolveFreshStreams(
@@ -519,13 +533,13 @@ object ExtractorService {
             }
 
         return NormalizedMediaBundle(
-            id = info.id,
-            title = info.name,
-            url = info.url,
-            uploader = info.uploaderName ?: "Unknown",
+            id = info.id.orEmpty(),
+            title = info.name?.takeIf { it.isNotBlank() } ?: "YouTube Video",
+            url = info.url.orEmpty(),
+            uploader = info.uploaderName?.takeIf { it.isNotBlank() } ?: "Unknown",
             durationSeconds = durationSec,
             thumbnailUrl = thumbnailUrl,
-            viewCount = info.viewCount,
+            viewCount = info.viewCount.coerceAtLeast(0L),
             videos = videos,
             audios = audios,
         )

@@ -166,11 +166,11 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(map)
                     } catch (e: Exception) {
-                        result.error(
-                            "ANALYZE_ERROR",
-                            e.message ?: "Failed to analyze link or search",
-                            null,
-                        )
+                        val cleanMsg = e.message
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                            ?: "Failed to analyze link or search"
+                        result.error("ANALYZE_ERROR", cleanMsg, null)
                     }
                 }
             }
@@ -183,7 +183,11 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(map)
                     } catch (e: Exception) {
-                        result.error("SEARCH_ERROR", e.message ?: "Search failed", null)
+                        val cleanMsg = e.message
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                            ?: "Search failed"
+                        result.error("SEARCH_ERROR", cleanMsg, null)
                     }
                 }
             }

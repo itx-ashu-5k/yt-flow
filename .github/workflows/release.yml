@@ -126,7 +126,7 @@ jobs:
           else
             gh release create "${TAG}" release-assets/* \
               --title "YT Flow ${TAG}" \
-              --notes "YT Flow ${TAG}: Adds configurable Simultaneous Downloads (1 up to Unlimited), fixes Pause & Resume state/socket cancellation, adds an instant 1-second 'Download Started' confirmation popup, and speeds up native MP3 encoding."
+              --notes "YT Flow ${TAG}: Fixes YouTube 'null)' error on videos (adds iOS, Android & TVHTML5 InnerTube fallbacks and clean error formatting) and upgrades Pause/Resume to sub-chunk byte-level resume checkpoints so downloads continue from exact progress instead of restarting at 0%."
           fi
 
       - name: Publish In-App Update Manifest (version.json)
@@ -138,7 +138,7 @@ jobs:
           {
             "latestVersion": "${VER_NAME}",
             "versionCode": ${VER_CODE},
-            "changelog": "• Simultaneous Downloads Setting: Download 1 to 12 files or Unlimited at once (Settings -> Simultaneous Downloads)\n• Reliable Pause & Resume: Immediate socket pause without Failed states, queued pause support, and fast Resume\n• 1-Second Download Popup: Instant floating 'Download Started' popup across in-app and Share Sheet downloads\n• Faster MP3 Encoding: Optimized native libmp3lame (-O3), buffer reuse, and concurrent album-art fetch",
+            "changelog": "• YouTube Link & Search Video Fix: Fixes 'null)' extraction errors and adds iOS, Android & TVHTML5 fallbacks for restricted/cartoon/embed-disabled videos\n• True Byte-Level Pause & Resume: Saves exact byte checkpoints inside active chunks and completed streams so Resume continues right where it paused",
             "apks": {
               "arm64-v8a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-arm64-v8a-higher-signed.apk",
               "armeabi-v7a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-armeabi-v7a-lower-signed.apk",

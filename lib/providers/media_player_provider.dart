@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/utils/formatters.dart';
 import '../models/download_item.dart';
 import '../services/native_bridge.dart';
 
@@ -355,12 +356,11 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
       }
     } catch (e) {
       if (_disposed || gen != _loadGeneration) return false;
-      final msg =
-          e.toString().replaceFirst('PlatformException(', '').split(',').last.trim();
+      final msg = Formatters.extractErrorMessage(e, 'Could not play media file.');
       state = state.copyWith(
         isLoading: false,
         isPlaying: false,
-        errorMessage: msg.isEmpty ? 'Could not play media file.' : msg,
+        errorMessage: msg,
       );
       return false;
     }

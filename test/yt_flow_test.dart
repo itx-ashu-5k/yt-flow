@@ -1514,6 +1514,35 @@ void main() {
 
       expect(find.text('Download Started'), findsNothing);
     });
+
+    test('Formatters.extractErrorMessage cleanly unwraps PlatformException and rejects null)', () {
+      expect(
+        Formatters.extractErrorMessage(
+          PlatformException(
+            code: 'ANALYZE_ERROR',
+            message: 'YouTube temporarily restricted this video.',
+          ),
+          'Fallback message',
+        ),
+        'YouTube temporarily restricted this video.',
+      );
+
+      expect(
+        Formatters.extractErrorMessage(
+          PlatformException(code: 'ANALYZE_ERROR', message: null),
+          'Fallback message',
+        ),
+        'Fallback message',
+      );
+
+      expect(
+        Formatters.extractErrorMessage(
+          'PlatformException(ANALYZE_ERROR, null, null, null)',
+          'Fallback message',
+        ),
+        'Fallback message',
+      );
+    });
   });
 }
 

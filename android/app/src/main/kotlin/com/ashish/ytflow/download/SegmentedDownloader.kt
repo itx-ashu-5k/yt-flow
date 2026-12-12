@@ -32,11 +32,13 @@ object SegmentedDownloader {
     private const val MULTIPART_THRESHOLD_BYTES = 2L * 1024L * 1024L // 2 MiB
     private const val IO_BUFFER_SIZE = 128 * 1024 // 128 KiB
     private const val REPORT_INTERVAL_MS = 250L
-    private const val METADATA_MAGIC = 0x59544631 // "YTF1"
+    private const val CHUNK_CHECKPOINT_INTERVAL_BYTES = 262_144L // Persist every 256 KiB per worker
+    private const val METADATA_MAGIC_V1 = 0x59544631 // "YTF1"
+    private const val METADATA_MAGIC_V2 = 0x59544632 // "YTF2" (exact byte offset per chunk)
     private const val METADATA_HEADER_SIZE = 24L
 
     private val CONTENT_RANGE_PATTERN =
-        Pattern.compile("bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)", Pattern.CASE_INSENSITIVE)
+        Pattern.compile("bytes\\s+(?:\\d+-\\d+|\\*)/(\\d+|\\*)", Pattern.CASE_INSENSITIVE)
 
     fun chunkMetaFile(destFile: File): File = File("${destFile.absolutePath}.chunks")
 
@@ -49,10 +51,11 @@ object SegmentedDownloader {
         val meta = readMetadata(metaFile)
         if (meta != null && destFile.exists() && destFile.length() == meta.totalBytes) {
             var sum = 0L
-            for (i in meta.completedFlags.indices) {
-                if (meta.completedFlags[i]) {
-                    sum += chunkLength(i, meta.chunkSize, meta.totalBytes)
-                }
+            for (i in meta.chunkWrittenBytes.indices) {
+                sum += meta.chunkWrittenBytes[i].coerceIn(
+                    0L,
+                    chunkLength(i, meta.chunkSize, meta.totalBytes),
+                )
             }
             return sum
         }
@@ -249,12 +252,18 @@ object SegmentedDownloader {
 
         val chunkSize: Long
         val chunkCount: Int
-        val completedFlags: BooleanArray
+        val chunkWrittenBytes: LongArray
 
         if (loadedMeta != null) {
             chunkSize = loadedMeta.chunkSize
-            chunkCount = loadedMeta.completedFlags.size
-            completedFlags = loadedMeta.completedFlags.copyOf()
+            chunkCount = loadedMeta.chunkWrittenBytes.size
+            chunkWrittenBytes = LongArray(chunkCount) { i ->
+                loadedMeta.chunkWrittenBytes[i].coerceIn(0L, chunkLength(i, chunkSize, totalBytes))
+            }
+            // Upgrade legacy v1 metadata in place to v2 exact byte offsets.
+            if (loadedMeta.isLegacyV1) {
+                writeFullMetadata(metaFile, totalBytes, chunkSize, chunkWrittenBytes)
+            }
         } else {
             destFile.parentFile?.mkdirs()
             RandomAccessFile(destFile, "rw").use { raf ->
@@ -265,22 +274,24 @@ object SegmentedDownloader {
                 (totalBytes + MAX_CHUNKS - 1L) / MAX_CHUNKS,
             )
             chunkCount = ((totalBytes + chunkSize - 1L) / chunkSize).toInt()
-            completedFlags = BooleanArray(chunkCount)
-            writeFullMetadata(metaFile, totalBytes, chunkSize, completedFlags)
+            chunkWrittenBytes = LongArray(chunkCount)
+            writeFullMetadata(metaFile, totalBytes, chunkSize, chunkWrittenBytes)
         }
 
         var initialDownloaded = 0L
         var pendingChunks = 0
         for (i in 0 until chunkCount) {
-            if (completedFlags[i]) {
-                initialDownloaded += chunkLength(i, chunkSize, totalBytes)
-            } else {
+            val expectedLen = chunkLength(i, chunkSize, totalBytes)
+            val savedInChunk = chunkWrittenBytes[i].coerceIn(0L, expectedLen)
+            initialDownloaded += savedInChunk
+            if (savedInChunk < expectedLen) {
                 pendingChunks++
             }
         }
 
         if (pendingChunks == 0) {
-            metaFile.delete()
+            // Keep .chunks intact until DownloadForegroundService finishes muxing/saving
+            // so pausing the sibling stream doesn't lose 100% completion of this file.
             onProgress(totalBytes, totalBytes, 0L)
             return true
         }
@@ -346,12 +357,15 @@ object SegmentedDownloader {
                             while (!abortSignal.get() && !isPaused() && !isCancelled()) {
                                 val idx = nextChunk.getAndIncrement()
                                 if (idx >= chunkCount) break
-                                if (completedFlags[idx]) continue
+                                val expectedLen = chunkLength(idx, chunkSize, totalBytes)
+                                val startingOffset = synchronized(metaLock) { chunkWrittenBytes[idx] }
+                                if (startingOffset >= expectedLen) continue
 
                                 downloadSingleChunk(
                                     idx = idx,
                                     chunkSize = chunkSize,
                                     totalBytes = totalBytes,
+                                    initialWritten = startingOffset,
                                     raf = raf,
                                     buffer = buffer,
                                     client = client,
@@ -365,12 +379,13 @@ object SegmentedDownloader {
                                     isCancelled = isCancelled,
                                     totalDownloaded = totalDownloaded,
                                     onChunkProgress = { reportProgress(force = false) },
+                                    onCheckpoint = { writtenBytes ->
+                                        synchronized(metaLock) {
+                                            chunkWrittenBytes[idx] = writtenBytes
+                                            updateChunkWrittenBytes(metaFile, idx, writtenBytes)
+                                        }
+                                    },
                                 )
-
-                                synchronized(metaLock) {
-                                    completedFlags[idx] = true
-                                    markChunkCompleted(metaFile, idx)
-                                }
                             }
                         }
                     } catch (t: Throwable) {
@@ -402,8 +417,10 @@ object SegmentedDownloader {
             throw err
         }
 
-        if (completedFlags.all { it }) {
-            metaFile.delete()
+        val allDone = synchronized(metaLock) {
+            (0 until chunkCount).all { i -> chunkWrittenBytes[i] >= chunkLength(i, chunkSize, totalBytes) }
+        }
+        if (allDone) {
             onProgress(totalBytes, totalBytes, smoothedSpeed.get())
             return true
         }
@@ -414,6 +431,7 @@ object SegmentedDownloader {
         idx: Int,
         chunkSize: Long,
         totalBytes: Long,
+        initialWritten: Long,
         raf: RandomAccessFile,
         buffer: ByteArray,
         client: OkHttpClient,
@@ -427,81 +445,93 @@ object SegmentedDownloader {
         isCancelled: () -> Boolean,
         totalDownloaded: AtomicLong,
         onChunkProgress: () -> Unit,
+        onCheckpoint: (Long) -> Unit,
     ) {
         val chunkStart = idx.toLong() * chunkSize
         val expectedLen = chunkLength(idx, chunkSize, totalBytes)
         val chunkEnd = chunkStart + expectedLen - 1L
-        var writtenInChunk = 0L
+        var writtenInChunk = initialWritten.coerceIn(0L, expectedLen)
+        var lastSavedWritten = writtenInChunk
         var attempts = 0
         var urlRefreshed = false
 
-        while (writtenInChunk < expectedLen) {
-            if (abortSignal.get() || isPaused() || isCancelled()) {
-                throw InterruptedException()
-            }
-            attempts++
-            val cursor = chunkStart + writtenInChunk
-            val seenVersion = urlVersion.get()
-            val url = getUrl()
-            if (url.isBlank()) {
-                throw IOException("Stream URL unavailable")
-            }
-
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", USER_AGENT)
-                .header("Range", "bytes=$cursor-$chunkEnd")
-                .build()
-
-            val call = client.newCall(req)
-            activeCalls.add(call)
-            externalCalls?.add(call)
-            try {
-                call.execute().use { resp ->
-                    if ((resp.code == 403 || resp.code == 410) && !urlRefreshed) {
-                        urlRefreshed = true
-                        refreshUrlSafe(seenVersion)
-                        return@use
-                    }
-                    if (resp.code != 206) {
-                        throw IOException("Unexpected HTTP ${resp.code} for range chunk $idx")
-                    }
-                    val input = resp.body?.byteStream()
-                        ?: throw IOException("Empty chunk response body")
-
-                    raf.seek(cursor)
-                    while (writtenInChunk < expectedLen) {
-                        if (abortSignal.get() || isPaused() || isCancelled()) {
-                            call.cancel()
-                            throw InterruptedException()
-                        }
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        val remaining = expectedLen - writtenInChunk
-                        val toWrite = minOf(read.toLong(), remaining).toInt()
-                        raf.write(buffer, 0, toWrite)
-                        writtenInChunk += toWrite.toLong()
-                        totalDownloaded.addAndGet(toWrite.toLong())
-                        onChunkProgress()
-                    }
-                }
-            } catch (e: InterruptedException) {
-                throw e
-            } catch (e: IOException) {
+        try {
+            while (writtenInChunk < expectedLen) {
                 if (abortSignal.get() || isPaused() || isCancelled()) {
                     throw InterruptedException()
                 }
-                if (attempts >= 4) {
-                    throw e
+                attempts++
+                val cursor = chunkStart + writtenInChunk
+                val seenVersion = urlVersion.get()
+                val url = getUrl()
+                if (url.isBlank()) {
+                    throw IOException("Stream URL unavailable")
                 }
+
+                val req = Request.Builder()
+                    .url(url)
+                    .header("User-Agent", USER_AGENT)
+                    .header("Range", "bytes=$cursor-$chunkEnd")
+                    .build()
+
+                val call = client.newCall(req)
+                activeCalls.add(call)
+                externalCalls?.add(call)
                 try {
-                    Thread.sleep(250L * attempts)
-                } catch (_: InterruptedException) {
-                    throw InterruptedException()
+                    call.execute().use { resp ->
+                        if ((resp.code == 403 || resp.code == 410) && !urlRefreshed) {
+                            urlRefreshed = true
+                            refreshUrlSafe(seenVersion)
+                            return@use
+                        }
+                        if (resp.code != 206) {
+                            throw IOException("Unexpected HTTP ${resp.code} for range chunk $idx")
+                        }
+                        val input = resp.body?.byteStream()
+                            ?: throw IOException("Empty chunk response body")
+
+                        raf.seek(cursor)
+                        while (writtenInChunk < expectedLen) {
+                            if (abortSignal.get() || isPaused() || isCancelled()) {
+                                call.cancel()
+                                throw InterruptedException()
+                            }
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            val remaining = expectedLen - writtenInChunk
+                            val toWrite = minOf(read.toLong(), remaining).toInt()
+                            raf.write(buffer, 0, toWrite)
+                            writtenInChunk += toWrite.toLong()
+                            totalDownloaded.addAndGet(toWrite.toLong())
+                            onChunkProgress()
+                            if (writtenInChunk - lastSavedWritten >= CHUNK_CHECKPOINT_INTERVAL_BYTES) {
+                                lastSavedWritten = writtenInChunk
+                                onCheckpoint(writtenInChunk)
+                            }
+                        }
+                    }
+                } catch (e: InterruptedException) {
+                    throw e
+                } catch (e: IOException) {
+                    if (abortSignal.get() || isPaused() || isCancelled()) {
+                        throw InterruptedException()
+                    }
+                    if (attempts >= 4) {
+                        throw e
+                    }
+                    try {
+                        Thread.sleep(250L * attempts)
+                    } catch (_: InterruptedException) {
+                        throw InterruptedException()
+                    }
+                } finally {
+                    activeCalls.remove(call)
+                    externalCalls?.remove(call)
                 }
-            } finally {
-                activeCalls.remove(call)
-                externalCalls?.remove(call)
+            }
+        } finally {
+            if (writtenInChunk != lastSavedWritten) {
+                onCheckpoint(writtenInChunk)
             }
         }
     }
@@ -559,8 +589,11 @@ object SegmentedDownloader {
                         return@use
                     }
                     if (resp.code == 416) {
-                        if (knownTotalBytes > 0L && existingBytes >= knownTotalBytes) {
-                            onProgress(knownTotalBytes, knownTotalBytes, 0L)
+                        val contentRangeTotal =
+                            parseTotalFromContentRange(resp.header("Content-Range"))
+                        val resolvedTotal = maxOf(knownTotalBytes, contentRangeTotal)
+                        if (resolvedTotal > 0L && existingBytes >= resolvedTotal) {
+                            onProgress(resolvedTotal, resolvedTotal, 0L)
                             return true
                         }
                         destFile.delete()
@@ -626,6 +659,7 @@ object SegmentedDownloader {
         var lastEmitTime = System.currentTimeMillis()
         var lastEmitBytes = downloaded
         var smoothedSpeed = 0L
+        onProgress(downloaded, maxOf(totalBytes, downloaded), 0L)
 
         try {
             body.byteStream().use { input ->
@@ -674,7 +708,7 @@ object SegmentedDownloader {
         if (header.isNullOrBlank()) return -1L
         val m = CONTENT_RANGE_PATTERN.matcher(header.trim())
         if (!m.matches()) return -1L
-        val totalStr = m.group(3) ?: return -1L
+        val totalStr = m.group(1) ?: return -1L
         if (totalStr == "*") return -1L
         return totalStr.toLongOrNull() ?: -1L
     }
@@ -687,7 +721,8 @@ object SegmentedDownloader {
     private data class ChunkMetadata(
         val totalBytes: Long,
         val chunkSize: Long,
-        val completedFlags: BooleanArray,
+        val chunkWrittenBytes: LongArray,
+        val isLegacyV1: Boolean = false,
     )
 
     private fun readMetadata(metaFile: File): ChunkMetadata? {
@@ -696,16 +731,34 @@ object SegmentedDownloader {
             RandomAccessFile(metaFile, "r").use { raf ->
                 if (raf.length() < METADATA_HEADER_SIZE) return null
                 val magic = raf.readInt()
-                if (magic != METADATA_MAGIC) return null
                 val totalBytes = raf.readLong()
                 val chunkSize = raf.readLong()
                 val count = raf.readInt()
                 if (totalBytes <= 0L || chunkSize <= 0L || count <= 0 || count > 4096) return null
-                if (raf.length() != METADATA_HEADER_SIZE + count.toLong()) return null
-                val rawFlags = ByteArray(count)
-                raf.readFully(rawFlags)
-                val flags = BooleanArray(count) { i -> rawFlags[i].toInt() != 0 }
-                ChunkMetadata(totalBytes, chunkSize, flags)
+
+                when (magic) {
+                    METADATA_MAGIC_V2 -> {
+                        if (raf.length() != METADATA_HEADER_SIZE + count.toLong() * 8L) return null
+                        val written = LongArray(count) { i ->
+                            raf.readLong().coerceIn(0L, chunkLength(i, chunkSize, totalBytes))
+                        }
+                        ChunkMetadata(totalBytes, chunkSize, written, isLegacyV1 = false)
+                    }
+                    METADATA_MAGIC_V1 -> {
+                        if (raf.length() != METADATA_HEADER_SIZE + count.toLong()) return null
+                        val rawFlags = ByteArray(count)
+                        raf.readFully(rawFlags)
+                        val written = LongArray(count) { i ->
+                            if (rawFlags[i].toInt() != 0) {
+                                chunkLength(i, chunkSize, totalBytes)
+                            } else {
+                                0L
+                            }
+                        }
+                        ChunkMetadata(totalBytes, chunkSize, written, isLegacyV1 = true)
+                    }
+                    else -> null
+                }
             }
         } catch (_: Exception) {
             null
@@ -716,17 +769,18 @@ object SegmentedDownloader {
         metaFile: File,
         totalBytes: Long,
         chunkSize: Long,
-        flags: BooleanArray,
+        chunkWrittenBytes: LongArray,
     ) {
         val tmpFile = File("${metaFile.absolutePath}.tmp")
         RandomAccessFile(tmpFile, "rw").use { raf ->
             raf.setLength(0L)
-            raf.writeInt(METADATA_MAGIC)
+            raf.writeInt(METADATA_MAGIC_V2)
             raf.writeLong(totalBytes)
             raf.writeLong(chunkSize)
-            raf.writeInt(flags.size)
-            val raw = ByteArray(flags.size) { i -> if (flags[i]) 1 else 0 }
-            raf.write(raw)
+            raf.writeInt(chunkWrittenBytes.size)
+            for (w in chunkWrittenBytes) {
+                raf.writeLong(w)
+            }
         }
         if (!tmpFile.renameTo(metaFile)) {
             tmpFile.copyTo(metaFile, overwrite = true)
@@ -734,11 +788,11 @@ object SegmentedDownloader {
         }
     }
 
-    private fun markChunkCompleted(metaFile: File, idx: Int) {
+    private fun updateChunkWrittenBytes(metaFile: File, idx: Int, writtenBytes: Long) {
         try {
             RandomAccessFile(metaFile, "rw").use { raf ->
-                raf.seek(METADATA_HEADER_SIZE + idx.toLong())
-                raf.write(1)
+                raf.seek(METADATA_HEADER_SIZE + idx.toLong() * 8L)
+                raf.writeLong(writtenBytes)
             }
         } catch (_: Exception) {
         }

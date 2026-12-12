@@ -184,7 +184,10 @@ class DownloadForegroundService : Service() {
                     }
                     pauseFlags.getOrPut(existing.id) { AtomicBoolean(false) }.set(false)
                     cancelFlags.getOrPut(existing.id) { AtomicBoolean(false) }.set(false)
-                    ensureForeground(notificationTitle(existing), 0, "Resuming...")
+                    val savedNow = getExistingPartBytes(existing.id)
+                    val totalNow = maxOf(existing.expectedBytes, savedNow)
+                    val pctNow = if (totalNow > 0L) ((savedNow * 100L) / totalNow).toInt().coerceIn(0, 99) else 0
+                    ensureForeground(notificationTitle(existing), pctNow, "Resuming...")
                     startTaskJob(existing)
                 }
             }
@@ -325,7 +328,10 @@ class DownloadForegroundService : Service() {
                 (spec.mediaKind == "image" && spec.videoUrl.isBlank()) ||
                 (spec.mediaKind == "audio" && spec.audioUrl.isBlank())
             ) {
-                emitStatus(id, "downloading", 0.0, 0L, spec.expectedBytes, 0L, "Resolving media streams...")
+                val existingSaved = getExistingPartBytes(id)
+                val knownTotal = maxOf(spec.expectedBytes, existingSaved)
+                val curFrac = if (knownTotal > 0L) (existingSaved.toDouble() / knownTotal).coerceIn(0.0, 0.98) else 0.0
+                emitStatus(id, "downloading", curFrac, existingSaved, knownTotal, 0L, "Resolving media streams...")
                 refreshTaskUrls(spec)
             }
 

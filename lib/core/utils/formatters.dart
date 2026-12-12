@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
 /// Human-friendly byte, duration, speed, and URL helpers.
@@ -116,5 +117,33 @@ class Formatters {
   static String resolutionLabel(int height) {
     if (height >= 2160) return '4K';
     return '${height}p';
+  }
+
+  /// Extracts a clean user-facing error message from [PlatformException] or
+  /// arbitrary thrown errors, never leaking raw `"null)"` suffixes.
+  static String extractErrorMessage(Object error, String fallback) {
+    String raw = '';
+    if (error is PlatformException) {
+      raw = (error.message ?? '').trim();
+      if (raw.isEmpty && error.details is String) {
+        raw = (error.details as String).trim();
+      }
+    } else {
+      raw = error.toString().trim();
+      if (raw.startsWith('PlatformException(')) {
+        final inner = raw.substring(18, raw.endsWith(')') ? raw.length - 1 : raw.length);
+        final parts = inner.split(',');
+        if (parts.length >= 2) {
+          raw = parts[1].trim();
+        }
+      }
+      raw = raw
+          .replaceFirst(RegExp(r'^(Exception|StateError|FormatException):\s*'), '')
+          .trim();
+    }
+    if (raw.isEmpty || raw.toLowerCase() == 'null' || raw.toLowerCase() == 'null)') {
+      return fallback;
+    }
+    return raw;
   }
 }

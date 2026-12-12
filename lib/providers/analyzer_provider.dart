@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/utils/formatters.dart';
 import '../models/media_analysis.dart';
 import '../services/native_bridge.dart';
 
@@ -139,10 +140,13 @@ class AnalyzerNotifier extends Notifier<AnalyzerState> {
         );
       }
     } catch (e) {
-      final msg = e.toString().replaceFirst('PlatformException(', '').split(',').last.trim();
+      final msg = Formatters.extractErrorMessage(
+        e,
+        'Failed to analyze link. Check your network and try again.',
+      );
       state = state.copyWith(
         isLoading: false,
-        errorMessage: msg.isEmpty ? 'Failed to analyze input. Check connection and try again.' : msg,
+        errorMessage: msg,
       );
     }
   }
