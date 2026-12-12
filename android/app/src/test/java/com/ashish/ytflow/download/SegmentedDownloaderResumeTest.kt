@@ -164,6 +164,7 @@ class SegmentedDownloaderResumeTest {
         val totalSize = 600_000 // < 2 MiB threshold -> single-stream path
         val payload = ByteArray(totalSize) { i -> ((i * 17 + 3) and 0xFF).toByte() }
         val allowFull = AtomicBoolean(false)
+        val paused = AtomicBoolean(false)
         val requestedOffsets = Collections.synchronizedList(mutableListOf<Long>())
 
         val server = ServerSocket(0)
@@ -204,8 +205,12 @@ class SegmentedDownloaderResumeTest {
                         val sliceLen = (end - start + 1).toInt().coerceAtLeast(0)
                         val out = BufferedOutputStream(clientSock.getOutputStream())
                         val headers = buildString {
-                            append("HTTP/1.1 206 Partial Content\r\n")
-                            append("Content-Range: bytes $start-$end/$totalSize\r\n")
+                            if (rangeHeader == null) {
+                                append("HTTP/1.1 200 OK\r\n")
+                            } else {
+                                append("HTTP/1.1 206 Partial Content\r\n")
+                                append("Content-Range: bytes $start-$end/$totalSize\r\n")
+                            }
                             append("Content-Length: $sliceLen\r\n")
                             append("Connection: close\r\n\r\n")
                         }
@@ -216,12 +221,19 @@ class SegmentedDownloaderResumeTest {
                             return@use
                         }
                         if (!allowFull.get()) {
-                            out.write(payload, 0, 110_000)
-                            out.flush()
-                            Thread.sleep(320)
-                            out.write(payload, 110_000, 110_000)
-                            out.flush()
-                            Thread.sleep(800)
+                            var sent = 0
+                            while (sent < 260_000 && !paused.get()) {
+                                val step = minOf(32_768, 260_000 - sent)
+                                out.write(payload, sent, step)
+                                out.flush()
+                                sent += step
+                                Thread.sleep(45)
+                            }
+                            var waitMs = 0
+                            while (!paused.get() && waitMs < 3000) {
+                                Thread.sleep(25)
+                                waitMs += 25
+                            }
                         } else {
                             out.write(payload, start.toInt(), sliceLen)
                             out.flush()
@@ -239,7 +251,6 @@ class SegmentedDownloaderResumeTest {
                 .readTimeout(5, TimeUnit.SECONDS)
                 .build()
             val url = "http://127.0.0.1:${server.localPort}/audio.m4a"
-            val paused = AtomicBoolean(false)
 
             var interrupted = false
             try {
