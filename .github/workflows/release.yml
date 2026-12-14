@@ -126,7 +126,7 @@ jobs:
           else
             gh release create "${TAG}" release-assets/* \
               --title "YT Flow ${TAG}" \
-              --notes "YT Flow ${TAG}: Fixes YouTube 'null)' error on videos (adds iOS, Android & TVHTML5 InnerTube fallbacks and clean error formatting) and upgrades Pause/Resume to sub-chunk byte-level resume checkpoints so downloads continue from exact progress instead of restarting at 0%."
+              --notes "YT Flow ${TAG}: Fixes lock-screen and notification bar music player visibility (dark colorized MediaStyle backdrop, protective contrast scrim over bright album covers, dark fallback artwork when songs have no cover, crisp white transport icons, and native notification seek bar scrubbing)."
           fi
 
       - name: Publish In-App Update Manifest (version.json)
@@ -138,7 +138,7 @@ jobs:
           {
             "latestVersion": "${VER_NAME}",
             "versionCode": ${VER_CODE},
-            "changelog": "• YouTube Link & Search Video Fix: Fixes 'null)' extraction errors and adds iOS, Android & TVHTML5 fallbacks for restricted/cartoon/embed-disabled videos\n• True Byte-Level Pause & Resume: Saves exact byte checkpoints inside active chunks and completed streams so Resume continues right where it paused",
+            "changelog": "• Music Notification Bar Visibility Fix: Guarantees dark high-contrast card background, crisp white song title & buttons, fallback cover art, and interactive notification seek bar",
             "apks": {
               "arm64-v8a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-arm64-v8a-higher-signed.apk",
               "armeabi-v7a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-armeabi-v7a-lower-signed.apk",

@@ -60,6 +60,13 @@ class LocalMediaPlayerManager(
                 }
             }
         }
+
+        fun handleExternalSeek(positionMs: Long) {
+            val mgr = activeManager ?: return
+            mgr.mainHandler.post {
+                mgr.seekTo(positionMs.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt())
+            }
+        }
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
