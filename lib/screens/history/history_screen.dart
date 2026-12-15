@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -127,235 +128,318 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
       _FilesCategory.photos => photos.isNotEmpty,
     };
 
-    return CustomScrollView(
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-          sliver: SliverList(
-            delegate: SliverChildListDelegate([
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Files',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w800,
-                            color: c.ink,
-                            letterSpacing: -0.5,
+    final isWindowsDesktop =
+        !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxWidth = constraints.maxWidth;
+        final wide = maxWidth >= 760;
+        final videoCols = maxWidth >= 1180 ? 3 : (wide ? 2 : 1);
+        final photoCols = maxWidth >= 1180 ? 5 : (wide ? 3 : 2);
+
+        return CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                wide ? 28 : 16,
+                wide ? 18 : 12,
+                wide ? 28 : 16,
+                28,
+              ),
+              sliver: SliverList(
+                delegate: SliverChildListDelegate([
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Files',
+                              style: TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                                color: c.ink,
+                                letterSpacing: -0.5,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${completed.length} saved • ${Formatters.bytes(totalBytes)} total',
+                              style: TextStyle(fontSize: 13, color: c.muted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (isWindowsDesktop) ...[
+                        IconButton.outlined(
+                          tooltip: 'Open Downloads Folder',
+                          onPressed: () =>
+                              NativeBridge.instance.revealInExplorer(''),
+                          icon: const Icon(Icons.folder_open_rounded, size: 19),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      IconButton.outlined(
+                        tooltip: 'Private Folder',
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const PrivateFolderScreen(),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.lock_outline_rounded, size: 19),
+                      ),
+                      if (completed.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        IconButton.outlined(
+                          tooltip: 'Clear history',
+                          onPressed: _confirmClearFiles,
+                          icon: const Icon(
+                            Icons.cleaning_services_rounded,
+                            size: 19,
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${completed.length} saved • ${Formatters.bytes(totalBytes)} total',
-                          style: TextStyle(fontSize: 13, color: c.muted),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  _FilesSummaryBanner(
+                    completedCount: completed.length,
+                    totalBytes: totalBytes,
+                    freeBytes: _storageInfo?.freeBytes ?? 0,
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    onChanged: (val) => setState(() => _searchQuery = val),
+                    decoration: InputDecoration(
+                      hintText: 'Search downloaded videos, music & photos...',
+                      prefixIcon: Icon(Icons.search_rounded, color: c.muted),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        ChoiceChip(
+                          label: Text('All (${completed.length})'),
+                          selected: _category == _FilesCategory.all,
+                          onSelected: (_) =>
+                              setState(() => _category = _FilesCategory.all),
+                        ),
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          label: Text('Videos ($totalVideoCount)'),
+                          selected: _category == _FilesCategory.videos,
+                          onSelected: (_) =>
+                              setState(() => _category = _FilesCategory.videos),
+                        ),
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          label: Text('Music ($totalMusicCount)'),
+                          selected: _category == _FilesCategory.music,
+                          onSelected: (_) =>
+                              setState(() => _category = _FilesCategory.music),
+                        ),
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          label: Text('Photos ($totalPhotoCount)'),
+                          selected: _category == _FilesCategory.photos,
+                          onSelected: (_) =>
+                              setState(() => _category = _FilesCategory.photos),
                         ),
                       ],
                     ),
                   ),
-                  IconButton.outlined(
-                    tooltip: 'Private Folder',
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => const PrivateFolderScreen(),
+                  const SizedBox(height: 16),
+                  if (!hasVisible)
+                    EmptyStateCard(
+                      icon: Icons.folder_open_rounded,
+                      title: completed.isEmpty
+                          ? 'No Downloaded Files Yet'
+                          : 'No Matching Files Found',
+                      subtitle: completed.isEmpty
+                          ? 'Downloaded videos, songs, and photos will be organized neatly here by category.'
+                          : 'Try clearing your search or choosing another category.',
+                    )
+                  else ...[
+                    if ((_category == _FilesCategory.all ||
+                            _category == _FilesCategory.videos) &&
+                        videos.isNotEmpty) ...[
+                      _CategorySectionHeader(
+                        icon: Icons.movie_rounded,
+                        title: 'Videos',
+                        count: videos.length,
+                        actionLabel:
+                            _category == _FilesCategory.all && videos.length > 3
+                                ? 'See all'
+                                : null,
+                        onAction: () =>
+                            setState(() => _category = _FilesCategory.videos),
+                      ),
+                      const SizedBox(height: 10),
+                      if (videoCols > 1)
+                        LayoutBuilder(
+                          builder: (context, gridConstraints) {
+                            const spacing = 14.0;
+                            final visibleVideos = (_category == _FilesCategory.all
+                                    ? videos.take(6)
+                                    : videos)
+                                .toList();
+                            final itemWidth = (gridConstraints.maxWidth -
+                                    spacing * (videoCols - 1)) /
+                                videoCols;
+                            return Wrap(
+                              spacing: spacing,
+                              runSpacing: spacing,
+                              children: [
+                                for (final item in visibleVideos)
+                                  SizedBox(
+                                    width: itemWidth,
+                                    child: _VideoFileCard(
+                                      item: item,
+                                      onOpen: () =>
+                                          _openMediaItem(item, completed),
+                                      onHide: () =>
+                                          confirmAndHideDownloadToPrivate(
+                                        context,
+                                        ref,
+                                        item,
+                                      ),
+                                      onShare: () => notifier.shareItem(item),
+                                      onDelete: () => confirmAndDeleteDownload(
+                                        context,
+                                        ref,
+                                        item,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                        )
+                      else
+                        ...((_category == _FilesCategory.all
+                                ? videos.take(4)
+                                : videos)
+                            .map(
+                          (item) => Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: _VideoFileCard(
+                              item: item,
+                              onOpen: () => _openMediaItem(item, completed),
+                              onHide: () => confirmAndHideDownloadToPrivate(
+                                context,
+                                ref,
+                                item,
+                              ),
+                              onShare: () => notifier.shareItem(item),
+                              onDelete: () =>
+                                  confirmAndDeleteDownload(context, ref, item),
+                            ),
+                          ),
+                        )),
+                      if (_category == _FilesCategory.all &&
+                          (music.isNotEmpty || photos.isNotEmpty))
+                        const SizedBox(height: 10),
+                    ],
+                    if ((_category == _FilesCategory.all ||
+                            _category == _FilesCategory.music) &&
+                        music.isNotEmpty) ...[
+                      _CategorySectionHeader(
+                        icon: Icons.headphones_rounded,
+                        title: 'Music',
+                        count: music.length,
+                        primaryButtonLabel: 'Play All',
+                        onPrimaryButton: () =>
+                            _openMediaItem(music.first, completed),
+                        actionLabel:
+                            _category == _FilesCategory.all && music.length > 4
+                                ? 'See all'
+                                : null,
+                        onAction: () =>
+                            setState(() => _category = _FilesCategory.music),
+                      ),
+                      const SizedBox(height: 10),
+                      ...((_category == _FilesCategory.all
+                              ? music.take(5)
+                              : music)
+                          .map(
+                        (item) => Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: _MusicTrackTile(
+                            item: item,
+                            onPlay: () => _openMediaItem(item, completed),
+                            onHide: () => confirmAndHideDownloadToPrivate(
+                              context,
+                              ref,
+                              item,
+                            ),
+                            onShare: () => notifier.shareItem(item),
+                            onDelete: () =>
+                                confirmAndDeleteDownload(context, ref, item),
+                          ),
                         ),
-                      );
-                    },
-                    icon: const Icon(Icons.lock_outline_rounded, size: 19),
-                  ),
-                  if (completed.isNotEmpty) ...[
-                    const SizedBox(width: 8),
-                    IconButton.outlined(
-                      tooltip: 'Clear history',
-                      onPressed: _confirmClearFiles,
-                      icon: const Icon(Icons.cleaning_services_rounded, size: 19),
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 12),
-              _FilesSummaryBanner(
-                completedCount: completed.length,
-                totalBytes: totalBytes,
-                freeBytes: _storageInfo?.freeBytes ?? 0,
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                onChanged: (val) => setState(() => _searchQuery = val),
-                decoration: InputDecoration(
-                  hintText: 'Search downloaded videos, music & photos...',
-                  prefixIcon: Icon(Icons.search_rounded, color: c.muted),
-                ),
-              ),
-              const SizedBox(height: 12),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    ChoiceChip(
-                      label: Text('All (${completed.length})'),
-                      selected: _category == _FilesCategory.all,
-                      onSelected: (_) =>
-                          setState(() => _category = _FilesCategory.all),
-                    ),
-                    const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: Text('Videos ($totalVideoCount)'),
-                      selected: _category == _FilesCategory.videos,
-                      onSelected: (_) =>
-                          setState(() => _category = _FilesCategory.videos),
-                    ),
-                    const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: Text('Music ($totalMusicCount)'),
-                      selected: _category == _FilesCategory.music,
-                      onSelected: (_) =>
-                          setState(() => _category = _FilesCategory.music),
-                    ),
-                    const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: Text('Photos ($totalPhotoCount)'),
-                      selected: _category == _FilesCategory.photos,
-                      onSelected: (_) =>
-                          setState(() => _category = _FilesCategory.photos),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 16),
-              if (!hasVisible)
-                EmptyStateCard(
-                  icon: Icons.folder_open_rounded,
-                  title: completed.isEmpty
-                      ? 'No Downloaded Files Yet'
-                      : 'No Matching Files Found',
-                  subtitle: completed.isEmpty
-                      ? 'Downloaded videos, songs, and photos will be organized neatly here by category.'
-                      : 'Try clearing your search or choosing another category.',
-                )
-              else ...[
-                if ((_category == _FilesCategory.all ||
-                        _category == _FilesCategory.videos) &&
-                    videos.isNotEmpty) ...[
-                  _CategorySectionHeader(
-                    icon: Icons.movie_rounded,
-                    title: 'Videos',
-                    count: videos.length,
-                    actionLabel:
-                        _category == _FilesCategory.all && videos.length > 3
-                            ? 'See all'
-                            : null,
-                    onAction: () =>
-                        setState(() => _category = _FilesCategory.videos),
-                  ),
-                  const SizedBox(height: 10),
-                  ...((_category == _FilesCategory.all
-                          ? videos.take(4)
-                          : videos)
-                      .map(
-                    (item) => Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
-                      child: _VideoFileCard(
-                        item: item,
-                        onOpen: () => _openMediaItem(item, completed),
-                        onHide: () =>
-                            confirmAndHideDownloadToPrivate(context, ref, item),
-                        onShare: () => notifier.shareItem(item),
-                        onDelete: () =>
-                            confirmAndDeleteDownload(context, ref, item),
+                      )),
+                      if (_category == _FilesCategory.all && photos.isNotEmpty)
+                        const SizedBox(height: 10),
+                    ],
+                    if ((_category == _FilesCategory.all ||
+                            _category == _FilesCategory.photos) &&
+                        photos.isNotEmpty) ...[
+                      _CategorySectionHeader(
+                        icon: Icons.photo_library_rounded,
+                        title: 'Photos',
+                        count: photos.length,
+                        actionLabel:
+                            _category == _FilesCategory.all && photos.length > 4
+                                ? 'See all'
+                                : null,
+                        onAction: () =>
+                            setState(() => _category = _FilesCategory.photos),
                       ),
-                    ),
-                  )),
-                  if (_category == _FilesCategory.all &&
-                      (music.isNotEmpty || photos.isNotEmpty))
-                    const SizedBox(height: 10),
-                ],
-                if ((_category == _FilesCategory.all ||
-                        _category == _FilesCategory.music) &&
-                    music.isNotEmpty) ...[
-                  _CategorySectionHeader(
-                    icon: Icons.headphones_rounded,
-                    title: 'Music',
-                    count: music.length,
-                    primaryButtonLabel: 'Play All',
-                    onPrimaryButton: () => _openMediaItem(music.first, completed),
-                    actionLabel:
-                        _category == _FilesCategory.all && music.length > 4
-                            ? 'See all'
-                            : null,
-                    onAction: () =>
-                        setState(() => _category = _FilesCategory.music),
-                  ),
-                  const SizedBox(height: 10),
-                  ...((_category == _FilesCategory.all ? music.take(5) : music)
-                      .map(
-                    (item) => Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: _MusicTrackTile(
-                        item: item,
-                        onPlay: () => _openMediaItem(item, completed),
-                        onHide: () =>
-                            confirmAndHideDownloadToPrivate(context, ref, item),
-                        onShare: () => notifier.shareItem(item),
-                        onDelete: () =>
-                            confirmAndDeleteDownload(context, ref, item),
+                      const SizedBox(height: 10),
+                      GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: _category == _FilesCategory.all
+                            ? (photos.length > (wide ? 10 : 6)
+                                ? (wide ? 10 : 6)
+                                : photos.length)
+                            : photos.length,
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: photoCols,
+                          mainAxisSpacing: 10,
+                          crossAxisSpacing: 10,
+                          childAspectRatio: 0.76,
+                        ),
+                        itemBuilder: (ctx, idx) {
+                          final item = photos[idx];
+                          return _PhotoGridTile(
+                            item: item,
+                            onOpen: () => _openMediaItem(item, completed),
+                            onHide: () => confirmAndHideDownloadToPrivate(
+                              context,
+                              ref,
+                              item,
+                            ),
+                            onShare: () => notifier.shareItem(item),
+                            onDelete: () =>
+                                confirmAndDeleteDownload(context, ref, item),
+                          );
+                        },
                       ),
-                    ),
-                  )),
-                  if (_category == _FilesCategory.all && photos.isNotEmpty)
-                    const SizedBox(height: 10),
-                ],
-                if ((_category == _FilesCategory.all ||
-                        _category == _FilesCategory.photos) &&
-                    photos.isNotEmpty) ...[
-                  _CategorySectionHeader(
-                    icon: Icons.photo_library_rounded,
-                    title: 'Photos',
-                    count: photos.length,
-                    actionLabel:
-                        _category == _FilesCategory.all && photos.length > 4
-                            ? 'See all'
-                            : null,
-                    onAction: () =>
-                        setState(() => _category = _FilesCategory.photos),
-                  ),
-                  const SizedBox(height: 10),
-                  GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: _category == _FilesCategory.all
-                        ? photos.take(6).length
-                        : photos.length,
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      mainAxisSpacing: 10,
-                      crossAxisSpacing: 10,
-                      childAspectRatio: 0.76,
-                    ),
-                    itemBuilder: (ctx, idx) {
-                      final item = photos[idx];
-                      return _PhotoGridTile(
-                        item: item,
-                        onOpen: () => _openMediaItem(item, completed),
-                        onHide: () =>
-                            confirmAndHideDownloadToPrivate(context, ref, item),
-                        onShare: () => notifier.shareItem(item),
-                        onDelete: () =>
-                            confirmAndDeleteDownload(context, ref, item),
-                      );
-                    },
-                  ),
-                ],
-              ],
-            ]),
-          ),
-        ),
-      ],
+                    ],
+                  ],
+                ]),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

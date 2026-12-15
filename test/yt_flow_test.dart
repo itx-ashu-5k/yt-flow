@@ -21,6 +21,7 @@ import 'package:yt_flow/providers/media_player_provider.dart';
 import 'package:yt_flow/providers/private_vault_provider.dart';
 import 'package:yt_flow/providers/pro_provider.dart';
 import 'package:yt_flow/providers/settings_provider.dart';
+import 'package:yt_flow/services/windows/win_crypto.dart';
 import 'package:yt_flow/screens/history/history_screen.dart';
 import 'package:yt_flow/screens/settings/pro_upgrade_screen.dart';
 import 'package:yt_flow/screens/settings/referral_screen.dart';
@@ -1714,6 +1715,91 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Instagram Carousel Photo'), findsOneWidget);
       expect(find.text('Midnight Song'), findsNothing);
+    });
+
+    test('WinCrypto SHA-256, PBKDF2, and ECDSA P-256 verification match NIST/RFC vectors', () {
+      // SHA-256("abc") NIST FIPS 180-4 test vector
+      final shaHex = WinCrypto.sha256(utf8.encode('abc'))
+          .map((b) => b.toRadixString(16).padLeft(2, '0'))
+          .join();
+      expect(
+        shaHex,
+        'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+      );
+
+      // RFC 6070 PBKDF2-HMAC-SHA256 vector (password="password", salt="salt", c=1, dkLen=32)
+      final pbkdfHex = WinCrypto.pbkdf2HmacSha256(
+        password: 'password',
+        salt: utf8.encode('salt'),
+        iterations: 1,
+        keyLength: 32,
+      ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+      expect(
+        pbkdfHex,
+        '120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b',
+      );
+
+      // NIST P-256 SPKI ECDSA verify (valid vs tampered message)
+      const pubB64 =
+          'MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEgCRfd5q/uqC0YzE1/AyHJOf2MR1Q0LzvOaqsRNlhTrlCwes19/kF/PXa6Km5e4EJnuBZbO2PheKBdl5aNv866w==';
+      const sigB64 =
+          'MEYCIQDKarRxEMCYspBwZkjggcQxp2HPuAv/ECjtppbbdSO6XQIhAJRZzB4Ago6lsA3gDF+CH2nRMzED9vlrb5jb3s+yC/nF';
+      expect(
+        WinCrypto.verifyEcdsaP256Spki(
+          spkiPublicKeyBase64: pubB64,
+          messageBytes: utf8.encode('YTF1.testpayload'),
+          derSignature: base64Decode(sigB64),
+        ),
+        isTrue,
+      );
+      expect(
+        WinCrypto.verifyEcdsaP256Spki(
+          spkiPublicKeyBase64: pubB64,
+          messageBytes: utf8.encode('YTF1.tampered'),
+          derSignature: base64Decode(sigB64),
+        ),
+        isFalse,
+      );
+    });
+
+    testWidgets('Android hides Search History while Wide Desktop shows Left Sidebar Rail', (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'search_history_v1': ['lofi chill beats', 'https://youtu.be/dQw4w9WgXcQ'],
+      });
+      final prefs = await SharedPreferences.getInstance();
+
+      // 1. Mobile width (Android target default in tests): Search History is hidden & Bottom NavBar visible
+      tester.view.physicalSize = const Size(412, 915);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            downloadsProvider.overrideWith(_FakeDownloadsNotifier.new),
+            privateVaultProvider.overrideWith(_FakePrivateVaultNotifier.new),
+            mediaPlayerProvider.overrideWith(_FakeMediaPlayerNotifier.new),
+            proProvider.overrideWith(_FakeProNotifier.new),
+          ],
+          child: const YtFlowApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Android NEVER renders Search History even if entries exist in prefs
+      expect(find.text('Search History'), findsNothing);
+      expect(find.text('lofi chill beats'), findsNothing);
+      expect(find.text('Private Folder'), findsNothing);
+
+      // 2. Desktop wide window (1280x800): Left Sidebar Rail renders with Private Folder shortcut
+      tester.view.physicalSize = const Size(1280, 800);
+      await tester.pumpAndSettle();
+      expect(find.text('Private Folder'), findsOneWidget);
+      expect(find.text('Downloads'), findsOneWidget);
+      expect(find.text('Files'), findsOneWidget);
+      expect(find.text('Settings'), findsOneWidget);
     });
   });
 }

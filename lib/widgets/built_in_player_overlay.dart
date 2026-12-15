@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -207,10 +208,44 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
                     ],
                   ),
                 )
-              : const CircularProgressIndicator(
-                  strokeWidth: 2.5,
-                  color: Colors.white,
-                ),
+              : (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows)
+                  ? Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            ps.isPlaying
+                                ? Icons.desktop_windows_rounded
+                                : Icons.play_circle_outline_rounded,
+                            color: Colors.white70,
+                            size: 52,
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            ps.isPlaying
+                                ? 'Playing in YT Flow Video Window'
+                                : 'Desktop Video Paused',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          const Text(
+                            'Use the playback controls below to Play, Pause, Seek, Adjust Speed, or set a Sleep Timer.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.white60, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    )
+                  : const CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: Colors.white,
+                    ),
         ),
       );
     }

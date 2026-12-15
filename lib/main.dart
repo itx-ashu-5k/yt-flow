@@ -11,7 +11,7 @@ import 'services/database_service.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final prefs = await SharedPreferences.getInstance();
-  await DatabaseService.instance.database;
+  await DatabaseService.instance.init();
 
   runApp(
     ProviderScope(

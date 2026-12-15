@@ -18,6 +18,7 @@ import '../../widgets/playlist_sheet.dart';
 import '../../utils/pro_clipboard_helper.dart';
 import '../../widgets/pro_clipboard_dialog.dart';
 import '../../widgets/update_dialog.dart';
+import '../../widgets/yt_flow_logo.dart';
 import '../downloads/downloads_screen.dart';
 import '../history/history_screen.dart';
 import '../home/home_screen.dart';
@@ -233,72 +234,276 @@ class _MainShellState extends ConsumerState<MainShell>
           playerNotifier.minimize();
         }
       },
-      child: Stack(
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isDesktopWide = constraints.maxWidth >= 760;
+          final extendedRail = constraints.maxWidth >= 1120;
+
+          void onSelectTab(int idx) {
+            ref.read(navigationTabProvider.notifier).selectTab(idx);
+            if (idx == 2 || idx == 0) {
+              _syncExternalDeletions();
+            }
+          }
+
+          return Stack(
+            children: [
+              Scaffold(
+                body: SafeArea(
+                  child: Row(
+                    children: [
+                      if (isDesktopWide)
+                        _DesktopSidebarRail(
+                          selectedIndex: tabIndex,
+                          activeDownloadCount: activeCount,
+                          extended: extendedRail,
+                          onSelectTab: onSelectTab,
+                          onOpenPrivateFolder: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const PrivateFolderScreen(),
+                              ),
+                            );
+                          },
+                        ),
+                      Expanded(
+                        child: Column(
+                          children: [
+                            Expanded(
+                              child: IndexedStack(
+                                index: tabIndex,
+                                children: _tabs,
+                              ),
+                            ),
+                            if (hasMiniPlayer) const BuiltInPlayerOverlay(),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                bottomNavigationBar: isDesktopWide
+                    ? null
+                    : Container(
+                        decoration: BoxDecoration(
+                          border: Border(
+                            top: BorderSide(color: c.cardBorder, width: 1),
+                          ),
+                        ),
+                        child: NavigationBar(
+                          selectedIndex: tabIndex,
+                          onDestinationSelected: onSelectTab,
+                          destinations: [
+                            const NavigationDestination(
+                              icon: Icon(Icons.home_outlined),
+                              selectedIcon: Icon(Icons.home_rounded),
+                              label: 'Home',
+                            ),
+                            NavigationDestination(
+                              icon: Badge(
+                                isLabelVisible: activeCount > 0,
+                                backgroundColor: c.accent,
+                                textColor: Colors.white,
+                                label: Text('$activeCount'),
+                                child: const Icon(Icons.download_outlined),
+                              ),
+                              selectedIcon: Badge(
+                                isLabelVisible: activeCount > 0,
+                                backgroundColor: c.accent,
+                                textColor: Colors.white,
+                                label: Text('$activeCount'),
+                                child: const Icon(Icons.download_rounded),
+                              ),
+                              label: 'Downloads',
+                            ),
+                            const NavigationDestination(
+                              icon: Icon(Icons.folder_outlined),
+                              selectedIcon: Icon(Icons.folder_rounded),
+                              label: 'Files',
+                            ),
+                            const NavigationDestination(
+                              icon: Icon(Icons.settings_outlined),
+                              selectedIcon: Icon(Icons.settings_rounded),
+                              label: 'Settings',
+                            ),
+                          ],
+                        ),
+                      ),
+              ),
+              if (hasExpandedPlayer) const BuiltInPlayerOverlay(),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _DesktopSidebarRail extends StatelessWidget {
+  final int selectedIndex;
+  final int activeDownloadCount;
+  final bool extended;
+  final ValueChanged<int> onSelectTab;
+  final VoidCallback onOpenPrivateFolder;
+
+  const _DesktopSidebarRail({
+    required this.selectedIndex,
+    required this.activeDownloadCount,
+    required this.extended,
+    required this.onSelectTab,
+    required this.onOpenPrivateFolder,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ytColors;
+    final items = [
+      (icon: Icons.home_outlined, activeIcon: Icons.home_rounded, label: 'Home', badge: 0),
+      (icon: Icons.download_outlined, activeIcon: Icons.download_rounded, label: 'Downloads', badge: activeDownloadCount),
+      (icon: Icons.folder_outlined, activeIcon: Icons.folder_rounded, label: 'Files', badge: 0),
+      (icon: Icons.settings_outlined, activeIcon: Icons.settings_rounded, label: 'Settings', badge: 0),
+    ];
+
+    return Container(
+      width: extended ? 224 : 80,
+      decoration: BoxDecoration(
+        color: Theme.of(context).scaffoldBackgroundColor,
+        border: Border(right: BorderSide(color: c.cardBorder, width: 1)),
+      ),
+      child: Column(
+        crossAxisAlignment:
+            extended ? CrossAxisAlignment.stretch : CrossAxisAlignment.center,
         children: [
-          Scaffold(
-            body: SafeArea(
-              child: Column(
-                children: [
+          Padding(
+            padding: EdgeInsets.fromLTRB(extended ? 18 : 12, 18, 12, 16),
+            child: Row(
+              mainAxisAlignment:
+                  extended ? MainAxisAlignment.start : MainAxisAlignment.center,
+              children: [
+                const YtFlowLogo(size: 32),
+                if (extended) ...[
+                  const SizedBox(width: 10),
                   Expanded(
-                    child: IndexedStack(
-                      index: tabIndex,
-                      children: _tabs,
+                    child: Text(
+                      AppConstants.appName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.4,
+                        color: c.ink,
+                      ),
                     ),
                   ),
-                  if (hasMiniPlayer) const BuiltInPlayerOverlay(),
                 ],
+              ],
+            ),
+          ),
+          for (var i = 0; i < items.length; i++)
+            Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: extended ? 12 : 8,
+                vertical: 3,
+              ),
+              child: Material(
+                color: selectedIndex == i ? c.softSurface : Colors.transparent,
+                borderRadius: BorderRadius.circular(12),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(12),
+                  onTap: () => onSelectTab(i),
+                  child: Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: extended ? 14 : 8,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: extended
+                          ? MainAxisAlignment.start
+                          : MainAxisAlignment.center,
+                      children: [
+                        Badge(
+                          isLabelVisible: items[i].badge > 0,
+                          backgroundColor: c.accent,
+                          textColor: Colors.white,
+                          label: Text('${items[i].badge}'),
+                          child: Icon(
+                            selectedIndex == i
+                                ? items[i].activeIcon
+                                : items[i].icon,
+                            size: 22,
+                            color: selectedIndex == i ? c.ink : c.muted,
+                          ),
+                        ),
+                        if (extended) ...[
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Text(
+                              items[i].label,
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: selectedIndex == i
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: selectedIndex == i ? c.ink : c.muted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
-            bottomNavigationBar: Container(
-              decoration: BoxDecoration(
-                border: Border(top: BorderSide(color: c.cardBorder, width: 1)),
-              ),
-              child: NavigationBar(
-                selectedIndex: tabIndex,
-                onDestinationSelected: (idx) {
-                  ref.read(navigationTabProvider.notifier).selectTab(idx);
-                  if (idx == 2 || idx == 0) {
-                    _syncExternalDeletions();
-                  }
-                },
-                destinations: [
-                  const NavigationDestination(
-                    icon: Icon(Icons.home_outlined),
-                    selectedIcon: Icon(Icons.home_rounded),
-                    label: 'Home',
+          const Spacer(),
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              extended ? 12 : 8,
+              8,
+              extended ? 12 : 8,
+              18,
+            ),
+            child: Tooltip(
+              message: 'Private Folder',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: onOpenPrivateFolder,
+                child: Container(
+                  padding: EdgeInsets.symmetric(
+                    horizontal: extended ? 14 : 10,
+                    vertical: 11,
                   ),
-                  NavigationDestination(
-                    icon: Badge(
-                      isLabelVisible: activeCount > 0,
-                      backgroundColor: c.accent,
-                      textColor: Colors.white,
-                      label: Text('$activeCount'),
-                      child: const Icon(Icons.download_outlined),
-                    ),
-                    selectedIcon: Badge(
-                      isLabelVisible: activeCount > 0,
-                      backgroundColor: c.accent,
-                      textColor: Colors.white,
-                      label: Text('$activeCount'),
-                      child: const Icon(Icons.download_rounded),
-                    ),
-                    label: 'Downloads',
+                  decoration: BoxDecoration(
+                    color: c.softSurface,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: c.cardBorder),
                   ),
-                  const NavigationDestination(
-                    icon: Icon(Icons.folder_outlined),
-                    selectedIcon: Icon(Icons.folder_rounded),
-                    label: 'Files',
+                  child: Row(
+                    mainAxisAlignment: extended
+                        ? MainAxisAlignment.start
+                        : MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.lock_outline_rounded, size: 19, color: c.ink),
+                      if (extended) ...[
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            'Private Folder',
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w600,
+                              color: c.ink,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
-                  const NavigationDestination(
-                    icon: Icon(Icons.settings_outlined),
-                    selectedIcon: Icon(Icons.settings_rounded),
-                    label: 'Settings',
-                  ),
-                ],
+                ),
               ),
             ),
           ),
-          if (hasExpandedPlayer) const BuiltInPlayerOverlay(),
         ],
       ),
     );

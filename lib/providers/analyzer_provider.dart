@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/utils/formatters.dart';
@@ -104,10 +105,13 @@ class AnalyzerNotifier extends Notifier<AnalyzerState> {
       clearClipboardCandidate: true,
     );
 
-    try {
-      await ref.read(searchHistoryProvider.notifier).addEntry(trimmed);
-    } catch (_) {
-      // Ignore in widget tests without SharedPreferences override
+    // Keep Search History strictly on Windows Desktop; Android hides Search History.
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+      try {
+        await ref.read(searchHistoryProvider.notifier).addEntry(trimmed);
+      } catch (_) {
+        // Ignore in widget tests without SharedPreferences override
+      }
     }
 
     try {

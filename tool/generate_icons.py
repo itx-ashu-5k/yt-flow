@@ -173,7 +173,17 @@ def main() -> None:
             out_dir / "ic_launcher_foreground.png", "PNG"
         )
 
-    print("Generated all Light/Dark YT Flow assets and Android icons successfully.")
+    # Windows multi-resolution app icon (.ico) stored cleanly in windows_installer/
+    win_dir = root / "windows_installer"
+    win_dir.mkdir(parents=True, exist_ok=True)
+    win_base = fit_centered(light_icon, 256, 0.78, bg_color=(255, 255, 255, 255))
+    win_base.save(
+        win_dir / "yt_flow_icon.ico",
+        format="ICO",
+        sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)],
+    )
+
+    print("Generated all Light/Dark YT Flow assets, Android icons, and Windows .ico successfully.")
 
 
 if __name__ == "__main__":

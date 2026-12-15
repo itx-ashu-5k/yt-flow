@@ -1,15 +1,76 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../models/download_item.dart';
 
-/// Local SQLite store for YT Flow download queue and history.
+/// Local persistent store for YT Flow download queue and history.
+/// Uses SQLite on Android and a pure-Dart atomic JSON store on Windows Desktop.
 class DatabaseService {
   DatabaseService._();
   static final DatabaseService instance = DatabaseService._();
 
   Database? _db;
+  File? _winStoreFile;
+  List<Map<String, dynamic>>? _winCache;
+
+  bool get _isWindows => !kIsWeb && Platform.isWindows;
+
+  Future<void> init() async {
+    if (_isWindows) {
+      await _loadWinStore();
+      return;
+    }
+    await database;
+  }
+
+  Future<File> _getWinStoreFile() async {
+    if (_winStoreFile != null) return _winStoreFile!;
+    final dir = await getApplicationSupportDirectory();
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    _winStoreFile = File(p.join(dir.path, 'yt_flow_downloads.json'));
+    return _winStoreFile!;
+  }
+
+  Future<List<Map<String, dynamic>>> _loadWinStore() async {
+    if (_winCache != null) return _winCache!;
+    final file = await _getWinStoreFile();
+    if (await file.exists()) {
+      try {
+        final raw = await file.readAsString();
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          _winCache = decoded
+              .whereType<Map>()
+              .map((m) => Map<String, dynamic>.from(m))
+              .toList();
+          return _winCache!;
+        }
+      } catch (_) {}
+    }
+    _winCache = [];
+    return _winCache!;
+  }
+
+  Future<void> _saveWinStore() async {
+    final file = await _getWinStoreFile();
+    final tmp = File('${file.path}.tmp');
+    await tmp.writeAsString(jsonEncode(_winCache ?? const []), flush: true);
+    try {
+      await tmp.rename(file.path);
+    } catch (_) {
+      await file.writeAsString(jsonEncode(_winCache ?? const []), flush: true);
+      try {
+        await tmp.delete();
+      } catch (_) {}
+    }
+  }
 
   Future<Database> get database async {
     if (_db != null) return _db!;
@@ -74,12 +135,30 @@ class DatabaseService {
   }
 
   Future<List<DownloadItem>> getAllDownloads() async {
+    if (_isWindows) {
+      final rows = await _loadWinStore();
+      final items = rows.map(DownloadItem.fromDbMap).toList();
+      items.sort((a, b) => b.createdAtMs.compareTo(a.createdAtMs));
+      return items;
+    }
     final db = await database;
     final rows = await db.query('downloads', orderBy: 'created_at_ms DESC');
     return rows.map(DownloadItem.fromDbMap).toList();
   }
 
   Future<void> upsertDownload(DownloadItem item) async {
+    if (_isWindows) {
+      final rows = await _loadWinStore();
+      final map = item.toDbMap();
+      final idx = rows.indexWhere((r) => r['id'] == item.id);
+      if (idx >= 0) {
+        rows[idx] = map;
+      } else {
+        rows.insert(0, map);
+      }
+      await _saveWinStore();
+      return;
+    }
     final db = await database;
     await db.insert(
       'downloads',
@@ -89,11 +168,27 @@ class DatabaseService {
   }
 
   Future<void> deleteById(String id) async {
+    if (_isWindows) {
+      final rows = await _loadWinStore();
+      rows.removeWhere((r) => r['id'] == id);
+      await _saveWinStore();
+      return;
+    }
     final db = await database;
     await db.delete('downloads', where: 'id = ?', whereArgs: [id]);
   }
 
   Future<void> clearCompletedHistory() async {
+    if (_isWindows) {
+      final rows = await _loadWinStore();
+      rows.removeWhere(
+        (r) =>
+            r['status'] == DownloadStatus.completed.name &&
+            ((r['is_private'] as num?)?.toInt() ?? 0) == 0,
+      );
+      await _saveWinStore();
+      return;
+    }
     final db = await database;
     await db.delete(
       'downloads',
@@ -103,6 +198,21 @@ class DatabaseService {
   }
 
   Future<void> clearFinishedHistory() async {
+    if (_isWindows) {
+      final rows = await _loadWinStore();
+      final finished = {
+        DownloadStatus.completed.name,
+        DownloadStatus.failed.name,
+        DownloadStatus.cancelled.name,
+      };
+      rows.removeWhere(
+        (r) =>
+            finished.contains(r['status']) &&
+            ((r['is_private'] as num?)?.toInt() ?? 0) == 0,
+      );
+      await _saveWinStore();
+      return;
+    }
     final db = await database;
     await db.delete(
       'downloads',
@@ -116,6 +226,16 @@ class DatabaseService {
   }
 
   Future<void> deletePrivateCompletedHistory() async {
+    if (_isWindows) {
+      final rows = await _loadWinStore();
+      rows.removeWhere(
+        (r) =>
+            ((r['is_private'] as num?)?.toInt() ?? 0) == 1 &&
+            r['status'] == DownloadStatus.completed.name,
+      );
+      await _saveWinStore();
+      return;
+    }
     final db = await database;
     await db.delete(
       'downloads',

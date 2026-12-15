@@ -19,7 +19,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Generate PNG Logos & Adaptive Launcher Icons
+      - name: Generate PNG Logos, Adaptive Icons & Windows ICO
         run: |
           python3 -m pip install --quiet pillow
           python3 tool/generate_icons.py
@@ -114,7 +114,7 @@ jobs:
           name: YT-Flow-All-Release-Artifacts
           path: release-assets/*
 
-      - name: Publish to GitHub Release
+      - name: Publish Android Assets to GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -126,10 +126,114 @@ jobs:
           else
             gh release create "${TAG}" release-assets/* \
               --title "YT Flow ${TAG}" \
-              --notes "YT Flow ${TAG}: Major YouTube-Style UI Redesign — YouTube True Dark (#0F0F0F) & Light theme with #FF0033 accents (keeping YT Flow's logo & icons intact), top Search Bar with persistent Search History, full-width 16:9 YouTube Search Feed cards, 4 bottom tabs (Home, Downloads, Files, Settings), and a category-wise Files tab (16:9 Video cards, Music tracks + Play All, 2-column Photos Grid)."
+              --notes "YT Flow ${TAG}: Windows Desktop Release + Android YouTube-Style UI — adds full Windows x64 Desktop support (responsive Left Sidebar Navigation Rail, multi-column YouTube grids, Explorer reveal, bundled yt-dlp + FFmpeg + FFplay, DPAPI + ECDSA P-256 Pro/Vault, Setup.exe installer + Portable ZIP) and removes Search History from the Android App while keeping Android APK under 20 MiB."
           fi
 
-      - name: Publish In-App Update Manifest (version.json)
+  windows_build:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Python & Generate Brand Assets
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate Logos & Windows Icon
+        run: |
+          python -m pip install --quiet pillow
+          python tool/generate_icons.py
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Get Dependencies
+        run: flutter pub get
+
+      - name: Generate Windows Desktop Runner Scaffold & Branding
+        shell: pwsh
+        run: |
+          flutter create --platforms=windows --project-name yt_flow .
+          Copy-Item -Force "windows_installer\yt_flow_icon.ico" "windows\runner\resources\app_icon.ico"
+          (Get-Content "windows\runner\main.cpp") -replace 'window\.Create\(L"yt_flow"', 'window.Create(L"YT Flow"' | Set-Content "windows\runner\main.cpp"
+          (Get-Content "windows\runner\Runner.rc") -replace '"yt_flow\.exe"', '"yt_flow.exe"' -replace '"yt_flow"', '"YT Flow"' | Set-Content "windows\runner\Runner.rc"
+
+      - name: Build Windows Release Executable
+        run: flutter build windows --release
+
+      - name: Bundle Verified yt-dlp.exe, ffmpeg.exe & ffplay.exe
+        shell: pwsh
+        run: |
+          $releaseDir = "build\windows\x64\runner\Release"
+          if (-not (Test-Path $releaseDir)) {
+            throw "Windows release output directory missing: $releaseDir"
+          }
+          $binDir = Join-Path $releaseDir "bin"
+          New-Item -ItemType Directory -Force -Path $binDir | Out-Null
+
+          $ProgressPreference = 'SilentlyContinue'
+          Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile (Join-Path $binDir "yt-dlp.exe")
+
+          $ffZip = "$env:RUNNER_TEMP\ffmpeg-essentials.zip"
+          $ffExtract = "$env:RUNNER_TEMP\ffmpeg-extract"
+          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $ffZip
+          Expand-Archive -Path $ffZip -DestinationPath $ffExtract -Force
+
+          $ffmpegExe = Get-ChildItem -Path $ffExtract -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
+          $ffplayExe = Get-ChildItem -Path $ffExtract -Recurse -Filter "ffplay.exe" | Select-Object -First 1
+          if (-not $ffmpegExe -or -not $ffplayExe) {
+            throw "Failed to extract ffmpeg.exe / ffplay.exe"
+          }
+          Copy-Item -Force $ffmpegExe.FullName (Join-Path $binDir "ffmpeg.exe")
+          Copy-Item -Force $ffplayExe.FullName (Join-Path $binDir "ffplay.exe")
+          Get-ChildItem $binDir
+
+      - name: Build Portable ZIP & Inno Setup Installer (.exe)
+        shell: pwsh
+        run: |
+          $verLine = (Select-String -Path "pubspec.yaml" -Pattern "^version:\s*(.+)$" | Select-Object -First 1).Matches.Groups[1].Value.Trim()
+          $verName = $verLine.Split('+')[0]
+
+          New-Item -ItemType Directory -Force -Path "dist_windows" | Out-Null
+          $portableZip = "dist_windows\YT-Flow-v${verName}-windows-x64-portable.zip"
+          Compress-Archive -Path "build\windows\x64\runner\Release\*" -DestinationPath $portableZip -CompressionLevel Optimal
+
+          choco install innosetup -y --no-progress
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $iscc = "ISCC.exe"
+          }
+          & $iscc "/DMyAppVersion=$verName" "windows_installer\ytflow.iss"
+          Get-ChildItem "dist_windows"
+
+      - name: Upload Windows Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: YT-Flow-Windows-Release-Artifacts
+          path: dist_windows/*
+
+      - name: Upload Windows Assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $verLine = (Select-String -Path "pubspec.yaml" -Pattern "^version:\s*(.+)$" | Select-Object -First 1).Matches.Groups[1].Value.Trim()
+          $verName = $verLine.Split('+')[0]
+          $tag = "v${verName}"
+          gh release upload $tag dist_windows/* --clobber
+
+  publish_manifest:
+    needs: [build, windows_build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Publish Unified In-App Update Manifest (version.json)
         run: |
           VER_RAW=$(grep -m1 '^version:' pubspec.yaml | awk '{print $2}')
           VER_NAME=${VER_RAW%%+*}
@@ -138,12 +242,17 @@ jobs:
           {
             "latestVersion": "${VER_NAME}",
             "versionCode": ${VER_CODE},
-            "changelog": "• YouTube-Style Home & Theme: True Dark (#0F0F0F) / Clean Light with subtle YouTube Red (#FF0033) accents, top Search bar with Search History, and full-width 16:9 Search Feed cards\n• Clean 4-Tab Navigation: Home, Downloads, Files, Settings\n• Category-Wise Files Tab: Organized Videos (16:9 cards), Music (tracks + Play All), and Photos (2-column Grid)",
+            "changelog": "• Windows Desktop App (x64): Responsive YouTube Desktop Left Sidebar & Multi-Column Grids, full Video/Music/Photo & Playlist extraction, Private Vault (DPAPI + PIN), Pro License (ECDSA P-256), plus Setup.exe installer & Portable ZIP\n• Android Cleanups: Removed Search History from Android Home screen while keeping arm64-v8a APK under 20 MiB",
             "apks": {
               "arm64-v8a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-arm64-v8a-higher-signed.apk",
               "armeabi-v7a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-armeabi-v7a-lower-signed.apk",
               "x86_64": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-x86_64-signed.apk",
               "universal": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-universal-signed.apk"
+            },
+            "windows": {
+              "version": "${VER_NAME}",
+              "setup": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-windows-x64-setup.exe",
+              "zip": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-windows-x64-portable.zip"
             }
           }
           EOF
