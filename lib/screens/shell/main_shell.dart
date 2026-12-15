@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -236,7 +237,10 @@ class _MainShellState extends ConsumerState<MainShell>
       },
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final isDesktopWide = constraints.maxWidth >= 760;
+          final isWindowsDesktop =
+              !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
+          final isDesktopWide = constraints.maxWidth >= 900 ||
+              (isWindowsDesktop && constraints.maxWidth >= 700);
           final extendedRail = constraints.maxWidth >= 1120;
 
           void onSelectTab(int idx) {
