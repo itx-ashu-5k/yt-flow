@@ -226,7 +226,7 @@ class WinDownloadManager {
       }
 
       if (_isCancelledOrPaused(id)) return;
-      if (producedTempFile == null || !await producedTempFile.exists()) {
+      if (!await producedTempFile.exists()) {
         throw StateError('Download did not produce an output file.');
       }
 
@@ -649,7 +649,7 @@ class WinDownloadManager {
       await resp.drain<void>();
       final len = resp.contentLength;
       final accept =
-          '${resp.headers.value(HttpHeaders.acceptRangesHeader) ?? ''}'.toLowerCase() ==
+          (resp.headers.value(HttpHeaders.acceptRangesHeader) ?? '').toLowerCase() ==
               'bytes';
       if (resp.statusCode < 400 && len > 0) {
         return _UrlProbe(resp.statusCode, len, accept);
@@ -669,7 +669,7 @@ class WinDownloadManager {
       total = int.tryParse(match.group(1)!) ?? total;
     }
     final accept = resp.statusCode == 206 ||
-        '${resp.headers.value(HttpHeaders.acceptRangesHeader) ?? ''}'.toLowerCase() ==
+        (resp.headers.value(HttpHeaders.acceptRangesHeader) ?? '').toLowerCase() ==
             'bytes';
     return _UrlProbe(resp.statusCode, total, accept);
   }
@@ -890,19 +890,18 @@ class WinDownloadManager {
     String? errorMessage,
   }) {
     if (_events.isClosed) return;
-    _events.add({
-      'id': id,
-      if (status != null) 'status': status,
-      if (progress != null) 'progress': progress,
-      if (downloadedBytes != null) 'downloadedBytes': downloadedBytes,
-      if (totalBytes != null) 'totalBytes': totalBytes,
-      if (speedBps != null) 'speedBps': speedBps,
-      if (phaseText != null) 'phaseText': phaseText,
-      if (savedUri != null) 'savedUri': savedUri,
-      if (displayPath != null) 'displayPath': displayPath,
-      if (mimeType != null) 'mimeType': mimeType,
-      if (errorMessage != null) 'errorMessage': errorMessage,
-    });
+    final map = <String, dynamic>{'id': id};
+    if (status != null) map['status'] = status;
+    if (progress != null) map['progress'] = progress;
+    if (downloadedBytes != null) map['downloadedBytes'] = downloadedBytes;
+    if (totalBytes != null) map['totalBytes'] = totalBytes;
+    if (speedBps != null) map['speedBps'] = speedBps;
+    if (phaseText != null) map['phaseText'] = phaseText;
+    if (savedUri != null) map['savedUri'] = savedUri;
+    if (displayPath != null) map['displayPath'] = displayPath;
+    if (mimeType != null) map['mimeType'] = mimeType;
+    if (errorMessage != null) map['errorMessage'] = errorMessage;
+    _events.add(map);
   }
 }
 

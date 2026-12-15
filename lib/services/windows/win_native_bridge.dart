@@ -5,8 +5,8 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
-import '../core/constants/app_constants.dart';
-import '../services/native_bridge.dart';
+import '../../core/constants/app_constants.dart';
+import '../native_bridge.dart';
 import 'win_download_manager.dart';
 import 'win_extractor.dart';
 import 'win_media_player.dart';
@@ -255,7 +255,6 @@ class WinNativeBridge {
         title: title,
         format: format,
         mediaKind: mediaKind,
-        locationMode: locationMode,
       );
 
   Future<Map<dynamic, dynamic>> vaultMoveToPrivate({
@@ -333,7 +332,7 @@ class WinNativeBridge {
     if (uri.isEmpty) return null;
     try {
       final f = File(uri);
-      if (await f.exists()) return f.readAsBytes();
+      if (await f.exists()) return await f.readAsBytes();
     } catch (_) {}
     return null;
   }

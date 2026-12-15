@@ -1732,7 +1732,7 @@ void main() {
         password: 'password',
         salt: utf8.encode('salt'),
         iterations: 1,
-        keyLength: 32,
+        dkLen: 32,
       ).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
       expect(
         pbkdfHex,

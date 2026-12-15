@@ -390,7 +390,7 @@ typedef _CryptProtectNative = ffi.Int32 Function(
   ffi.Pointer<_DataBlob> pOptionalEntropy,
   ffi.Pointer<ffi.Void> pvReserved,
   ffi.Pointer<ffi.Void> pPromptStruct,
-  @ffi.Uint32() int dwFlags,
+  ffi.Uint32 dwFlags,
   ffi.Pointer<_DataBlob> pDataOut,
 );
 typedef _CryptProtectDart = int Function(
