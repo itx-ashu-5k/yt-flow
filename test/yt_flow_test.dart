@@ -1702,10 +1702,18 @@ void main() {
       expect(find.text('Videos (1)'), findsAtLeastNWidgets(1));
       expect(find.text('Music (1)'), findsAtLeastNWidgets(1));
       expect(find.text('Photos (1)'), findsAtLeastNWidgets(1));
-      expect(find.text('Play All'), findsOneWidget);
       expect(find.text('YouTube Video Sample'), findsOneWidget);
+
+      await tester.tap(find.text('Music (1)').first);
+      await tester.pumpAndSettle();
+      expect(find.text('Play All'), findsOneWidget);
       expect(find.text('Midnight Song'), findsOneWidget);
+      expect(find.text('YouTube Video Sample'), findsNothing);
+
+      await tester.tap(find.text('Photos (1)').first);
+      await tester.pumpAndSettle();
       expect(find.text('Instagram Carousel Photo'), findsOneWidget);
+      expect(find.text('Midnight Song'), findsNothing);
     });
   });
 }
