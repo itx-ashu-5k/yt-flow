@@ -12,6 +12,7 @@ import '../../providers/media_player_provider.dart';
 import '../../providers/navigation_provider.dart';
 import '../../providers/private_vault_provider.dart';
 import '../../providers/pro_provider.dart';
+import '../../providers/search_history_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../widgets/delete_download_dialog.dart';
 import '../../widgets/download_item_tile.dart';
@@ -222,6 +223,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final analyzer = ref.watch(analyzerProvider);
+    final searchHistory = ref.watch(searchHistoryProvider);
     final downloads = ref.watch(downloadsProvider);
     final recentCompleted = downloads
         .where((d) => !d.isPrivate && d.status == DownloadStatus.completed)
@@ -235,16 +237,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return CustomScrollView(
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 24),
           sliver: SliverList(
             delegate: SliverChildListDelegate([
               _buildHeader(context),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               UrlAnalyzerCard(
                 initialText: analyzer.inputText,
                 isLoading: analyzer.isLoading,
                 errorText: analyzer.errorMessage,
                 clipboardCandidate: analyzer.clipboardCandidate,
+                searchHistory: searchHistory,
+                onRemoveHistoryItem: (q) =>
+                    ref.read(searchHistoryProvider.notifier).removeEntry(q),
+                onClearHistory: () =>
+                    ref.read(searchHistoryProvider.notifier).clearAll(),
                 onDismissClipboard: () => ref
                     .read(analyzerProvider.notifier)
                     .dismissClipboardCandidate(),
@@ -278,18 +285,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     return Row(
       children: [
-        Container(
-          width: 44,
-          height: 44,
-          padding: const EdgeInsets.all(7),
-          decoration: BoxDecoration(
-            color: c.softSurface,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: c.cardBorder),
-          ),
-          child: const YtFlowLogo(size: 30),
-        ),
-        const SizedBox(width: 12),
+        const YtFlowLogo(size: 32),
+        const SizedBox(width: 10),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -298,19 +295,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 AppConstants.appName,
                 style: TextStyle(
                   fontSize: 20,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w800,
                   color: c.ink,
-                  letterSpacing: -0.4,
+                  letterSpacing: -0.5,
                 ),
               ),
               Text(
                 AppConstants.appTagline,
-                style: TextStyle(fontSize: 12, color: c.muted),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.5, color: c.muted),
               ),
             ],
           ),
         ),
-        IconButton.outlined(
+        IconButton(
           tooltip: 'Toggle theme',
           onPressed: () {
             final next = isDark ? ThemeMode.light : ThemeMode.dark;
@@ -318,7 +317,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           },
           icon: Icon(
             isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-            size: 20,
+            size: 22,
           ),
         ),
       ],
@@ -330,79 +329,179 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          'Search Results for "${analyzer.searchQuery ?? ''}"',
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            color: c.ink,
-          ),
+        Row(
+          children: [
+            Container(
+              width: 4,
+              height: 16,
+              decoration: BoxDecoration(
+                color: c.accent,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Results for "${analyzer.searchQuery ?? ''}"',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                  color: c.ink,
+                ),
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
         ListView.separated(
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           itemCount: analyzer.searchResults.length,
-          separatorBuilder: (_, _) => const SizedBox(height: 10),
+          separatorBuilder: (_, _) => const SizedBox(height: 16),
           itemBuilder: (context, idx) {
             final entry = analyzer.searchResults[idx];
+            final badgeText = switch (entry.itemType) {
+              'channel' => 'Channel',
+              'playlist' => '${entry.streamCount} videos',
+              _ => Formatters.duration(entry.durationSeconds),
+            };
+            final metaText = switch (entry.itemType) {
+              'channel' => '${entry.uploader} • Channel',
+              'playlist' => '${entry.uploader} • Playlist',
+              _ => entry.viewCount > 0
+                  ? '${entry.uploader} • ${Formatters.views(entry.viewCount)}'
+                  : entry.uploader,
+            };
+            final avatarChar = entry.uploader.trim().isNotEmpty
+                ? entry.uploader.trim()[0].toUpperCase()
+                : 'Y';
+
             return Card(
-              child: ListTile(
-                contentPadding: const EdgeInsets.all(10),
-                leading: ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: Container(
-                    width: 84,
-                    height: 54,
-                    color: c.softSurface,
-                    child: entry.thumbnailUrl.isNotEmpty
-                        ? Image.network(
-                            entry.thumbnailUrl,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => Icon(
-                              entry.itemType == 'channel'
-                                  ? Icons.account_circle_outlined
-                                  : Icons.play_circle_outline,
-                              color: c.muted,
-                            ),
-                          )
-                        : Icon(
-                            entry.itemType == 'channel'
-                                ? Icons.account_circle_outlined
-                                : Icons.play_circle_outline,
-                            color: c.muted,
-                          ),
-                  ),
-                ),
-                title: Text(
-                  entry.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: c.ink,
-                  ),
-                ),
-                subtitle: Text(
-                  switch (entry.itemType) {
-                    'channel' => '${entry.uploader} • Channel (Browse & Batch)',
-                    'playlist' => '${entry.uploader} • Playlist (${entry.streamCount} videos)',
-                    _ => '${entry.uploader} • ${Formatters.duration(entry.durationSeconds)}',
-                  },
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: c.muted),
-                ),
-                trailing: Icon(
-                  Icons.arrow_forward_ios_rounded,
-                  size: 15,
-                  color: c.muted,
-                ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
                 onTap: () {
                   _lastVideoUrl = null;
                   ref.read(analyzerProvider.notifier).analyze(entry.url);
                 },
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    AspectRatio(
+                      aspectRatio: 16 / 9,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Container(
+                            color: c.softSurface,
+                            child: entry.thumbnailUrl.isNotEmpty
+                                ? Image.network(
+                                    entry.thumbnailUrl,
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) => Icon(
+                                      entry.itemType == 'channel'
+                                          ? Icons.account_circle_outlined
+                                          : Icons.play_circle_outline,
+                                      size: 42,
+                                      color: c.muted,
+                                    ),
+                                  )
+                                : Icon(
+                                    entry.itemType == 'channel'
+                                        ? Icons.account_circle_outlined
+                                        : Icons.play_circle_outline,
+                                    size: 42,
+                                    color: c.muted,
+                                  ),
+                          ),
+                          if (badgeText.isNotEmpty)
+                            Positioned(
+                              right: 10,
+                              bottom: 10,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.82),
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  badgeText,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 11, 12, 12),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          CircleAvatar(
+                            radius: 18,
+                            backgroundColor: c.softSurface,
+                            child: Text(
+                              avatarChar,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: c.ink,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  entry.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: c.ink,
+                                    height: 1.3,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  metaText,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 12, color: c.muted),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton.filledTonal(
+                            tooltip: 'Analyze & Download',
+                            onPressed: () {
+                              _lastVideoUrl = null;
+                              ref.read(analyzerProvider.notifier).analyze(entry.url);
+                            },
+                            style: IconButton.styleFrom(
+                              backgroundColor: c.softSurface,
+                              foregroundColor: c.ink,
+                            ),
+                            icon: const Icon(Icons.download_rounded, size: 19),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             );
           },
@@ -1100,7 +1199,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               TextButton(
                 onPressed: () =>
                     ref.read(navigationTabProvider.notifier).selectTab(2),
-                child: const Text('History'),
+                child: const Text('Files'),
               ),
           ],
         ),

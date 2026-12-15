@@ -118,7 +118,7 @@ class DownloadItemTile extends StatelessWidget {
                     minHeight: 6,
                     backgroundColor: c.softSurface,
                     valueColor: AlwaysStoppedAnimation<Color>(
-                      status == DownloadStatus.paused ? c.warning : c.ink,
+                      status == DownloadStatus.paused ? c.warning : c.accent,
                     ),
                   ),
                 ),

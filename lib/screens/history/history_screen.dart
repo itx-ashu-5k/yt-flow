@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -8,15 +10,17 @@ import '../../providers/downloads_provider.dart';
 import '../../providers/media_player_provider.dart';
 import '../../services/native_bridge.dart';
 import '../../widgets/delete_download_dialog.dart';
-import '../../widgets/download_item_tile.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/image_preview_dialog.dart';
 import '../../widgets/vault_pin_dialogs.dart';
 import '../vault/private_folder_screen.dart';
 
-enum _HistoryFilter { all, videos, audio, images }
+enum _FilesCategory { all, videos, music, photos }
 
-/// Tab 3: Completed Video, Audio & Image History with search, media filter, Open/Share/Delete.
+/// Alias for clarity across navigation & tests.
+typedef FilesScreen = HistoryScreen;
+
+/// Tab 3: Category-aligned Files browser for downloaded Videos, Music & Photos.
 class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({super.key});
 
@@ -25,7 +29,7 @@ class HistoryScreen extends ConsumerStatefulWidget {
 }
 
 class _HistoryScreenState extends ConsumerState<HistoryScreen> {
-  _HistoryFilter _filter = _HistoryFilter.all;
+  _FilesCategory _category = _FilesCategory.all;
   String _searchQuery = '';
   StorageInfo? _storageInfo;
 
@@ -42,13 +46,13 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     } catch (_) {}
   }
 
-  Future<void> _confirmClearHistory() async {
+  Future<void> _confirmClearFiles() async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Clear Download History'),
+        title: const Text('Clear Files List'),
         content: const Text(
-          'Remove all completed entries from the History list? Saved files on your device storage will not be deleted.',
+          'Remove all completed entries from the Files list? Saved files on your device storage will not be deleted.',
         ),
         actions: [
           TextButton(
@@ -67,6 +71,28 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
     }
   }
 
+  Future<void> _openMediaItem(
+    DownloadItem item,
+    List<DownloadItem> playlistPool,
+  ) async {
+    if (item.isImage) {
+      await showDownloadedImagePreview(context, ref, item);
+      return;
+    }
+    final ok = await ref
+        .read(mediaPlayerProvider.notifier)
+        .openItem(item, playlistPool);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Could not play file. It may have been moved or deleted.',
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.ytColors;
@@ -76,28 +102,35 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
         .where((e) => !e.isPrivate && e.status == DownloadStatus.completed)
         .toList();
 
-    final videoCount = completed.where((e) => e.isVideo).length;
-    final audioCount = completed.where((e) => e.isAudio).length;
-    final imageCount = completed.where((e) => e.isImage).length;
+    final query = _searchQuery.trim().toLowerCase();
+    final searched = query.isEmpty
+        ? completed
+        : completed.where((item) {
+            return item.title.toLowerCase().contains(query) ||
+                item.uploader.toLowerCase().contains(query) ||
+                item.format.toLowerCase().contains(query);
+          }).toList();
+
+    final videos = searched.where((e) => e.isVideo).toList();
+    final music = searched.where((e) => e.isAudio).toList();
+    final photos = searched.where((e) => e.isImage).toList();
+
+    final totalVideoCount = completed.where((e) => e.isVideo).length;
+    final totalMusicCount = completed.where((e) => e.isAudio).length;
+    final totalPhotoCount = completed.where((e) => e.isImage).length;
     final totalBytes = completed.fold<int>(0, (sum, e) => sum + e.totalBytes);
 
-    final filtered = completed.where((item) {
-      if (_filter == _HistoryFilter.videos && !item.isVideo) return false;
-      if (_filter == _HistoryFilter.audio && !item.isAudio) return false;
-      if (_filter == _HistoryFilter.images && !item.isImage) return false;
-      if (_searchQuery.trim().isNotEmpty) {
-        final q = _searchQuery.trim().toLowerCase();
-        return item.title.toLowerCase().contains(q) ||
-            item.uploader.toLowerCase().contains(q) ||
-            item.format.toLowerCase().contains(q);
-      }
-      return true;
-    }).toList();
+    final hasVisible = switch (_category) {
+      _FilesCategory.all => searched.isNotEmpty,
+      _FilesCategory.videos => videos.isNotEmpty,
+      _FilesCategory.music => music.isNotEmpty,
+      _FilesCategory.photos => photos.isNotEmpty,
+    };
 
     return CustomScrollView(
       slivers: [
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
           sliver: SliverList(
             delegate: SliverChildListDelegate([
               Row(
@@ -107,10 +140,10 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'History',
+                          'Files',
                           style: TextStyle(
                             fontSize: 22,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w800,
                             color: c.ink,
                             letterSpacing: -0.5,
                           ),
@@ -138,14 +171,14 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     const SizedBox(width: 8),
                     IconButton.outlined(
                       tooltip: 'Clear history',
-                      onPressed: _confirmClearHistory,
+                      onPressed: _confirmClearFiles,
                       icon: const Icon(Icons.cleaning_services_rounded, size: 19),
                     ),
                   ],
                 ],
               ),
               const SizedBox(height: 12),
-              _HistorySummaryBanner(
+              _FilesSummaryBanner(
                 completedCount: completed.length,
                 totalBytes: totalBytes,
                 freeBytes: _storageInfo?.freeBytes ?? 0,
@@ -154,7 +187,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
               TextField(
                 onChanged: (val) => setState(() => _searchQuery = val),
                 decoration: InputDecoration(
-                  hintText: 'Search downloaded videos, songs & photos...',
+                  hintText: 'Search downloaded videos, music & photos...',
                   prefixIcon: Icon(Icons.search_rounded, color: c.muted),
                 ),
               ),
@@ -165,81 +198,160 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                   children: [
                     ChoiceChip(
                       label: Text('All (${completed.length})'),
-                      selected: _filter == _HistoryFilter.all,
+                      selected: _category == _FilesCategory.all,
                       onSelected: (_) =>
-                          setState(() => _filter = _HistoryFilter.all),
+                          setState(() => _category = _FilesCategory.all),
                     ),
                     const SizedBox(width: 8),
                     ChoiceChip(
-                      label: Text('Videos ($videoCount)'),
-                      selected: _filter == _HistoryFilter.videos,
+                      label: Text('Videos ($totalVideoCount)'),
+                      selected: _category == _FilesCategory.videos,
                       onSelected: (_) =>
-                          setState(() => _filter = _HistoryFilter.videos),
+                          setState(() => _category = _FilesCategory.videos),
                     ),
                     const SizedBox(width: 8),
                     ChoiceChip(
-                      label: Text('Audio ($audioCount)'),
-                      selected: _filter == _HistoryFilter.audio,
+                      label: Text('Music ($totalMusicCount)'),
+                      selected: _category == _FilesCategory.music,
                       onSelected: (_) =>
-                          setState(() => _filter = _HistoryFilter.audio),
+                          setState(() => _category = _FilesCategory.music),
                     ),
                     const SizedBox(width: 8),
                     ChoiceChip(
-                      label: Text('Images ($imageCount)'),
-                      selected: _filter == _HistoryFilter.images,
+                      label: Text('Photos ($totalPhotoCount)'),
+                      selected: _category == _FilesCategory.photos,
                       onSelected: (_) =>
-                          setState(() => _filter = _HistoryFilter.images),
+                          setState(() => _category = _FilesCategory.photos),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 14),
-              if (filtered.isEmpty)
+              const SizedBox(height: 16),
+              if (!hasVisible)
                 EmptyStateCard(
-                  icon: Icons.history_rounded,
+                  icon: Icons.folder_open_rounded,
                   title: completed.isEmpty
-                      ? 'No Download History Yet'
-                      : 'No Matching History Items',
+                      ? 'No Downloaded Files Yet'
+                      : 'No Matching Files Found',
                   subtitle: completed.isEmpty
-                      ? 'Completed videos, reels, photos, and MP3/M4A/OPUS songs will appear here.'
-                      : 'Try clearing your search or changing the media filter.',
+                      ? 'Downloaded videos, songs, and photos will be organized neatly here by category.'
+                      : 'Try clearing your search or choosing another category.',
                 )
-              else
-                ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: filtered.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (context, idx) {
-                    final item = filtered[idx];
-                    return DownloadItemTile(
-                      item: item,
-                      onOpen: () async {
-                        if (item.isImage) {
-                          await showDownloadedImagePreview(context, ref, item);
-                          return;
-                        }
-                        final ok = await ref
-                            .read(mediaPlayerProvider.notifier)
-                            .openItem(item, completed);
-                        if (!ok && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Could not play file. It may have been moved or deleted.',
-                              ),
-                            ),
-                          );
-                        }
-                      },
-                      onHideToPrivate: () =>
-                          confirmAndHideDownloadToPrivate(context, ref, item),
-                      onShare: () => notifier.shareItem(item),
-                      onDelete: () =>
-                          confirmAndDeleteDownload(context, ref, item),
-                    );
-                  },
-                ),
+              else ...[
+                if ((_category == _FilesCategory.all ||
+                        _category == _FilesCategory.videos) &&
+                    videos.isNotEmpty) ...[
+                  _CategorySectionHeader(
+                    icon: Icons.movie_rounded,
+                    title: 'Videos',
+                    count: videos.length,
+                    actionLabel:
+                        _category == _FilesCategory.all && videos.length > 3
+                            ? 'See all'
+                            : null,
+                    onAction: () =>
+                        setState(() => _category = _FilesCategory.videos),
+                  ),
+                  const SizedBox(height: 10),
+                  ...((_category == _FilesCategory.all
+                          ? videos.take(4)
+                          : videos)
+                      .map(
+                    (item) => Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: _VideoFileCard(
+                        item: item,
+                        onOpen: () => _openMediaItem(item, completed),
+                        onHide: () =>
+                            confirmAndHideDownloadToPrivate(context, ref, item),
+                        onShare: () => notifier.shareItem(item),
+                        onDelete: () =>
+                            confirmAndDeleteDownload(context, ref, item),
+                      ),
+                    ),
+                  )),
+                  if (_category == _FilesCategory.all &&
+                      (music.isNotEmpty || photos.isNotEmpty))
+                    const SizedBox(height: 10),
+                ],
+                if ((_category == _FilesCategory.all ||
+                        _category == _FilesCategory.music) &&
+                    music.isNotEmpty) ...[
+                  _CategorySectionHeader(
+                    icon: Icons.headphones_rounded,
+                    title: 'Music',
+                    count: music.length,
+                    primaryButtonLabel: 'Play All',
+                    onPrimaryButton: () => _openMediaItem(music.first, completed),
+                    actionLabel:
+                        _category == _FilesCategory.all && music.length > 4
+                            ? 'See all'
+                            : null,
+                    onAction: () =>
+                        setState(() => _category = _FilesCategory.music),
+                  ),
+                  const SizedBox(height: 10),
+                  ...((_category == _FilesCategory.all ? music.take(5) : music)
+                      .map(
+                    (item) => Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: _MusicTrackTile(
+                        item: item,
+                        onPlay: () => _openMediaItem(item, completed),
+                        onHide: () =>
+                            confirmAndHideDownloadToPrivate(context, ref, item),
+                        onShare: () => notifier.shareItem(item),
+                        onDelete: () =>
+                            confirmAndDeleteDownload(context, ref, item),
+                      ),
+                    ),
+                  )),
+                  if (_category == _FilesCategory.all && photos.isNotEmpty)
+                    const SizedBox(height: 10),
+                ],
+                if ((_category == _FilesCategory.all ||
+                        _category == _FilesCategory.photos) &&
+                    photos.isNotEmpty) ...[
+                  _CategorySectionHeader(
+                    icon: Icons.photo_library_rounded,
+                    title: 'Photos',
+                    count: photos.length,
+                    actionLabel:
+                        _category == _FilesCategory.all && photos.length > 4
+                            ? 'See all'
+                            : null,
+                    onAction: () =>
+                        setState(() => _category = _FilesCategory.photos),
+                  ),
+                  const SizedBox(height: 10),
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: _category == _FilesCategory.all
+                        ? photos.take(6).length
+                        : photos.length,
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 2,
+                      mainAxisSpacing: 10,
+                      crossAxisSpacing: 10,
+                      childAspectRatio: 0.76,
+                    ),
+                    itemBuilder: (ctx, idx) {
+                      final item = photos[idx];
+                      return _PhotoGridTile(
+                        item: item,
+                        onOpen: () => _openMediaItem(item, completed),
+                        onHide: () =>
+                            confirmAndHideDownloadToPrivate(context, ref, item),
+                        onShare: () => notifier.shareItem(item),
+                        onDelete: () =>
+                            confirmAndDeleteDownload(context, ref, item),
+                      );
+                    },
+                  ),
+                ],
+              ],
             ]),
           ),
         ),
@@ -248,12 +360,12 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   }
 }
 
-class _HistorySummaryBanner extends StatelessWidget {
+class _FilesSummaryBanner extends StatelessWidget {
   final int completedCount;
   final int totalBytes;
   final int freeBytes;
 
-  const _HistorySummaryBanner({
+  const _FilesSummaryBanner({
     required this.completedCount,
     required this.totalBytes,
     required this.freeBytes,
@@ -269,19 +381,19 @@ class _HistorySummaryBanner extends StatelessWidget {
         side: BorderSide(color: c.heroBorder, width: 1),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(15),
         child: Row(
           children: [
             Container(
               width: 44,
               height: 44,
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.12),
+                color: c.accent.withValues(alpha: 0.18),
                 borderRadius: BorderRadius.circular(12),
               ),
-              child: const Icon(
-                Icons.sd_storage_outlined,
-                color: Colors.white,
+              child: Icon(
+                Icons.folder_copy_rounded,
+                color: c.accent,
               ),
             ),
             const SizedBox(width: 14),
@@ -299,7 +411,7 @@ class _HistorySummaryBanner extends StatelessWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    'YT Flow Total: ${Formatters.bytes(totalBytes)}${freeBytes > 0 ? ' • Device Free: ${Formatters.bytes(freeBytes)}' : ''}',
+                    'YT Flow Total: ${Formatters.bytes(totalBytes)}${freeBytes > 0 ? ' • Free: ${Formatters.bytes(freeBytes)}' : ''}',
                     style: TextStyle(
                       color: c.heroForeground.withValues(alpha: 0.78),
                       fontSize: 12,
@@ -309,6 +421,515 @@ class _HistorySummaryBanner extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CategorySectionHeader extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final int count;
+  final String? primaryButtonLabel;
+  final VoidCallback? onPrimaryButton;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  const _CategorySectionHeader({
+    required this.icon,
+    required this.title,
+    required this.count,
+    this.primaryButtonLabel,
+    this.onPrimaryButton,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ytColors;
+    return Row(
+      children: [
+        Icon(icon, size: 19, color: c.accent),
+        const SizedBox(width: 8),
+        Text(
+          '$title ($count)',
+          style: TextStyle(
+            fontSize: 15.5,
+            fontWeight: FontWeight.w800,
+            color: c.ink,
+          ),
+        ),
+        const Spacer(),
+        if (primaryButtonLabel != null && onPrimaryButton != null)
+          FilledButton.icon(
+            onPressed: onPrimaryButton,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 32),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            ),
+            icon: const Icon(Icons.play_arrow_rounded, size: 17),
+            label: Text(
+              primaryButtonLabel!,
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+        if (actionLabel != null && onAction != null) ...[
+          const SizedBox(width: 6),
+          TextButton(
+            onPressed: onAction,
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 30),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+            ),
+            child: Text(actionLabel!, style: const TextStyle(fontSize: 12.5)),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _VideoFileCard extends StatelessWidget {
+  final DownloadItem item;
+  final VoidCallback onOpen;
+  final VoidCallback onHide;
+  final VoidCallback onShare;
+  final VoidCallback onDelete;
+
+  const _VideoFileCard({
+    required this.item,
+    required this.onOpen,
+    required this.onHide,
+    required this.onShare,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ytColors;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onOpen,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            AspectRatio(
+              aspectRatio: 16 / 9,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Container(
+                    color: c.softSurface,
+                    child: item.thumbnailUrl.isNotEmpty
+                        ? Image.network(
+                            item.thumbnailUrl,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Icon(
+                              Icons.movie_rounded,
+                              size: 40,
+                              color: c.muted,
+                            ),
+                          )
+                        : Icon(
+                            Icons.movie_rounded,
+                            size: 40,
+                            color: c.muted,
+                          ),
+                  ),
+                  Center(
+                    child: Container(
+                      width: 44,
+                      height: 44,
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.65),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.play_arrow_rounded,
+                        color: Colors.white,
+                        size: 28,
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 10,
+                    bottom: 10,
+                    child: _DarkBadge(
+                      label: '${item.qualityLabel} • ${item.format}',
+                    ),
+                  ),
+                  if (item.totalBytes > 0)
+                    Positioned(
+                      right: 10,
+                      bottom: 10,
+                      child: _DarkBadge(label: Formatters.bytes(item.totalBytes)),
+                    ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: c.ink,
+                      height: 1.3,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    '${item.uploader} • ${item.displayPath}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11.5, color: c.muted),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              child: Align(
+                alignment: Alignment.centerRight,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 2,
+                  runSpacing: 0,
+                  children: [
+                    TextButton.icon(
+                      onPressed: onOpen,
+                      icon: const Icon(Icons.play_circle_outline_rounded, size: 17),
+                      label: const Text('Play'),
+                    ),
+                    TextButton.icon(
+                      onPressed: onHide,
+                      icon: const Icon(Icons.lock_outline_rounded, size: 17),
+                      label: const Text('Hide'),
+                    ),
+                    TextButton.icon(
+                      onPressed: onShare,
+                      icon: const Icon(Icons.share_rounded, size: 17),
+                      label: const Text('Share'),
+                    ),
+                    TextButton.icon(
+                      onPressed: onDelete,
+                      icon: Icon(
+                        Icons.delete_outline_rounded,
+                        size: 17,
+                        color: c.danger,
+                      ),
+                      label: Text('Delete', style: TextStyle(color: c.danger)),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MusicTrackTile extends StatelessWidget {
+  final DownloadItem item;
+  final VoidCallback onPlay;
+  final VoidCallback onHide;
+  final VoidCallback onShare;
+  final VoidCallback onDelete;
+
+  const _MusicTrackTile({
+    required this.item,
+    required this.onPlay,
+    required this.onHide,
+    required this.onShare,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ytColors;
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onPlay,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 8, 6),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 48,
+                    height: 48,
+                    decoration: BoxDecoration(
+                      color: c.accent.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: item.thumbnailUrl.isNotEmpty
+                        ? Image.network(
+                            item.thumbnailUrl,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) =>
+                                Icon(Icons.music_note_rounded, color: c.accent),
+                          )
+                        : Icon(Icons.music_note_rounded, color: c.accent),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          item.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: c.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          '${item.uploader} • ${item.format} • ${item.qualityLabel}${item.totalBytes > 0 ? ' • ${Formatters.bytes(item.totalBytes)}' : ''}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12, color: c.muted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Play',
+                    onPressed: onPlay,
+                    icon: Icon(
+                      Icons.play_circle_filled_rounded,
+                      color: c.accent,
+                      size: 30,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              const Divider(),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 2,
+                  runSpacing: 0,
+                  children: [
+                    TextButton.icon(
+                      onPressed: onHide,
+                      icon: const Icon(Icons.lock_outline_rounded, size: 16),
+                      label: const Text('Hide'),
+                    ),
+                    TextButton.icon(
+                      onPressed: onShare,
+                      icon: const Icon(Icons.share_rounded, size: 16),
+                      label: const Text('Share'),
+                    ),
+                    TextButton.icon(
+                      onPressed: onDelete,
+                      icon: Icon(
+                        Icons.delete_outline_rounded,
+                        size: 16,
+                        color: c.danger,
+                      ),
+                      label: Text('Delete', style: TextStyle(color: c.danger)),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PhotoGridTile extends StatefulWidget {
+  final DownloadItem item;
+  final VoidCallback onOpen;
+  final VoidCallback onHide;
+  final VoidCallback onShare;
+  final VoidCallback onDelete;
+
+  const _PhotoGridTile({
+    required this.item,
+    required this.onOpen,
+    required this.onHide,
+    required this.onShare,
+    required this.onDelete,
+  });
+
+  @override
+  State<_PhotoGridTile> createState() => _PhotoGridTileState();
+}
+
+class _PhotoGridTileState extends State<_PhotoGridTile> {
+  Future<Uint8List?>? _bytesFuture;
+
+  @override
+  void initState() {
+    super.initState();
+    _initBytesFuture();
+  }
+
+  @override
+  void didUpdateWidget(covariant _PhotoGridTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.item.savedUri != widget.item.savedUri) {
+      _initBytesFuture();
+    }
+  }
+
+  void _initBytesFuture() {
+    final uri = widget.item.savedUri;
+    if (uri.isEmpty) {
+      _bytesFuture = null;
+    } else {
+      _bytesFuture = _safeReadMediaBytes(uri);
+    }
+  }
+
+  Future<Uint8List?> _safeReadMediaBytes(String uri) async {
+    try {
+      return await NativeBridge.instance.readMediaBytes(uri);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ytColors;
+    final item = widget.item;
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: widget.onOpen,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Container(
+                    color: c.softSurface,
+                    child: _bytesFuture != null
+                        ? FutureBuilder<Uint8List?>(
+                            future: _bytesFuture,
+                            builder: (ctx, snap) {
+                              final bytes = snap.data;
+                              if (bytes != null && bytes.isNotEmpty) {
+                                return Image.memory(bytes, fit: BoxFit.cover);
+                              }
+                              return _fallbackThumb(c);
+                            },
+                          )
+                        : _fallbackThumb(c),
+                  ),
+                  Positioned(
+                    left: 8,
+                    top: 8,
+                    child: _DarkBadge(label: item.format),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 8, 6, 4),
+              child: Text(
+                item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: c.ink,
+                ),
+              ),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                IconButton(
+                  tooltip: 'Hide',
+                  onPressed: widget.onHide,
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(Icons.lock_outline_rounded, size: 17, color: c.muted),
+                ),
+                IconButton(
+                  tooltip: 'Share',
+                  onPressed: widget.onShare,
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(Icons.share_rounded, size: 17, color: c.muted),
+                ),
+                IconButton(
+                  tooltip: 'Delete',
+                  onPressed: widget.onDelete,
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
+                    Icons.delete_outline_rounded,
+                    size: 17,
+                    color: c.danger,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _fallbackThumb(YtFlowColors c) {
+    if (widget.item.thumbnailUrl.isNotEmpty) {
+      return Image.network(
+        widget.item.thumbnailUrl,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) =>
+            Icon(Icons.image_rounded, size: 34, color: c.muted),
+      );
+    }
+    return Icon(Icons.image_rounded, size: 34, color: c.muted);
+  }
+}
+
+class _DarkBadge extends StatelessWidget {
+  final String label;
+
+  const _DarkBadge({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.78),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 10.5,
+          fontWeight: FontWeight.w700,
         ),
       ),
     );

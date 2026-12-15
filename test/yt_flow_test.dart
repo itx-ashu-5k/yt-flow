@@ -249,7 +249,7 @@ void main() {
   });
 
   group('UI Navigation & Branding', () {
-    testWidgets('renders 4 tabs (Home, Downloads, History, Settings) and developer website', (tester) async {
+    testWidgets('renders 4 tabs (Home, Downloads, Files, Settings) and developer website', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
 
@@ -267,7 +267,7 @@ void main() {
       expect(find.text('YT Flow'), findsOneWidget);
       expect(find.text('Home'), findsOneWidget);
       expect(find.text('Downloads'), findsOneWidget);
-      expect(find.text('History'), findsOneWidget);
+      expect(find.text('Files'), findsOneWidget);
       expect(find.text('Settings'), findsOneWidget);
       expect(find.text('Video'), findsNothing);
       expect(find.text('Audio'), findsNothing);
@@ -277,7 +277,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Download Queue Ready'), findsOneWidget);
 
-      await tester.tap(find.text('History'));
+      await tester.tap(find.text('Files'));
       await tester.pumpAndSettle();
       expect(find.textContaining('Media Files Saved'), findsOneWidget);
 
@@ -1542,6 +1542,129 @@ void main() {
         ),
         'Fallback message',
       );
+    });
+
+    testWidgets('UrlAnalyzerCard renders Search History and triggers re-search on tap', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final queries = <String>[];
+      var cleared = false;
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            downloadsProvider.overrideWith(_FakeDownloadsNotifier.new),
+          ],
+          child: YtFlowApp(
+            homeOverride: Scaffold(
+              body: Padding(
+                padding: const EdgeInsets.all(16),
+                child: UrlAnalyzerCard(
+                  initialText: '',
+                  isLoading: false,
+                  searchHistory: const ['oggy hindi', 'lofi chill beats'],
+                  onAnalyze: queries.add,
+                  onClearHistory: () => cleared = true,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Search History'), findsOneWidget);
+      expect(find.text('oggy hindi'), findsOneWidget);
+      expect(find.text('lofi chill beats'), findsOneWidget);
+
+      await tester.tap(find.text('oggy hindi'));
+      await tester.pump();
+      expect(queries, ['oggy hindi']);
+
+      await tester.tap(find.text('Clear all'));
+      await tester.pump();
+      expect(cleared, isTrue);
+    });
+
+    testWidgets('Files tab organizes downloaded Videos, Music with Play All, and Photos grid', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      const baseItem = DownloadItem(
+        id: 'v-cat',
+        title: 'YouTube Video Sample',
+        uploader: 'Tech Creator',
+        pageUrl: 'https://youtu.be/v1',
+        thumbnailUrl: '',
+        mediaKind: 'video',
+        format: 'MP4',
+        qualityLabel: '1080p',
+        resolution: 1080,
+        bitrateKbps: 0,
+        videoUrl: '',
+        audioUrl: '',
+        needsMuxing: true,
+        needsTranscode: false,
+        videoItag: -1,
+        audioItag: -1,
+        status: DownloadStatus.completed,
+        progress: 1.0,
+        downloadedBytes: 12000000,
+        totalBytes: 12000000,
+        speedBps: 0,
+        phaseText: 'Completed',
+        savedUri: 'content://media/external/video/10',
+        displayPath: 'Download/YT Flow/Video/v.mp4',
+        mimeType: 'video/mp4',
+        errorMessage: '',
+        createdAtMs: 1700000000000,
+        updatedAtMs: 1700000001000,
+      );
+      final songItem = baseItem.copyWith(
+        id: 'm-cat',
+        title: 'Midnight Song',
+        mediaKind: 'audio',
+        format: 'MP3',
+        qualityLabel: '320 kbps',
+        displayPath: 'Download/YT Flow/Music/m.mp3',
+        mimeType: 'audio/mpeg',
+      );
+      final photoItem = baseItem.copyWith(
+        id: 'p-cat',
+        title: 'Instagram Carousel Photo',
+        mediaKind: 'image',
+        format: 'JPG',
+        qualityLabel: 'HD',
+        savedUri: '',
+        displayPath: 'Download/YT Flow/Images/p.jpg',
+        mimeType: 'image/jpeg',
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            downloadsProvider.overrideWith(
+              () => _SeededDownloadsNotifier([baseItem, songItem, photoItem]),
+            ),
+          ],
+          child: const YtFlowApp(homeOverride: Scaffold(body: FilesScreen())),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Files'), findsOneWidget);
+      expect(find.text('Videos (1)'), findsAtLeastNWidgets(1));
+      expect(find.text('Music (1)'), findsAtLeastNWidgets(1));
+      expect(find.text('Photos (1)'), findsAtLeastNWidgets(1));
+      expect(find.text('Play All'), findsOneWidget);
+      expect(find.text('YouTube Video Sample'), findsOneWidget);
+      expect(find.text('Midnight Song'), findsOneWidget);
+      expect(find.text('Instagram Carousel Photo'), findsOneWidget);
     });
   });
 }

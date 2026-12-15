@@ -126,7 +126,7 @@ jobs:
           else
             gh release create "${TAG}" release-assets/* \
               --title "YT Flow ${TAG}" \
-              --notes "YT Flow ${TAG}: Fixes lock-screen and notification bar music player visibility (dark colorized MediaStyle backdrop, protective contrast scrim over bright album covers, dark fallback artwork when songs have no cover, crisp white transport icons, and native notification seek bar scrubbing)."
+              --notes "YT Flow ${TAG}: Major YouTube-Style UI Redesign — YouTube True Dark (#0F0F0F) & Light theme with #FF0033 accents (keeping YT Flow's logo & icons intact), top Search Bar with persistent Search History, full-width 16:9 YouTube Search Feed cards, 4 bottom tabs (Home, Downloads, Files, Settings), and a category-wise Files tab (16:9 Video cards, Music tracks + Play All, 2-column Photos Grid)."
           fi
 
       - name: Publish In-App Update Manifest (version.json)
@@ -138,7 +138,7 @@ jobs:
           {
             "latestVersion": "${VER_NAME}",
             "versionCode": ${VER_CODE},
-            "changelog": "• Music Notification Bar Visibility Fix: Guarantees dark high-contrast card background, crisp white song title & buttons, fallback cover art, and interactive notification seek bar",
+            "changelog": "• YouTube-Style Home & Theme: True Dark (#0F0F0F) / Clean Light with subtle YouTube Red (#FF0033) accents, top Search bar with Search History, and full-width 16:9 Search Feed cards\n• Clean 4-Tab Navigation: Home, Downloads, Files, Settings\n• Category-Wise Files Tab: Organized Videos (16:9 cards), Music (tracks + Play All), and Photos (2-column Grid)",
             "apks": {
               "arm64-v8a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-arm64-v8a-higher-signed.apk",
               "armeabi-v7a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-armeabi-v7a-lower-signed.apk",

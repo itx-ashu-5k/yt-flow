@@ -270,20 +270,24 @@ class _MainShellState extends ConsumerState<MainShell>
                   NavigationDestination(
                     icon: Badge(
                       isLabelVisible: activeCount > 0,
+                      backgroundColor: c.accent,
+                      textColor: Colors.white,
                       label: Text('$activeCount'),
                       child: const Icon(Icons.download_outlined),
                     ),
                     selectedIcon: Badge(
                       isLabelVisible: activeCount > 0,
+                      backgroundColor: c.accent,
+                      textColor: Colors.white,
                       label: Text('$activeCount'),
                       child: const Icon(Icons.download_rounded),
                     ),
                     label: 'Downloads',
                   ),
                   const NavigationDestination(
-                    icon: Icon(Icons.history_outlined),
-                    selectedIcon: Icon(Icons.history_rounded),
-                    label: 'History',
+                    icon: Icon(Icons.folder_outlined),
+                    selectedIcon: Icon(Icons.folder_rounded),
+                    label: 'Files',
                   ),
                   const NavigationDestination(
                     icon: Icon(Icons.settings_outlined),

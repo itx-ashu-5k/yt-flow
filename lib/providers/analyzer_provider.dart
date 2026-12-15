@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/utils/formatters.dart';
 import '../models/media_analysis.dart';
 import '../services/native_bridge.dart';
+import 'search_history_provider.dart';
 
 /// State for URL analysis, playlist extraction, and in-app search.
 class AnalyzerState {
@@ -102,6 +103,12 @@ class AnalyzerNotifier extends Notifier<AnalyzerState> {
       clearPlaylist: true,
       clearClipboardCandidate: true,
     );
+
+    try {
+      await ref.read(searchHistoryProvider.notifier).addEntry(trimmed);
+    } catch (_) {
+      // Ignore in widget tests without SharedPreferences override
+    }
 
     try {
       final result = await NativeBridge.instance.analyzeInput(trimmed);
