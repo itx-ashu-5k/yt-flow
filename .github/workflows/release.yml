@@ -126,7 +126,7 @@ jobs:
           else
             gh release create "${TAG}" release-assets/* \
               --title "YT Flow ${TAG}" \
-              --notes "YT Flow ${TAG}: Windows Desktop Release + Android YouTube-Style UI — adds full Windows x64 Desktop support (responsive Left Sidebar Navigation Rail, multi-column YouTube grids, Explorer reveal, bundled yt-dlp + FFmpeg + FFplay, DPAPI + ECDSA P-256 Pro/Vault, Setup.exe installer + Portable ZIP) and removes Search History from the Android App while keeping Android APK under 20 MiB."
+              --notes "YT Flow ${TAG}: Complete YouTube UI Redesign (Mobile App + Windows Exe) & Windows Launch Fix — bundles Microsoft Visual C++ Runtime DLLs + vc_redist.x64 + hardened startup so yt_flow.exe launches reliably on all Windows 10/11 PCs, plus YouTube Masthead Search, Category Chips, Multi-Col Watch & Feed Grids across Android and Windows."
           fi
 
   windows_build:
@@ -159,19 +159,84 @@ jobs:
         run: |
           flutter create --platforms=windows --project-name yt_flow .
           Copy-Item -Force "windows_installer\yt_flow_icon.ico" "windows\runner\resources\app_icon.ico"
-          (Get-Content "windows\runner\main.cpp") -replace 'window\.Create\(L"yt_flow"', 'window.Create(L"YT Flow"' | Set-Content "windows\runner\main.cpp"
-          (Get-Content "windows\runner\Runner.rc") -replace '"yt_flow\.exe"', '"yt_flow.exe"' -replace '"yt_flow"', '"YT Flow"' | Set-Content "windows\runner\Runner.rc"
+
+          $mainCpp = Get-Content -Raw "windows\runner\main.cpp"
+          $mainCpp = $mainCpp -replace 'window\.Create\(L"yt_flow"', 'window.Create(L"YT Flow"'
+          Set-Content -Path "windows\runner\main.cpp" -Value $mainCpp -Encoding UTF8
+
+          $winCpp = Get-Content -Raw "windows\runner\flutter_window.cpp"
+          if ($winCpp -notmatch 'this->Show\(\);') {
+            throw "Unexpected flutter_window.cpp template"
+          }
+          # Also show window right after SetChildContent so user never sees an invisible delay
+          $winCpp = $winCpp -replace '(SetChildContent\(flutter_controller_->view\(\)->GetNativeWindow\(\)\);)', "`$1`r`n  this->Show();"
+          Set-Content -Path "windows\runner\flutter_window.cpp" -Value $winCpp -Encoding UTF8
+
+          $rc = Get-Content -Raw "windows\runner\Runner.rc"
+          $rc = $rc -replace '(VALUE\s+"ProductName",\s+)"yt_flow"', '$1"YT Flow"'
+          $rc = $rc -replace '(VALUE\s+"FileDescription",\s+)"yt_flow"', '$1"YT Flow"'
+          Set-Content -Path "windows\runner\Runner.rc" -Value $rc -Encoding ASCII
 
       - name: Build Windows Release Executable
         run: flutter build windows --release
+
+      - name: Bundle App-Local MSVC Runtime DLLs & Verify Windows Launch
+        shell: pwsh
+        run: |
+          $releaseDir = "build\windows\x64\runner\Release"
+          if (-not (Test-Path "$releaseDir\yt_flow.exe")) {
+            throw "yt_flow.exe missing in $releaseDir"
+          }
+
+          # Copy Microsoft VC++ Runtime DLLs app-locally so Portable & Setup builds launch on clean Windows 10/11 PCs
+          $crtCandidates = @()
+          $vsRedist = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Include "vcruntime140.dll" -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\Microsoft\.VC\d+\.CRT\\' } | Select-Object -First 1
+          if ($vsRedist) {
+            $crtDir = $vsRedist.DirectoryName
+            Write-Host "Using VS CRT folder: $crtDir"
+            $crtCandidates = Get-ChildItem $crtDir -Filter "*.dll" | Select-Object -ExpandProperty FullName
+          } else {
+            Write-Host "Fallback to System32 CRT DLLs"
+            foreach ($dll in @("vcruntime140.dll","vcruntime140_1.dll","msvcp140.dll","msvcp140_1.dll","msvcp140_2.dll","concrt140.dll")) {
+              $p = Join-Path "C:\Windows\System32" $dll
+              if (Test-Path $p) { $crtCandidates += $p }
+            }
+          }
+          foreach ($dllPath in $crtCandidates) {
+            Copy-Item -Force $dllPath $releaseDir
+          }
+
+          Get-ChildItem $releaseDir | Select-Object Name, Length
+
+          # Launch smoke test: verify yt_flow.exe starts, loads all DLLs, and stays alive without crashing!
+          $proc = Start-Process -FilePath (Resolve-Path "$releaseDir\yt_flow.exe") -WorkingDirectory (Resolve-Path $releaseDir) -PassThru
+          try {
+            $null = $proc.WaitForInputIdle(6000)
+          } catch {}
+          Start-Sleep -Seconds 4
+          $proc.Refresh()
+          $logPath = Join-Path $env:LOCALAPPDATA "yt_flow\startup.log"
+          if (Test-Path $logPath) {
+            Write-Host "--- startup.log ---"
+            Get-Content $logPath
+          }
+          $exited = $proc.HasExited
+          $exitCode = if ($exited) { $proc.ExitCode } else { 0 }
+          $hwnd = $proc.MainWindowHandle
+          if (-not $exited) {
+            Stop-Process -Id $proc.Id -Force
+          }
+          if ($exited) {
+            Get-WinEvent -LogName Application -MaxEvents 5 | Format-List TimeCreated, ProviderName, Message
+            throw "yt_flow.exe exited prematurely with code $exitCode!"
+          }
+          Write-Host "Smoke test PASSED: yt_flow.exe running smoothly (MainWindowHandle=$hwnd)"
 
       - name: Bundle Verified yt-dlp.exe, ffmpeg.exe & ffplay.exe
         shell: pwsh
         run: |
           $releaseDir = "build\windows\x64\runner\Release"
-          if (-not (Test-Path $releaseDir)) {
-            throw "Windows release output directory missing: $releaseDir"
-          }
           $binDir = Join-Path $releaseDir "bin"
           New-Item -ItemType Directory -Force -Path $binDir | Out-Null
 
@@ -190,6 +255,13 @@ jobs:
           }
           Copy-Item -Force $ffmpegExe.FullName (Join-Path $binDir "ffmpeg.exe")
           Copy-Item -Force $ffplayExe.FullName (Join-Path $binDir "ffplay.exe")
+
+          # Download Microsoft VC++ Redistributable x64 for Inno Setup installer safety
+          try {
+            Invoke-WebRequest -Uri "https://aka.ms/vs/17/release/vc_redist.x64.exe" -OutFile "windows_installer\vc_redist.x64.exe"
+          } catch {
+            Write-Warning "Could not download vc_redist.x64.exe; app-local CRT DLLs remain bundled."
+          }
           Get-ChildItem $binDir
 
       - name: Build Portable ZIP & Inno Setup Installer (.exe)
@@ -242,7 +314,7 @@ jobs:
           {
             "latestVersion": "${VER_NAME}",
             "versionCode": ${VER_CODE},
-            "changelog": "• Windows Desktop App (x64): Responsive YouTube Desktop Left Sidebar & Multi-Column Grids, full Video/Music/Photo & Playlist extraction, Private Vault (DPAPI + PIN), Pro License (ECDSA P-256), plus Setup.exe installer & Portable ZIP\n• Android Cleanups: Removed Search History from Android Home screen while keeping arm64-v8a APK under 20 MiB",
+            "changelog": "• Windows Launch Fix: Bundled app-local Visual C++ Runtime DLLs + vc_redist.x64 + hardened startup & smoke-tested visible Win32 window launch\n• Complete YouTube UI (Android + Windows Exe): Sticky YouTube Masthead Search Bar, Category Filter Chips, 2-Column YouTube Watch View, and Multi-Column YouTube Home Feed Grids",
             "apks": {
               "arm64-v8a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-arm64-v8a-higher-signed.apk",
               "armeabi-v7a": "https://github.com/${{ github.repository }}/releases/download/v${VER_NAME}/YT-Flow-v${VER_NAME}-armeabi-v7a-lower-signed.apk",

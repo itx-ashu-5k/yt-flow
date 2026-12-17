@@ -48,6 +48,7 @@ class _MainShellState extends ConsumerState<MainShell>
 
   String? _dismissedClipboardProKey;
   bool _modalPromptOpen = false;
+  bool _desktopRailExpanded = true;
 
   @override
   void initState() {
@@ -241,7 +242,8 @@ class _MainShellState extends ConsumerState<MainShell>
               !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
           final isDesktopWide = constraints.maxWidth >= 900 ||
               (isWindowsDesktop && constraints.maxWidth >= 700);
-          final extendedRail = constraints.maxWidth >= 1120;
+          final extendedRail =
+              constraints.maxWidth >= 1120 && _desktopRailExpanded;
 
           void onSelectTab(int idx) {
             ref.read(navigationTabProvider.notifier).selectTab(idx);
@@ -261,6 +263,10 @@ class _MainShellState extends ConsumerState<MainShell>
                           selectedIndex: tabIndex,
                           activeDownloadCount: activeCount,
                           extended: extendedRail,
+                          canToggleExpand: constraints.maxWidth >= 1120,
+                          onToggleExpand: () => setState(
+                            () => _desktopRailExpanded = !_desktopRailExpanded,
+                          ),
                           onSelectTab: onSelectTab,
                           onOpenPrivateFolder: () {
                             Navigator.of(context).push(
@@ -347,6 +353,8 @@ class _DesktopSidebarRail extends StatelessWidget {
   final int selectedIndex;
   final int activeDownloadCount;
   final bool extended;
+  final bool canToggleExpand;
+  final VoidCallback onToggleExpand;
   final ValueChanged<int> onSelectTab;
   final VoidCallback onOpenPrivateFolder;
 
@@ -354,6 +362,8 @@ class _DesktopSidebarRail extends StatelessWidget {
     required this.selectedIndex,
     required this.activeDownloadCount,
     required this.extended,
+    required this.canToggleExpand,
+    required this.onToggleExpand,
     required this.onSelectTab,
     required this.onOpenPrivateFolder,
   });
@@ -361,6 +371,7 @@ class _DesktopSidebarRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.ytColors;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final items = [
       (icon: Icons.home_outlined, activeIcon: Icons.home_rounded, label: 'Home', badge: 0),
       (icon: Icons.download_outlined, activeIcon: Icons.download_rounded, label: 'Downloads', badge: activeDownloadCount),
@@ -368,8 +379,10 @@ class _DesktopSidebarRail extends StatelessWidget {
       (icon: Icons.settings_outlined, activeIcon: Icons.settings_rounded, label: 'Settings', badge: 0),
     ];
 
-    return Container(
-      width: extended ? 224 : 80,
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      width: extended ? 228 : 76,
       decoration: BoxDecoration(
         color: Theme.of(context).scaffoldBackgroundColor,
         border: Border(right: BorderSide(color: c.cardBorder, width: 1)),
@@ -379,14 +392,21 @@ class _DesktopSidebarRail extends StatelessWidget {
             extended ? CrossAxisAlignment.stretch : CrossAxisAlignment.center,
         children: [
           Padding(
-            padding: EdgeInsets.fromLTRB(extended ? 18 : 12, 18, 12, 16),
+            padding: EdgeInsets.fromLTRB(extended ? 12 : 8, 12, 8, 12),
             child: Row(
               mainAxisAlignment:
                   extended ? MainAxisAlignment.start : MainAxisAlignment.center,
               children: [
-                const YtFlowLogo(size: 32),
+                if (canToggleExpand)
+                  IconButton(
+                    tooltip: extended ? 'Collapse sidebar' : 'Expand sidebar',
+                    onPressed: onToggleExpand,
+                    icon: Icon(Icons.menu_rounded, size: 22, color: c.ink),
+                  ),
                 if (extended) ...[
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 4),
+                  const YtFlowLogo(size: 28),
+                  const SizedBox(width: 9),
                   Expanded(
                     child: Text(
                       AppConstants.appName,
@@ -395,31 +415,38 @@ class _DesktopSidebarRail extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w800,
-                        letterSpacing: -0.4,
+                        letterSpacing: -0.7,
                         color: c.ink,
                       ),
                     ),
                   ),
+                ] else if (!canToggleExpand) ...[
+                  const YtFlowLogo(size: 28),
                 ],
               ],
             ),
           ),
+          if (!extended && canToggleExpand)
+            const Padding(
+              padding: EdgeInsets.only(bottom: 10),
+              child: YtFlowLogo(size: 28),
+            ),
           for (var i = 0; i < items.length; i++)
             Padding(
               padding: EdgeInsets.symmetric(
-                horizontal: extended ? 12 : 8,
-                vertical: 3,
+                horizontal: extended ? 12 : 10,
+                vertical: 2,
               ),
               child: Material(
                 color: selectedIndex == i ? c.softSurface : Colors.transparent,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(10),
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(10),
                   onTap: () => onSelectTab(i),
                   child: Padding(
                     padding: EdgeInsets.symmetric(
-                      horizontal: extended ? 14 : 8,
-                      vertical: 12,
+                      horizontal: extended ? 12 : 8,
+                      vertical: 11,
                     ),
                     child: Row(
                       mainAxisAlignment: extended
@@ -436,11 +463,13 @@ class _DesktopSidebarRail extends StatelessWidget {
                                 ? items[i].activeIcon
                                 : items[i].icon,
                             size: 22,
-                            color: selectedIndex == i ? c.ink : c.muted,
+                            color: selectedIndex == i
+                                ? (isDark ? Colors.white : c.accent)
+                                : c.ink.withValues(alpha: 0.78),
                           ),
                         ),
                         if (extended) ...[
-                          const SizedBox(width: 14),
+                          const SizedBox(width: 18),
                           Expanded(
                             child: Text(
                               items[i].label,
@@ -449,7 +478,7 @@ class _DesktopSidebarRail extends StatelessWidget {
                                 fontWeight: selectedIndex == i
                                     ? FontWeight.w700
                                     : FontWeight.w500,
-                                color: selectedIndex == i ? c.ink : c.muted,
+                                color: c.ink,
                               ),
                             ),
                           ),
@@ -460,43 +489,57 @@ class _DesktopSidebarRail extends StatelessWidget {
                 ),
               ),
             ),
-          const Spacer(),
           Padding(
-            padding: EdgeInsets.fromLTRB(
-              extended ? 12 : 8,
-              8,
-              extended ? 12 : 8,
-              18,
+            padding: EdgeInsets.symmetric(
+              horizontal: extended ? 16 : 14,
+              vertical: 12,
+            ),
+            child: Divider(height: 1, color: c.cardBorder),
+          ),
+          if (extended)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 0, 16, 6),
+              child: Text(
+                'You',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  color: c.ink,
+                ),
+              ),
+            ),
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: extended ? 12 : 10,
+              vertical: 2,
             ),
             child: Tooltip(
               message: 'Private Folder',
               child: InkWell(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(10),
                 onTap: onOpenPrivateFolder,
                 child: Container(
                   padding: EdgeInsets.symmetric(
-                    horizontal: extended ? 14 : 10,
+                    horizontal: extended ? 12 : 8,
                     vertical: 11,
                   ),
                   decoration: BoxDecoration(
-                    color: c.softSurface,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: c.cardBorder),
+                    borderRadius: BorderRadius.circular(10),
                   ),
                   child: Row(
                     mainAxisAlignment: extended
                         ? MainAxisAlignment.start
                         : MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.lock_outline_rounded, size: 19, color: c.ink),
+                      Icon(Icons.lock_outline_rounded, size: 21, color: c.ink),
                       if (extended) ...[
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 18),
                         Expanded(
                           child: Text(
                             'Private Folder',
                             style: TextStyle(
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
                               color: c.ink,
                             ),
                           ),
@@ -508,6 +551,15 @@ class _DesktopSidebarRail extends StatelessWidget {
               ),
             ),
           ),
+          const Spacer(),
+          if (extended)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: Text(
+                'YT Flow v${AppConstants.appVersion}',
+                style: TextStyle(fontSize: 11.5, color: c.muted),
+              ),
+            ),
         ],
       ),
     );

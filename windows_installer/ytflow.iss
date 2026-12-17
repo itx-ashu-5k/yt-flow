@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "1.10.1"
+  #define MyAppVersion "1.10.2"
 #endif
 
 [Setup]
@@ -32,10 +32,12 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "vc_redist.x64.exe"; DestDir: "{tmp}"; Flags: deleteafterinstall skipifsourcedoesntexist
 
 [Icons]
-Name: "{autoprograms}\YT Flow"; Filename: "{app}\yt_flow.exe"
-Name: "{autodesktop}\YT Flow"; Filename: "{app}\yt_flow.exe"; Tasks: desktopicon
+Name: "{autoprograms}\YT Flow"; Filename: "{app}\yt_flow.exe"; WorkingDir: "{app}"
+Name: "{autodesktop}\YT Flow"; Filename: "{app}\yt_flow.exe"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\yt_flow.exe"; Description: "{cm:LaunchProgram,YT Flow}"; Flags: nowait postinstall skipifsilent
+Filename: "{tmp}\vc_redist.x64.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Checking Microsoft Visual C++ Runtime..."; Flags: skipifdoesntexist waituntilterminated
+Filename: "{app}\yt_flow.exe"; Description: "{cm:LaunchProgram,YT Flow}"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent

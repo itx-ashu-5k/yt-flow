@@ -44,13 +44,13 @@ class YtFlowColors extends ThemeExtension<YtFlowColors> {
       );
 
   factory YtFlowColors.dark() => const YtFlowColors(
-        ink: Color(0xFFF9FAFB),
+        ink: Color(0xFFF1F1F1),
         muted: Color(0xFFAAAAAA),
-        softSurface: Color(0xFF212126),
-        cardBorder: Color(0xFF2E2E35),
-        heroBackground: Color(0xFF18181D),
+        softSurface: Color(0xFF272727),
+        cardBorder: Color(0xFF2B2B2B),
+        heroBackground: Color(0xFF181818),
         heroForeground: Color(0xFFFFFFFF),
-        heroBorder: Color(0xFF34343E),
+        heroBorder: Color(0xFF333333),
         accent: Color(0xFFFF0033),
         success: Color(0xFF22C55E),
         warning: Color(0xFFF59E0B),
@@ -143,7 +143,7 @@ class AppTheme {
       onPrimary: const Color(0xFF0F0F0F),
       secondary: ext.accent,
       onSecondary: Colors.white,
-      surface: const Color(0xFF18181B),
+      surface: const Color(0xFF181818),
       onSurface: ext.ink,
       error: ext.danger,
       onError: Colors.white,
@@ -154,7 +154,7 @@ class AppTheme {
       scheme: scheme,
       ext: ext,
       scaffoldBg: const Color(0xFF0F0F0F),
-      cardBg: const Color(0xFF18181B),
+      cardBg: const Color(0xFF161616),
       navBg: const Color(0xFF0F0F0F),
     );
   }
@@ -241,11 +241,11 @@ class AppTheme {
       ),
       chipTheme: ChipThemeData(
         backgroundColor: ext.softSurface,
-        selectedColor: isDark ? Colors.white : const Color(0xFF0F0F0F),
+        selectedColor: isDark ? const Color(0xFFF1F1F1) : const Color(0xFF0F0F0F),
         disabledColor: ext.softSurface.withValues(alpha: 0.45),
         checkmarkColor: isDark ? const Color(0xFF0F0F0F) : Colors.white,
-        side: BorderSide(color: ext.cardBorder, width: 1),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        side: BorderSide(color: Colors.transparent, width: 0),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         labelStyle: TextStyle(
           fontFamily: 'Inter',

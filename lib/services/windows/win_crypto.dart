@@ -426,6 +426,12 @@ class _DpapiBridge {
       final inData = _allocBytes(input);
       final inBlob = _allocBlob(inData, input.length);
       final outBlob = _allocBlob(ffi.nullptr, 0);
+      if (inBlob == ffi.nullptr || outBlob == ffi.nullptr) {
+        _freeBytes(inData);
+        _freeBytes(inBlob.cast<ffi.Uint8>());
+        _freeBytes(outBlob.cast<ffi.Uint8>());
+        return null;
+      }
       try {
         final ok = fn(
           inBlob,
@@ -460,7 +466,9 @@ class _DpapiBridge {
         ffi.Pointer<ffi.Uint8> Function(ffi.Uint32, ffi.IntPtr),
         ffi.Pointer<ffi.Uint8> Function(int, int)>('LocalAlloc');
     final ptr = alloc(0x0040, data.isEmpty ? 1 : data.length);
-    ptr.asTypedList(data.length).setAll(0, data);
+    if (ptr != ffi.nullptr && data.isNotEmpty) {
+      ptr.asTypedList(data.length).setAll(0, data);
+    }
     return ptr;
   }
 
@@ -473,8 +481,10 @@ class _DpapiBridge {
         ffi.Pointer<_DataBlob> Function(ffi.Uint32, ffi.IntPtr),
         ffi.Pointer<_DataBlob> Function(int, int)>('LocalAlloc');
     final blob = alloc(0x0040, ffi.sizeOf<_DataBlob>());
-    blob.ref.cbData = size;
-    blob.ref.pbData = ptr;
+    if (blob != ffi.nullptr) {
+      blob.ref.cbData = size;
+      blob.ref.pbData = ptr;
+    }
     return blob;
   }
 

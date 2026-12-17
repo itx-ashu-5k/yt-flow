@@ -70,130 +70,175 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
       _QueueFilter.failed => failedList,
     };
 
-    return CustomScrollView(
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-          sliver: SliverList(
-            delegate: SliverChildListDelegate([
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Downloads',
-                          style: TextStyle(
-                            fontSize: 22,
-                            fontWeight: FontWeight.w700,
-                            color: c.ink,
-                            letterSpacing: -0.5,
-                          ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 760;
+        final cols = constraints.maxWidth >= 1040 ? 2 : 1;
+
+        return CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                wide ? 28 : 16,
+                wide ? 18 : 12,
+                wide ? 28 : 16,
+                24,
+              ),
+              sliver: SliverList(
+                delegate: SliverChildListDelegate([
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Downloads',
+                              style: TextStyle(
+                                fontSize: 22,
+                                fontWeight: FontWeight.w700,
+                                color: c.ink,
+                                letterSpacing: -0.5,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${activeList.length} active • ${pausedList.length} paused • ${failedList.length} failed',
+                              style: TextStyle(fontSize: 13, color: c.muted),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${activeList.length} active • ${pausedList.length} paused • ${failedList.length} failed',
-                          style: TextStyle(fontSize: 13, color: c.muted),
+                      ),
+                      if (completedCount > 0)
+                        OutlinedButton.icon(
+                          onPressed: () =>
+                              ref.read(navigationTabProvider.notifier).selectTab(2),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 40),
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                          ),
+                          icon: const Icon(Icons.history_rounded, size: 17),
+                          label: Text('History ($completedCount)'),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  _QueueStatusBanner(
+                    activeCount: activeList.length,
+                    completedCount: completedCount,
+                    freeBytes: _storageInfo?.freeBytes ?? 0,
+                  ),
+                  const SizedBox(height: 14),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        ChoiceChip(
+                          label: Text('All (${queueList.length})'),
+                          selected: _filter == _QueueFilter.all,
+                          onSelected: (_) =>
+                              setState(() => _filter = _QueueFilter.all),
+                        ),
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          label: Text('Active (${activeList.length})'),
+                          selected: _filter == _QueueFilter.active,
+                          onSelected: (_) =>
+                              setState(() => _filter = _QueueFilter.active),
+                        ),
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          label: Text('Paused (${pausedList.length})'),
+                          selected: _filter == _QueueFilter.paused,
+                          onSelected: (_) =>
+                              setState(() => _filter = _QueueFilter.paused),
+                        ),
+                        const SizedBox(width: 8),
+                        ChoiceChip(
+                          label: Text('Failed (${failedList.length})'),
+                          selected: _filter == _QueueFilter.failed,
+                          onSelected: (_) =>
+                              setState(() => _filter = _QueueFilter.failed),
                         ),
                       ],
                     ),
                   ),
-                  if (completedCount > 0)
-                    OutlinedButton.icon(
-                      onPressed: () =>
-                          ref.read(navigationTabProvider.notifier).selectTab(2),
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(0, 40),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                      ),
-                      icon: const Icon(Icons.history_rounded, size: 17),
-                      label: Text('History ($completedCount)'),
+                  const SizedBox(height: 14),
+                  if (filtered.isEmpty)
+                    EmptyStateCard(
+                      icon: Icons.downloading_rounded,
+                      title: 'Download Queue is Empty',
+                      subtitle: completedCount > 0
+                          ? 'All completed files are saved in your Files tab.'
+                          : 'Active, paused, and failed downloads will appear here.',
+                      action: completedCount > 0
+                          ? OutlinedButton.icon(
+                              onPressed: () => ref
+                                  .read(navigationTabProvider.notifier)
+                                  .selectTab(2),
+                              icon: const Icon(Icons.history_rounded, size: 18),
+                              label: const Text('Open Files'),
+                            )
+                          : null,
+                    )
+                  else if (cols > 1)
+                    LayoutBuilder(
+                      builder: (context, gridConstraints) {
+                        const spacing = 14.0;
+                        final itemWidth =
+                            (gridConstraints.maxWidth - spacing) / 2;
+                        return Wrap(
+                          spacing: spacing,
+                          runSpacing: 12,
+                          children: [
+                            for (final item in filtered)
+                              SizedBox(
+                                width: itemWidth,
+                                child: DownloadItemTile(
+                                  item: item,
+                                  maskSensitiveDetails: item.isPrivate,
+                                  onPause: () =>
+                                      notifier.pauseDownload(item.id),
+                                  onResumeOrRetry: () =>
+                                      notifier.resumeOrRetry(item),
+                                  onCancel: () =>
+                                      notifier.cancelDownload(item.id),
+                                  onDelete: () => confirmAndDeleteDownload(
+                                    context,
+                                    ref,
+                                    item,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        );
+                      },
+                    )
+                  else
+                    ListView.separated(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (context, idx) {
+                        final item = filtered[idx];
+                        return DownloadItemTile(
+                          item: item,
+                          maskSensitiveDetails: item.isPrivate,
+                          onPause: () => notifier.pauseDownload(item.id),
+                          onResumeOrRetry: () => notifier.resumeOrRetry(item),
+                          onCancel: () => notifier.cancelDownload(item.id),
+                          onDelete: () =>
+                              confirmAndDeleteDownload(context, ref, item),
+                        );
+                      },
                     ),
-                ],
+                ]),
               ),
-              const SizedBox(height: 12),
-              _QueueStatusBanner(
-                activeCount: activeList.length,
-                completedCount: completedCount,
-                freeBytes: _storageInfo?.freeBytes ?? 0,
-              ),
-              const SizedBox(height: 14),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    ChoiceChip(
-                      label: Text('All (${queueList.length})'),
-                      selected: _filter == _QueueFilter.all,
-                      onSelected: (_) =>
-                          setState(() => _filter = _QueueFilter.all),
-                    ),
-                    const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: Text('Active (${activeList.length})'),
-                      selected: _filter == _QueueFilter.active,
-                      onSelected: (_) =>
-                          setState(() => _filter = _QueueFilter.active),
-                    ),
-                    const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: Text('Paused (${pausedList.length})'),
-                      selected: _filter == _QueueFilter.paused,
-                      onSelected: (_) =>
-                          setState(() => _filter = _QueueFilter.paused),
-                    ),
-                    const SizedBox(width: 8),
-                    ChoiceChip(
-                      label: Text('Failed (${failedList.length})'),
-                      selected: _filter == _QueueFilter.failed,
-                      onSelected: (_) =>
-                          setState(() => _filter = _QueueFilter.failed),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              if (filtered.isEmpty)
-                EmptyStateCard(
-                  icon: Icons.downloading_rounded,
-                  title: 'Download Queue is Empty',
-                  subtitle: completedCount > 0
-                      ? 'All completed files are saved in your History tab.'
-                      : 'Active, paused, and failed downloads will appear here.',
-                  action: completedCount > 0
-                      ? OutlinedButton.icon(
-                          onPressed: () => ref
-                              .read(navigationTabProvider.notifier)
-                              .selectTab(2),
-                          icon: const Icon(Icons.history_rounded, size: 18),
-                          label: const Text('Open History'),
-                        )
-                      : null,
-                )
-              else
-                ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: filtered.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 10),
-                  itemBuilder: (context, idx) {
-                    final item = filtered[idx];
-                    return DownloadItemTile(
-                      item: item,
-                      maskSensitiveDetails: item.isPrivate,
-                      onPause: () => notifier.pauseDownload(item.id),
-                      onResumeOrRetry: () => notifier.resumeOrRetry(item),
-                      onCancel: () => notifier.cancelDownload(item.id),
-                      onDelete: () =>
-                          confirmAndDeleteDownload(context, ref, item),
-                    );
-                  },
-                ),
-            ]),
-          ),
-        ),
-      ],
+            ),
+          ],
+        );
+      },
     );
   }
 }

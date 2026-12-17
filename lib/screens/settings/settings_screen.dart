@@ -27,12 +27,20 @@ class SettingsScreen extends ConsumerWidget {
     final notifier = ref.read(settingsProvider.notifier);
     final pro = ref.watch(proProvider);
 
-    return CustomScrollView(
-      slivers: [
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-          sliver: SliverList(
-            delegate: SliverChildListDelegate([
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 760;
+        final hPad = wide ? 28.0 : 16.0;
+        return Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: wide ? 860 : double.infinity),
+            child: CustomScrollView(
+              slivers: [
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(hPad, wide ? 18 : 12, hPad, 28),
+                  sliver: SliverList(
+                    delegate: SliverChildListDelegate([
               Text(
                 'Settings',
                 style: TextStyle(
@@ -373,6 +381,10 @@ class SettingsScreen extends ConsumerWidget {
           ),
         ),
       ],
+    ),
+          ),
+        );
+      },
     );
   }
 

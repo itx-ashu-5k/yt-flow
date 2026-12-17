@@ -4,7 +4,8 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme/app_theme.dart';
 import '../core/utils/formatters.dart';
 
-/// YouTube-style top search & link analyzer bar with clipboard detection and Search History.
+/// Complete YouTube-style top search pill & connected link analyzer bar
+/// with auto-paste detection, quick clipboard banner, and desktop search history.
 class UrlAnalyzerCard extends StatefulWidget {
   final String initialText;
   final bool isLoading;
@@ -15,6 +16,7 @@ class UrlAnalyzerCard extends StatefulWidget {
   final ValueChanged<String>? onRemoveHistoryItem;
   final VoidCallback? onClearHistory;
   final VoidCallback? onDismissClipboard;
+  final bool compactDesktopBar;
 
   const UrlAnalyzerCard({
     super.key,
@@ -27,6 +29,7 @@ class UrlAnalyzerCard extends StatefulWidget {
     this.onRemoveHistoryItem,
     this.onClearHistory,
     this.onDismissClipboard,
+    this.compactDesktopBar = false,
   });
 
   @override
@@ -147,15 +150,15 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
       children: [
         if (clipUrl != null && clipUrl.isNotEmpty) ...[
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
               color: c.softSurface,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: c.accent.withValues(alpha: 0.35)),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: c.accent.withValues(alpha: 0.4)),
             ),
             child: Row(
               children: [
-                Icon(Icons.link_rounded, size: 18, color: c.accent),
+                Icon(Icons.link_rounded, size: 17, color: c.accent),
                 const SizedBox(width: 10),
                 Expanded(
                   child: InkWell(
@@ -191,7 +194,8 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
                   },
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(0, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
                   ),
                   child: const Text('Fetch', style: TextStyle(fontSize: 12)),
                 ),
@@ -204,106 +208,178 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
               ],
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
         ],
 
-        // YouTube-style rounded Top Search Pill
-        TextField(
-          controller: _controller,
-          focusNode: _focusNode,
-          enabled: !widget.isLoading,
-          textInputAction: TextInputAction.search,
-          onSubmitted: _submitQuery,
-          onChanged: (val) {
-            setState(() {});
-            _triggerAutoAnalyzeIfPastedUrl(val);
-          },
-          decoration: InputDecoration(
-            hintText: 'Search YouTube or paste YT / IG / FB link...',
-            prefixIcon: Icon(Icons.search_rounded, color: c.muted),
-            suffixIcon: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (_controller.text.isNotEmpty)
-                  IconButton(
-                    tooltip: 'Clear',
-                    onPressed: widget.isLoading
-                        ? null
-                        : () {
-                            _controller.clear();
-                            _previousText = '';
-                            _lastAutoTriggeredUrl = '';
-                            setState(() {});
-                          },
-                    icon: Icon(Icons.close_rounded, size: 19, color: c.muted),
-                  ),
-                IconButton(
-                  tooltip: 'Paste Link',
-                  onPressed: widget.isLoading ? null : _pasteFromClipboard,
-                  icon: Icon(Icons.content_paste_rounded, size: 19, color: c.ink),
-                ),
-              ],
+        // Iconic YouTube Connected Pill: [ TextField (Paste/Clear) | Search Cap ]
+        Container(
+          height: 44,
+          decoration: BoxDecoration(
+            color: c.softSurface,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: _focusNode.hasFocus ? c.ink.withValues(alpha: 0.65) : c.cardBorder,
+              width: 1,
             ),
           ),
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              flex: 4,
-              child: OutlinedButton.icon(
-                onPressed: widget.isLoading ? null : _pasteFromClipboard,
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 42),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-                ),
-                icon: const Icon(Icons.content_paste_rounded, size: 16),
-                label: const Text(
-                  'Paste Link',
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
+          clipBehavior: Clip.antiAlias,
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _controller,
+                  focusNode: _focusNode,
+                  enabled: !widget.isLoading,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: _submitQuery,
+                  onChanged: (val) {
+                    setState(() {});
+                    _triggerAutoAnalyzeIfPastedUrl(val);
+                  },
+                  style: TextStyle(fontSize: 14, color: c.ink),
+                  decoration: InputDecoration(
+                    hintText: 'Search YouTube or paste YT / IG / FB link...',
+                    hintStyle: TextStyle(fontSize: 13.5, color: c.muted),
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 11,
+                    ),
+                    suffixIcon: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_controller.text.isNotEmpty)
+                          IconButton(
+                            tooltip: 'Clear',
+                            onPressed: widget.isLoading
+                                ? null
+                                : () {
+                                    _controller.clear();
+                                    _previousText = '';
+                                    _lastAutoTriggeredUrl = '';
+                                    setState(() {});
+                                  },
+                            icon: Icon(
+                              Icons.close_rounded,
+                              size: 18,
+                              color: c.muted,
+                            ),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        IconButton(
+                          tooltip: 'Paste Link',
+                          onPressed:
+                              widget.isLoading ? null : _pasteFromClipboard,
+                          icon: Icon(
+                            Icons.content_paste_rounded,
+                            size: 18,
+                            color: c.ink,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              flex: 5,
-              child: FilledButton.icon(
-                onPressed: widget.isLoading
+              Container(width: 1, height: 44, color: c.cardBorder),
+              InkWell(
+                onTap: widget.isLoading
                     ? null
                     : () => _submitQuery(_controller.text),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 42),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                ),
-                icon: widget.isLoading
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.2,
-                          color: Colors.white,
-                        ),
-                      )
-                    : const Icon(Icons.search_rounded, size: 17),
-                label: Text(
-                  widget.isLoading ? 'Loading...' : 'Search / Fetch',
-                  maxLines: 1,
-                  softWrap: false,
-                  overflow: TextOverflow.ellipsis,
+                child: Container(
+                  width: 58,
+                  height: 44,
+                  color: Theme.of(context).brightness == Brightness.dark
+                      ? const Color(0xFF222222)
+                      : const Color(0xFFF8F8F8),
+                  alignment: Alignment.center,
+                  child: widget.isLoading
+                      ? SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: c.accent,
+                          ),
+                        )
+                      : Icon(Icons.search_rounded, size: 22, color: c.ink),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
 
+        if (!widget.compactDesktopBar) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: widget.isLoading ? null : _pasteFromClipboard,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                  ),
+                  icon: const Icon(Icons.content_paste_rounded, size: 15),
+                  label: const Text(
+                    'Paste Link',
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12.5),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: widget.isLoading
+                      ? null
+                      : () => _submitQuery(_controller.text),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                    ),
+                  ),
+                  icon: widget.isLoading
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Icon(Icons.search_rounded, size: 15),
+                  label: Text(
+                    widget.isLoading ? 'Loading...' : 'Search / Fetch',
+                    maxLines: 1,
+                    softWrap: false,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+
         if (shouldShowHistory) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Container(
             decoration: BoxDecoration(
               color: c.softSurface,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: BorderRadius.circular(12),
               border: Border.all(color: c.cardBorder),
             ),
             padding: const EdgeInsets.fromLTRB(12, 8, 8, 6),
@@ -352,13 +428,13 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
                 ),
                 for (final item in visibleHistory)
                   InkWell(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(8),
                     onTap: () {
                       _controller.text = item;
                       _submitQuery(item);
                     },
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 5),
+                      padding: const EdgeInsets.symmetric(vertical: 4),
                       child: Row(
                         children: [
                           Icon(
@@ -412,22 +488,27 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
         ],
 
         if (widget.errorText != null && widget.errorText!.isNotEmpty) ...[
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Container(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(11),
             decoration: BoxDecoration(
               color: c.danger.withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: c.danger.withValues(alpha: 0.35)),
             ),
             child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(Icons.error_outline_rounded, size: 18, color: c.danger),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     widget.errorText!,
-                    style: TextStyle(fontSize: 12.5, color: c.danger),
+                    style: TextStyle(
+                      color: c.ink,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
               ],

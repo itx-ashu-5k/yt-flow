@@ -59,7 +59,7 @@ class WinProVault {
           r'HKLM\SOFTWARE\Microsoft\Cryptography',
           '/v',
           'MachineGuid',
-        ]);
+        ]).timeout(const Duration(seconds: 3));
         if (res.exitCode == 0) {
           seedSource = '${res.stdout}';
         }
