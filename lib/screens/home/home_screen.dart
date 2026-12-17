@@ -1507,21 +1507,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Row(
-              children: [
-                Icon(Icons.play_circle_filled_rounded, size: 19, color: c.accent),
-                const SizedBox(width: 8),
-                Text(
-                  totalSavedCount > 0 ? 'Your Library Feed' : 'Ready to Stream & Save',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: c.ink,
-                  ),
+            Icon(Icons.play_circle_filled_rounded, size: 19, color: c.accent),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                totalSavedCount > 0
+                    ? 'Your Library Feed'
+                    : 'Ready to Stream & Save',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: c.ink,
                 ),
-              ],
+              ),
             ),
             if (totalSavedCount > 0)
               TextButton(
