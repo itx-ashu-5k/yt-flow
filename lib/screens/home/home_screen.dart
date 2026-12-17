@@ -22,6 +22,7 @@ import '../../widgets/duplicate_dialog.dart';
 import '../../widgets/image_preview_dialog.dart';
 import '../../widgets/private_download_toggle.dart';
 import '../../widgets/url_analyzer_card.dart';
+import '../../widgets/vault_pin_dialogs.dart';
 import '../../widgets/yt_flow_logo.dart';
 import '../settings/pro_upgrade_screen.dart';
 import '../vault/private_folder_screen.dart';

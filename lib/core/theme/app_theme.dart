@@ -244,7 +244,7 @@ class AppTheme {
         selectedColor: isDark ? const Color(0xFFF1F1F1) : const Color(0xFF0F0F0F),
         disabledColor: ext.softSurface.withValues(alpha: 0.45),
         checkmarkColor: isDark ? const Color(0xFF0F0F0F) : Colors.white,
-        side: BorderSide(color: Colors.transparent, width: 0),
+        side: const BorderSide(color: Colors.transparent, width: 0),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         labelStyle: TextStyle(
