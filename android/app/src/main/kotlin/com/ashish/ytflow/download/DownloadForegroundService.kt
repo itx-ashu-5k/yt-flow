@@ -694,6 +694,27 @@ class DownloadForegroundService : Service() {
                 )
             }
         } catch (e: Exception) {
+            if (isCancelled()) {
+                cleanupTaskFiles(id)
+                emitStatus(id, "cancelled", 0.0, 0L, spec.expectedBytes, 0L, "Cancelled")
+                return
+            }
+            if (isPaused() || (globalWifiOnly && !isOnWifiOrUnmetered())) {
+                val savedSoFar = getExistingPartBytes(id)
+                val combinedTotal = maxOf(spec.expectedBytes, savedSoFar)
+                val frac = if (combinedTotal > 0L) {
+                    (savedSoFar.toDouble() / combinedTotal).coerceIn(0.0, 0.99)
+                } else {
+                    0.0
+                }
+                val reason = if (globalWifiOnly && !isOnWifiOrUnmetered()) {
+                    "Waiting for Wi-Fi connection"
+                } else {
+                    "Paused"
+                }
+                emitStatus(id, "paused", frac, savedSoFar, combinedTotal, 0L, reason)
+                return
+            }
             val msg = e.message?.takeIf { it.isNotBlank() } ?: "Download failed"
             emitStatus(
                 id,
@@ -720,11 +741,12 @@ class DownloadForegroundService : Service() {
         }
     }
 
-    private fun refreshTaskUrlsThreadSafe(spec: DownloadTaskSpec) {
+    private fun refreshTaskUrlsThreadSafe(spec: DownloadTaskSpec, force: Boolean = false) {
         synchronized(spec) {
             val now = System.currentTimeMillis()
             val last = refreshTimestamps[spec.id] ?: 0L
-            if (now - last < 5_000L &&
+            if (!force &&
+                now - last < 5_000L &&
                 (spec.videoUrl.isNotBlank() || spec.audioUrl.isNotBlank())
             ) {
                 return
@@ -751,7 +773,7 @@ class DownloadForegroundService : Service() {
                 client = YoutubeDownloaderImpl.instance.mediaClient,
                 destFile = destFile,
                 getUrl = { if (isVideoStream) spec.videoUrl else spec.audioUrl },
-                refreshUrl = { refreshTaskUrlsThreadSafe(spec) },
+                refreshUrl = { refreshTaskUrlsThreadSafe(spec, force = true) },
                 isPaused = effectivePaused,
                 isCancelled = isCancelled,
                 activeCalls = taskCalls,

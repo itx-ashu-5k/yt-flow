@@ -16,6 +16,7 @@ import 'package:yt_flow/models/app_update_info.dart';
 import 'package:yt_flow/models/download_item.dart';
 import 'package:yt_flow/models/media_analysis.dart';
 import 'package:yt_flow/models/pro_status.dart';
+import 'package:yt_flow/providers/analyzer_provider.dart';
 import 'package:yt_flow/providers/downloads_provider.dart';
 import 'package:yt_flow/providers/media_player_provider.dart';
 import 'package:yt_flow/providers/private_vault_provider.dart';
@@ -1801,7 +1802,68 @@ void main() {
       expect(find.text('Files'), findsOneWidget);
       expect(find.text('Settings'), findsOneWidget);
     });
+
+    testWidgets('Double-tapping Home tab clears search results and returns to clean Home feed', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            downloadsProvider.overrideWith(_FakeDownloadsNotifier.new),
+            privateVaultProvider.overrideWith(_FakePrivateVaultNotifier.new),
+            mediaPlayerProvider.overrideWith(_FakeMediaPlayerNotifier.new),
+            proProvider.overrideWith(_FakeProNotifier.new),
+            analyzerProvider.overrideWith(_SeededSearchAnalyzerNotifier.new),
+          ],
+          child: const YtFlowApp(),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Initially showing seeded YouTube search result
+      expect(find.text('Results for "oggy hindi"'), findsOneWidget);
+      expect(find.text('Oggy Search Clip'), findsOneWidget);
+
+      // Single tap on already-selected Home tab keeps search results
+      await tester.tap(find.text('Home'));
+      await tester.pumpAndSettle();
+      expect(find.text('Results for "oggy hindi"'), findsOneWidget);
+
+      // Quick second tap (double-tap Home) clears search and returns to clean Home feed
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.tap(find.text('Home'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Results for "oggy hindi"'), findsNothing);
+      expect(find.text('Oggy Search Clip'), findsNothing);
+      expect(find.text('Ready to Stream & Save'), findsOneWidget);
+    });
   });
+}
+
+class _SeededSearchAnalyzerNotifier extends AnalyzerNotifier {
+  @override
+  AnalyzerState build() {
+    return const AnalyzerState(
+      inputText: 'oggy hindi',
+      searchQuery: 'oggy hindi',
+      searchResults: [
+        MediaListEntry(
+          id: 'vid1',
+          title: 'Oggy Search Clip',
+          url: 'https://youtu.be/dQw4w9WgXcQ',
+          uploader: 'Oggy Hindi',
+          durationSeconds: 320,
+          thumbnailUrl: '',
+          itemType: 'video',
+          viewCount: 120000,
+          streamCount: 0,
+        ),
+      ],
+    );
+  }
 }
 
 class _SeededDownloadsNotifier extends DownloadsNotifier {

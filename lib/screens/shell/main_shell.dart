@@ -49,6 +49,7 @@ class _MainShellState extends ConsumerState<MainShell>
   String? _dismissedClipboardProKey;
   bool _modalPromptOpen = false;
   bool _desktopRailExpanded = true;
+  DateTime? _lastHomeTapAt;
 
   @override
   void initState() {
@@ -246,7 +247,19 @@ class _MainShellState extends ConsumerState<MainShell>
               constraints.maxWidth >= 1120 && _desktopRailExpanded;
 
           void onSelectTab(int idx) {
+            final prevIndex = ref.read(navigationTabProvider);
             ref.read(navigationTabProvider.notifier).selectTab(idx);
+            if (idx == 0) {
+              final now = DateTime.now();
+              final isDoubleTap = prevIndex == 0 &&
+                  _lastHomeTapAt != null &&
+                  now.difference(_lastHomeTapAt!).inMilliseconds <= 450;
+              _lastHomeTapAt = now;
+              if (isDoubleTap) {
+                ref.read(analyzerProvider.notifier).resetToHome();
+                ref.read(homeResetTickProvider.notifier).trigger();
+              }
+            }
             if (idx == 2 || idx == 0) {
               _syncExternalDeletions();
             }
@@ -267,6 +280,11 @@ class _MainShellState extends ConsumerState<MainShell>
                           onToggleExpand: () => setState(
                             () => _desktopRailExpanded = !_desktopRailExpanded,
                           ),
+                          onLogoResetHome: () {
+                            ref.read(navigationTabProvider.notifier).selectTab(0);
+                            ref.read(analyzerProvider.notifier).resetToHome();
+                            ref.read(homeResetTickProvider.notifier).trigger();
+                          },
                           onSelectTab: onSelectTab,
                           onOpenPrivateFolder: () {
                             Navigator.of(context).push(
@@ -355,6 +373,7 @@ class _DesktopSidebarRail extends StatelessWidget {
   final bool extended;
   final bool canToggleExpand;
   final VoidCallback onToggleExpand;
+  final VoidCallback onLogoResetHome;
   final ValueChanged<int> onSelectTab;
   final VoidCallback onOpenPrivateFolder;
 
@@ -364,6 +383,7 @@ class _DesktopSidebarRail extends StatelessWidget {
     required this.extended,
     required this.canToggleExpand,
     required this.onToggleExpand,
+    required this.onLogoResetHome,
     required this.onSelectTab,
     required this.onOpenPrivateFolder,
   });
@@ -405,31 +425,55 @@ class _DesktopSidebarRail extends StatelessWidget {
                   ),
                 if (extended) ...[
                   const SizedBox(width: 4),
-                  const YtFlowLogo(size: 28),
-                  const SizedBox(width: 9),
                   Expanded(
-                    child: Text(
-                      AppConstants.appName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.7,
-                        color: c.ink,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: onLogoResetHome,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 4,
+                        ),
+                        child: Row(
+                          children: [
+                            const YtFlowLogo(size: 28),
+                            const SizedBox(width: 9),
+                            Expanded(
+                              child: Text(
+                                AppConstants.appName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.7,
+                                  color: c.ink,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
                 ] else if (!canToggleExpand) ...[
-                  const YtFlowLogo(size: 28),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    onTap: onLogoResetHome,
+                    child: const YtFlowLogo(size: 28),
+                  ),
                 ],
               ],
             ),
           ),
           if (!extended && canToggleExpand)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 10),
-              child: YtFlowLogo(size: 28),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(8),
+                onTap: onLogoResetHome,
+                child: const YtFlowLogo(size: 28),
+              ),
             ),
           for (var i = 0; i < items.length; i++)
             Padding(

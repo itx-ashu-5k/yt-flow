@@ -26,7 +26,7 @@ import java.util.regex.Pattern
 object SegmentedDownloader {
     private const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0"
-    private const val WORKER_COUNT = 6
+    private const val WORKER_COUNT = 3
     private const val BASE_CHUNK_SIZE = 1_572_864L // 1.5 MiB
     private const val MAX_CHUNKS = 128
     private const val MULTIPART_THRESHOLD_BYTES = 2L * 1024L * 1024L // 2 MiB
@@ -36,6 +36,13 @@ object SegmentedDownloader {
     private const val METADATA_MAGIC_V1 = 0x59544631 // "YTF1"
     private const val METADATA_MAGIC_V2 = 0x59544632 // "YTF2" (exact byte offset per chunk)
     private const val METADATA_HEADER_SIZE = 24L
+
+    private class HttpStatusException(
+        val code: Int,
+        message: String,
+    ) : IOException(message)
+
+    private class RangeUnsupportedException(message: String) : IOException(message)
 
     private val CONTENT_RANGE_PATTERN =
         Pattern.compile("bytes\\s+(?:\\d+-\\d+|\\*)/(\\d+|\\*)", Pattern.CASE_INSENSITIVE)
@@ -128,19 +135,48 @@ object SegmentedDownloader {
             totalBytes >= MULTIPART_THRESHOLD_BYTES &&
             !hasExistingUnchunkedPartial
         ) {
-            return downloadSegmented(
-                client = client,
-                destFile = destFile,
-                metaFile = metaFile,
-                totalBytes = totalBytes,
-                getUrl = getUrl,
-                urlVersion = urlVersion,
-                refreshUrlSafe = { v -> refreshUrlSafe(v) },
-                isPaused = isPaused,
-                isCancelled = isCancelled,
-                externalCalls = activeCalls,
-                onProgress = onProgress,
-            )
+            return try {
+                downloadSegmented(
+                    client = client,
+                    destFile = destFile,
+                    metaFile = metaFile,
+                    totalBytes = totalBytes,
+                    getUrl = getUrl,
+                    urlVersion = urlVersion,
+                    refreshUrlSafe = { v -> refreshUrlSafe(v) },
+                    isPaused = isPaused,
+                    isCancelled = isCancelled,
+                    externalCalls = activeCalls,
+                    onProgress = onProgress,
+                )
+            } catch (e: InterruptedException) {
+                throw e
+            } catch (_: IOException) {
+                if (isPaused() || isCancelled()) throw InterruptedException()
+                // CDN rejected parallel Range chunks (e.g. HTTP 403 on chunk 2) or dropped sockets:
+                // preserve contiguous prefix, drop chunk meta, force URL refresh, and fall back to
+                // resilient sequential streaming.
+                val contiguousBytes = computeContiguousSavedBytes(metaFile, totalBytes)
+                cleanupMetaFiles(destFile)
+                if (destFile.exists()) {
+                    runCatching {
+                        RandomAccessFile(destFile, "rw").use { it.setLength(contiguousBytes) }
+                    }.onFailure { destFile.delete() }
+                }
+                runCatching { refreshUrlSafe(urlVersion.get()) }
+                downloadSingleStream(
+                    client = client,
+                    destFile = destFile,
+                    knownTotalBytes = totalBytes,
+                    getUrl = getUrl,
+                    urlVersion = urlVersion,
+                    refreshUrlSafe = { v -> refreshUrlSafe(v) },
+                    isPaused = isPaused,
+                    isCancelled = isCancelled,
+                    activeCalls = activeCalls,
+                    onProgress = onProgress,
+                )
+            }
         }
 
         return downloadSingleStream(
@@ -163,6 +199,19 @@ object SegmentedDownloader {
         val inlineFullResponse: Response? = null,
     )
 
+    private fun computeContiguousSavedBytes(metaFile: File, totalBytes: Long): Long {
+        val meta = readMetadata(metaFile) ?: return 0L
+        if (meta.totalBytes != totalBytes) return 0L
+        var sum = 0L
+        for (i in meta.chunkWrittenBytes.indices) {
+            val expected = chunkLength(i, meta.chunkSize, totalBytes)
+            val written = meta.chunkWrittenBytes[i].coerceIn(0L, expected)
+            sum += written
+            if (written < expected) break
+        }
+        return sum
+    }
+
     private fun probeRemoteFile(
         client: OkHttpClient,
         getUrl: () -> String,
@@ -173,7 +222,8 @@ object SegmentedDownloader {
         activeCalls: MutableSet<Call>?,
     ): ProbeResult {
         var attempt = 0
-        while (attempt < 2) {
+        var lastError: IOException? = null
+        while (attempt < 4) {
             attempt++
             if (isPaused() || isCancelled()) throw InterruptedException()
             val seenVersion = urlVersion.get()
@@ -199,10 +249,16 @@ object SegmentedDownloader {
             } catch (e: IOException) {
                 activeCalls?.remove(call)
                 if (isPaused() || isCancelled()) throw InterruptedException()
-                throw e
+                lastError = e
+                try {
+                    Thread.sleep(250L * attempt)
+                } catch (_: InterruptedException) {
+                    throw InterruptedException()
+                }
+                continue
             }
             activeCalls?.remove(call)
-            if ((resp.code == 403 || resp.code == 410) && attempt == 1) {
+            if ((resp.code == 403 || resp.code == 410) && attempt <= 2) {
                 resp.close()
                 refreshUrlSafe(seenVersion)
                 continue
@@ -223,14 +279,20 @@ object SegmentedDownloader {
                     inlineFullResponse = resp,
                 )
             }
-            if (!resp.isSuccessful) {
-                val code = resp.code
-                resp.close()
-                throw IOException("HTTP $code while probing media stream")
-            }
+            val code = resp.code
             resp.close()
+            if (code in 500..599 && attempt < 4) {
+                lastError = HttpStatusException(code, "HTTP $code while probing media stream")
+                try {
+                    Thread.sleep(300L * attempt)
+                } catch (_: InterruptedException) {
+                    throw InterruptedException()
+                }
+                continue
+            }
+            throw HttpStatusException(code, "HTTP $code while probing media stream")
         }
-        throw IOException("Failed to probe media stream")
+        throw (lastError ?: IOException("Failed to probe media stream"))
     }
 
     private fun downloadSegmented(
@@ -484,8 +546,14 @@ object SegmentedDownloader {
                             refreshUrlSafe(seenVersion)
                             return@use
                         }
+                        if (resp.code == 200) {
+                            throw RangeUnsupportedException("Server ignored Range header for chunk $idx")
+                        }
                         if (resp.code != 206) {
-                            throw IOException("Unexpected HTTP ${resp.code} for range chunk $idx")
+                            throw HttpStatusException(
+                                resp.code,
+                                "Unexpected HTTP ${resp.code} for range chunk $idx",
+                            )
                         }
                         val input = resp.body?.byteStream()
                             ?: throw IOException("Empty chunk response body")
@@ -512,6 +580,21 @@ object SegmentedDownloader {
                     }
                 } catch (e: InterruptedException) {
                     throw e
+                } catch (e: HttpStatusException) {
+                    if (abortSignal.get() || isPaused() || isCancelled()) {
+                        throw InterruptedException()
+                    }
+                    // Immediately bubble up persistent 403/410/416 to switch cleanly to single stream
+                    if (e.code == 403 || e.code == 410 || e.code == 416 || attempts >= 3) {
+                        throw e
+                    }
+                    try {
+                        Thread.sleep(300L * attempts)
+                    } catch (_: InterruptedException) {
+                        throw InterruptedException()
+                    }
+                } catch (e: RangeUnsupportedException) {
+                    throw e
                 } catch (e: IOException) {
                     if (abortSignal.get() || isPaused() || isCancelled()) {
                         throw InterruptedException()
@@ -520,7 +603,7 @@ object SegmentedDownloader {
                         throw e
                     }
                     try {
-                        Thread.sleep(250L * attempts)
+                        Thread.sleep(300L * attempts)
                     } catch (_: InterruptedException) {
                         throw InterruptedException()
                     }
@@ -549,7 +632,10 @@ object SegmentedDownloader {
         onProgress: (downloaded: Long, total: Long, speedBps: Long) -> Unit,
     ): Boolean {
         var attempt = 0
-        while (attempt < 2) {
+        var forceNoRange = false
+        var refreshedFor403 = false
+        var lastError: IOException? = null
+        while (attempt < 5) {
             attempt++
             if (isPaused() || isCancelled()) throw InterruptedException()
 
@@ -563,6 +649,9 @@ object SegmentedDownloader {
                 throw IOException("Stream URL unavailable")
             }
 
+            if (forceNoRange && destFile.exists()) {
+                destFile.delete()
+            }
             var existingBytes = if (destFile.exists()) destFile.length() else 0L
             if (knownTotalBytes > 0L && existingBytes == knownTotalBytes) {
                 onProgress(existingBytes, knownTotalBytes, 0L)
@@ -576,7 +665,7 @@ object SegmentedDownloader {
             val reqBuilder = Request.Builder()
                 .url(currentUrl)
                 .header("User-Agent", USER_AGENT)
-            if (existingBytes > 0L) {
+            if (existingBytes > 0L && !forceNoRange) {
                 reqBuilder.header("Range", "bytes=$existingBytes-")
             }
 
@@ -584,7 +673,17 @@ object SegmentedDownloader {
             activeCalls?.add(call)
             try {
                 call.execute().use { resp ->
-                    if ((resp.code == 403 || resp.code == 410) && attempt == 1) {
+                    if ((resp.code == 403 || resp.code == 410) && attempt < 5) {
+                        if (!refreshedFor403) {
+                            refreshedFor403 = true
+                            refreshUrlSafe(seenVersion)
+                            return@use
+                        }
+                        if (existingBytes > 0L && !forceNoRange) {
+                            // Some CDNs allow full GET from 0 when rejecting Range with 403
+                            forceNoRange = true
+                            return@use
+                        }
                         refreshUrlSafe(seenVersion)
                         return@use
                     }
@@ -597,14 +696,18 @@ object SegmentedDownloader {
                             return true
                         }
                         destFile.delete()
+                        forceNoRange = true
                         return@use
                     }
                     if (!resp.isSuccessful) {
-                        throw IOException("HTTP ${resp.code} while downloading stream")
+                        throw HttpStatusException(
+                            resp.code,
+                            "HTTP ${resp.code} while downloading stream",
+                        )
                     }
 
                     val isPartial = resp.code == 206
-                    val append = isPartial && existingBytes > 0L
+                    val append = isPartial && existingBytes > 0L && !forceNoRange
                     val startOffset = if (append) existingBytes else 0L
                     val contentLen = resp.body?.contentLength() ?: -1L
                     val totalBytes = when {
@@ -625,14 +728,32 @@ object SegmentedDownloader {
                         onProgress = onProgress,
                     )
                 }
+            } catch (e: InterruptedException) {
+                throw e
+            } catch (e: HttpStatusException) {
+                if (isPaused() || isCancelled()) throw InterruptedException()
+                lastError = e
+                if (attempt >= 5 || (e.code in 400..499 && e.code != 403 && e.code != 408 && e.code != 410 && e.code != 416 && e.code != 429)) {
+                    throw e
+                }
             } catch (e: IOException) {
                 if (isPaused() || isCancelled()) throw InterruptedException()
-                throw e
+                // Transient Socket closed / EOF / Connection reset / Timeout: retry cleanly from saved bytes
+                lastError = e
+                if (attempt >= 5) {
+                    throw e
+                }
             } finally {
                 activeCalls?.remove(call)
             }
+
+            try {
+                Thread.sleep(350L * attempt)
+            } catch (_: InterruptedException) {
+                throw InterruptedException()
+            }
         }
-        throw IOException("Download failed after URL refresh retry")
+        throw (lastError ?: IOException("Download failed after network retries"))
     }
 
     private fun writeResponseSequential(

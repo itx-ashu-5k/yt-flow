@@ -13,3 +13,18 @@ class NavigationTabNotifier extends Notifier<int> {
 final navigationTabProvider = NotifierProvider<NavigationTabNotifier, int>(
   NavigationTabNotifier.new,
 );
+
+/// Counter incremented when user double-taps Home tab or taps the YT Flow logo
+/// to reset Home search/analysis and scroll smoothly back to top.
+class HomeResetTickNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void trigger() {
+    state = state + 1;
+  }
+}
+
+final homeResetTickProvider = NotifierProvider<HomeResetTickNotifier, int>(
+  HomeResetTickNotifier.new,
+);

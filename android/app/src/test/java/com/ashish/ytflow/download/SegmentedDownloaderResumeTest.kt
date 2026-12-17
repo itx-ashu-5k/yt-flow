@@ -297,4 +297,102 @@ class SegmentedDownloaderResumeTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `falls back cleanly to sequential stream when range chunk returns HTTP 403`() {
+        val totalSize = 2_400_000 // > 2 MiB threshold -> starts segmented
+        val payload = ByteArray(totalSize) { i -> ((i * 13 + 5) and 0xFF).toByte() }
+        val refreshed = AtomicBoolean(false)
+
+        val server = ServerSocket(0)
+        val serverThread = Thread {
+            while (!server.isClosed) {
+                val sock = try {
+                    server.accept()
+                } catch (_: SocketException) {
+                    break
+                }
+                Thread {
+                    sock.use { clientSock ->
+                        val input = clientSock.getInputStream().bufferedReader()
+                        input.readLine() ?: return@use
+                        var rangeHeader: String? = null
+                        while (true) {
+                            val line = input.readLine() ?: break
+                            if (line.isEmpty()) break
+                            if (line.startsWith("Range:", ignoreCase = true)) {
+                                rangeHeader = line.substringAfter(':').trim()
+                            }
+                        }
+
+                        var start = 0L
+                        var end = (totalSize - 1).toLong()
+                        var isChunkedBoundedRange = false
+                        if (rangeHeader != null && rangeHeader.startsWith("bytes=")) {
+                            val spec = rangeHeader.removePrefix("bytes=").split('-')
+                            start = spec[0].toLong()
+                            val parsedEnd = spec.getOrNull(1)?.toLongOrNull()
+                            if (parsedEnd != null) {
+                                end = minOf(parsedEnd, (totalSize - 1).toLong())
+                                isChunkedBoundedRange = rangeHeader != "bytes=0-0"
+                            }
+                        }
+
+                        val out = BufferedOutputStream(clientSock.getOutputStream())
+                        // Bounded non-probe Range chunks (like chunk 2) return HTTP 403 until fallback
+                        if (isChunkedBoundedRange && start > 0L) {
+                            out.write(
+                                "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                                    .toByteArray(Charsets.US_ASCII),
+                            )
+                            out.flush()
+                            return@use
+                        }
+
+                        val sliceLen = (end - start + 1).toInt().coerceAtLeast(0)
+                        val headers = buildString {
+                            append("HTTP/1.1 206 Partial Content\r\n")
+                            append("Content-Range: bytes $start-$end/$totalSize\r\n")
+                            append("Content-Length: $sliceLen\r\n")
+                            append("Connection: close\r\n\r\n")
+                        }
+                        out.write(headers.toByteArray(Charsets.US_ASCII))
+                        if (rangeHeader == "bytes=0-0") {
+                            out.write(payload, 0, 1)
+                        } else {
+                            out.write(payload, start.toInt(), sliceLen)
+                        }
+                        out.flush()
+                    }
+                }.start()
+            }
+        }.apply { isDaemon = true; start() }
+
+        val tempDir = Files.createTempDirectory("ytflow_seg_403_fallback").toFile()
+        val destFile = File(tempDir, "video.part")
+        try {
+            val client = OkHttpClient.Builder()
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(5, TimeUnit.SECONDS)
+                .build()
+            val url = "http://127.0.0.1:${server.localPort}/video.mp4"
+
+            val ok = SegmentedDownloader.download(
+                client = client,
+                destFile = destFile,
+                getUrl = { url },
+                refreshUrl = { refreshed.set(true) },
+                isPaused = { false },
+                isCancelled = { false },
+            ) { _, _, _ -> }
+
+            assertTrue(ok)
+            assertTrue("Expected URL refresh during 403 fallback", refreshed.get())
+            assertArrayEquals(payload, destFile.readBytes())
+        } finally {
+            server.close()
+            serverThread.interrupt()
+            tempDir.deleteRecursively()
+        }
+    }
 }

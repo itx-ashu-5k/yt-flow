@@ -537,7 +537,7 @@ class WinDownloadManager {
     if (!await target.exists()) {
       await target.create(recursive: true);
     }
-    final raf = await target.open(mode: FileMode.writeOnlyAppend);
+    final raf = await target.open(mode: FileMode.write);
     if (totalBytes > 0 && await target.length() < totalBytes && supportsRange) {
       await raf.truncate(totalBytes);
     }
@@ -557,49 +557,62 @@ class WinDownloadManager {
 
     try {
       await Future.wait(chunks.map((chunk) async {
-        if (chunk.isDone) return;
-        final offset = chunk.start + chunk.downloaded;
-        final req = await client.getUrl(Uri.parse(url));
-        req.headers.set(HttpHeaders.userAgentHeader, _userAgent);
-        if (supportsRange && chunk.end >= offset) {
-          req.headers.set(HttpHeaders.rangeHeader, 'bytes=$offset-${chunk.end}');
-        } else if (supportsRange && offset > 0) {
-          req.headers.set(HttpHeaders.rangeHeader, 'bytes=$offset-');
-        }
-
-        final resp = await req.close();
-        if (resp.statusCode >= 400) {
-          throw HttpException('HTTP ${resp.statusCode}', uri: Uri.tryParse(url));
-        }
-        // If server did not honor Range on a non-zero offset, reset to 0 cleanly.
-        if (resp.statusCode == 200 && offset > 0) {
-          chunk.downloaded = 0;
-        }
-
-        await for (final bytes in resp) {
+        int chunkAttempt = 0;
+        while (!chunk.isDone) {
           if (_isCancelledOrPaused(id)) {
             throw const _UserStoppedException();
           }
-          final writePos = chunk.start + chunk.downloaded;
-          await raf.setPosition(writePos);
-          await raf.writeFrom(bytes);
-          chunk.downloaded += bytes.length;
-          speedSampleBytes += bytes.length;
+          chunkAttempt++;
+          final offset = chunk.start + chunk.downloaded;
+          try {
+            final req = await client.getUrl(Uri.parse(url));
+            req.headers.set(HttpHeaders.userAgentHeader, _userAgent);
+            if (supportsRange && chunk.end >= offset) {
+              req.headers.set(HttpHeaders.rangeHeader, 'bytes=$offset-${chunk.end}');
+            } else if (supportsRange && offset > 0) {
+              req.headers.set(HttpHeaders.rangeHeader, 'bytes=$offset-');
+            }
 
-          final now = DateTime.now().millisecondsSinceEpoch;
-          final elapsed = now - speedSampleStartMs;
-          if (elapsed >= 500) {
-            currentSpeed = ((speedSampleBytes * 1000) / elapsed).round();
-            speedSampleBytes = 0;
-            speedSampleStartMs = now;
-          }
+            final resp = await req.close();
+            if (resp.statusCode >= 400) {
+              throw HttpException('HTTP ${resp.statusCode}', uri: Uri.tryParse(url));
+            }
+            if (resp.statusCode == 200 && offset > 0) {
+              chunk.downloaded = 0;
+            }
 
-          final totalDone = chunks.fold<int>(0, (acc, c) => acc + c.downloaded);
-          onProgress(totalDone, max(totalBytes, totalDone), currentSpeed);
+            await for (final bytes in resp) {
+              if (_isCancelledOrPaused(id)) {
+                throw const _UserStoppedException();
+              }
+              final writePos = chunk.start + chunk.downloaded;
+              await raf.setPosition(writePos);
+              await raf.writeFrom(bytes);
+              chunk.downloaded += bytes.length;
+              speedSampleBytes += bytes.length;
 
-          if (now - lastSaveMs >= 600) {
-            lastSaveMs = now;
-            await persistMeta();
+              final now = DateTime.now().millisecondsSinceEpoch;
+              final elapsed = now - speedSampleStartMs;
+              if (elapsed >= 500) {
+                currentSpeed = ((speedSampleBytes * 1000) / elapsed).round();
+                speedSampleBytes = 0;
+                speedSampleStartMs = now;
+              }
+
+              final totalDone = chunks.fold<int>(0, (acc, c) => acc + c.downloaded);
+              onProgress(totalDone, max(totalBytes, totalDone), currentSpeed);
+
+              if (now - lastSaveMs >= 600) {
+                lastSaveMs = now;
+                await persistMeta();
+              }
+            }
+          } catch (e) {
+            if (_isCancelledOrPaused(id) || e is _UserStoppedException) {
+              throw const _UserStoppedException();
+            }
+            if (chunkAttempt >= 3) rethrow;
+            await Future<void>.delayed(Duration(milliseconds: 350 * chunkAttempt));
           }
         }
       }));

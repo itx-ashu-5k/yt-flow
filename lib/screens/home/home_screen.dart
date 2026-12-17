@@ -39,6 +39,7 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
+  final ScrollController _scrollController = ScrollController();
   String? _lastVideoUrl;
   String _selectedKind = 'video';
   int _selectedResolution = 720;
@@ -49,6 +50,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   final Set<int> _selectedSlideIndices = {};
   bool _saveToPrivateFolder = false;
   _HomeFeedFilter _feedFilter = _HomeFeedFilter.all;
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _resetHomeToCleanFeed() {
+    _lastVideoUrl = null;
+    ref.read(analyzerProvider.notifier).resetToHome();
+    setState(() => _feedFilter = _HomeFeedFilter.all);
+    if (_scrollController.hasClients) {
+      _scrollController.animateTo(
+        0,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    }
+  }
 
   void _syncDefaults(AnalyzedVideo video) {
     if (_lastVideoUrl == video.url) return;
@@ -255,6 +275,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen<int>(homeResetTickProvider, (_, _) {
+      if (!mounted) return;
+      _lastVideoUrl = null;
+      setState(() => _feedFilter = _HomeFeedFilter.all);
+      if (_scrollController.hasClients) {
+        _scrollController.animateTo(
+          0,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
+
     final analyzer = ref.watch(analyzerProvider);
     final isWindowsDesktop =
         !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
@@ -295,6 +328,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
             Expanded(
               child: CustomScrollView(
+                controller: _scrollController,
                 slivers: [
                   SliverPadding(
                     padding: EdgeInsets.fromLTRB(
@@ -489,15 +523,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             )
           : Row(
               children: [
-                const YtFlowLogo(size: 27),
-                const SizedBox(width: 8),
-                Text(
-                  AppConstants.appName,
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w800,
-                    color: c.ink,
-                    letterSpacing: -0.7,
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: _resetHomeToCleanFeed,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 4,
+                      vertical: 4,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const YtFlowLogo(size: 27),
+                        const SizedBox(width: 8),
+                        Text(
+                          AppConstants.appName,
+                          style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.w800,
+                            color: c.ink,
+                            letterSpacing: -0.7,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 const Spacer(),
@@ -1817,13 +1866,17 @@ class _YouTubeFeedDownloadCard extends StatelessWidget {
                         ? Image.network(
                             item.thumbnailUrl,
                             fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => Icon(
-                              kindIcon,
-                              size: 42,
-                              color: c.muted,
+                            errorBuilder: (_, _, _) => _FeedFallbackArtwork(
+                              mediaKind: item.mediaKind,
+                              isImage: item.isImage,
+                              icon: kindIcon,
                             ),
                           )
-                        : Icon(kindIcon, size: 42, color: c.muted),
+                        : _FeedFallbackArtwork(
+                            mediaKind: item.mediaKind,
+                            isImage: item.isImage,
+                            icon: kindIcon,
+                          ),
                   ),
                   Positioned(
                     right: 8,
@@ -1921,6 +1974,53 @@ class _YouTubeFeedDownloadCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _FeedFallbackArtwork extends StatelessWidget {
+  final String mediaKind;
+  final bool isImage;
+  final IconData icon;
+
+  const _FeedFallbackArtwork({
+    required this.mediaKind,
+    required this.isImage,
+    required this.icon,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ytColors;
+    final isAudio = mediaKind == 'audio' && !isImage;
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isAudio
+              ? [
+                  c.heroBackground,
+                  c.accent.withValues(alpha: 0.28),
+                ]
+              : [c.softSurface, c.heroBackground.withValues(alpha: 0.14)],
+        ),
+      ),
+      child: Center(
+        child: Container(
+          width: 56,
+          height: 56,
+          decoration: BoxDecoration(
+            color: isAudio ? c.accent : Colors.black.withValues(alpha: 0.35),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(
+            icon,
+            size: 28,
+            color: Colors.white,
+          ),
+        ),
       ),
     );
   }

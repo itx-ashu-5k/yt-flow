@@ -88,6 +88,15 @@ class AnalyzerNotifier extends Notifier<AnalyzerState> {
     state = state.copyWith(clearPlaylist: true);
   }
 
+  /// Resets active search results, analyzed video, query text, and errors back
+  /// to a clean YouTube Home feed state (e.g. on Home double-tap or logo tap).
+  void resetToHome() {
+    state = AnalyzerState(
+      clipboardCandidate: state.clipboardCandidate,
+      dismissedClipboardUrl: state.dismissedClipboardUrl,
+    );
+  }
+
   Future<void> analyze(String rawInput) async {
     final trimmed = rawInput.trim();
     if (trimmed.isEmpty) {
