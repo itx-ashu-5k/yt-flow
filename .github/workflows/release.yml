@@ -191,7 +191,9 @@ jobs:
           # Copy Microsoft VC++ Runtime DLLs app-locally so Portable & Setup builds launch on clean Windows 10/11 PCs
           $crtCandidates = @()
           $vsRedist = Get-ChildItem "C:\Program Files\Microsoft Visual Studio" -Recurse -Include "vcruntime140.dll" -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -match '\\x64\\Microsoft\.VC\d+\.CRT\\' } | Select-Object -First 1
+            Where-Object { $_.FullName -match '\\x64\\Microsoft\.VC\d+\.CRT\\' -and $_.FullName -notmatch 'onecore' } |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
           if ($vsRedist) {
             $crtDir = $vsRedist.DirectoryName
             Write-Host "Using VS CRT folder: $crtDir"
@@ -243,9 +245,29 @@ jobs:
           $ProgressPreference = 'SilentlyContinue'
           Invoke-WebRequest -Uri "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe" -OutFile (Join-Path $binDir "yt-dlp.exe")
 
-          $ffZip = "$env:RUNNER_TEMP\ffmpeg-essentials.zip"
+          $ffZip = "$env:RUNNER_TEMP\ffmpeg-win64.zip"
           $ffExtract = "$env:RUNNER_TEMP\ffmpeg-extract"
-          Invoke-WebRequest -Uri "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip" -OutFile $ffZip
+          $ffUrls = @(
+            "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
+            "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
+            "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip"
+          )
+          $downloaded = $false
+          foreach ($url in $ffUrls) {
+            try {
+              Write-Host "Downloading FFmpeg from: $url"
+              Invoke-WebRequest -Uri $url -OutFile $ffZip -TimeoutSec 120
+              if ((Test-Path $ffZip) -and ((Get-Item $ffZip).Length -gt 10MB)) {
+                $downloaded = $true
+                break
+              }
+            } catch {
+              Write-Warning "FFmpeg source failed ($url): $_"
+            }
+          }
+          if (-not $downloaded) {
+            throw "All FFmpeg download mirrors failed."
+          }
           Expand-Archive -Path $ffZip -DestinationPath $ffExtract -Force
 
           $ffmpegExe = Get-ChildItem -Path $ffExtract -Recurse -Filter "ffmpeg.exe" | Select-Object -First 1
