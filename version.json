@@ -1,16 +1,16 @@
 {
-  "latestVersion": "1.10.2",
-  "versionCode": 5028,
+  "latestVersion": "1.10.3",
+  "versionCode": 5029,
   "changelog": "• Windows Launch Fix: Bundled app-local Visual C++ Runtime DLLs + vc_redist.x64 + hardened startup & smoke-tested visible Win32 window launch\n• Complete YouTube UI (Android + Windows Exe): Sticky YouTube Masthead Search Bar, Category Filter Chips, 2-Column YouTube Watch View, and Multi-Column YouTube Home Feed Grids",
   "apks": {
-    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.10.2/YT-Flow-v1.10.2-arm64-v8a-higher-signed.apk",
-    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.10.2/YT-Flow-v1.10.2-armeabi-v7a-lower-signed.apk",
-    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.10.2/YT-Flow-v1.10.2-x86_64-signed.apk",
-    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.10.2/YT-Flow-v1.10.2-universal-signed.apk"
+    "arm64-v8a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.10.3/YT-Flow-v1.10.3-arm64-v8a-higher-signed.apk",
+    "armeabi-v7a": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.10.3/YT-Flow-v1.10.3-armeabi-v7a-lower-signed.apk",
+    "x86_64": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.10.3/YT-Flow-v1.10.3-x86_64-signed.apk",
+    "universal": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.10.3/YT-Flow-v1.10.3-universal-signed.apk"
   },
   "windows": {
-    "version": "1.10.2",
-    "setup": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.10.2/YT-Flow-v1.10.2-windows-x64-setup.exe",
-    "zip": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.10.2/YT-Flow-v1.10.2-windows-x64-portable.zip"
+    "version": "1.10.3",
+    "setup": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.10.3/YT-Flow-v1.10.3-windows-x64-setup.exe",
+    "zip": "https://github.com/itx-ashu-5k/yt-flow/releases/download/v1.10.3/YT-Flow-v1.10.3-windows-x64-portable.zip"
   }
 }
