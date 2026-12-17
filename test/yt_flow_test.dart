@@ -1851,13 +1851,12 @@ class _SeededSearchAnalyzerNotifier extends AnalyzerNotifier {
       searchQuery: 'oggy hindi',
       searchResults: [
         MediaListEntry(
-          id: 'vid1',
+          itemType: 'video',
           title: 'Oggy Search Clip',
           url: 'https://youtu.be/dQw4w9WgXcQ',
           uploader: 'Oggy Hindi',
           durationSeconds: 320,
           thumbnailUrl: '',
-          itemType: 'video',
           viewCount: 120000,
           streamCount: 0,
         ),
