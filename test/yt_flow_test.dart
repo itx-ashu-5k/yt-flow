@@ -1858,7 +1858,7 @@ void main() {
         },
       });
       final info = AppUpdateInfo.fromMap(parsed);
-      expect(info.shouldPrompt(), isTrue);
+      expect(info.shouldPrompt(ignoredVersionCode: 0), isTrue);
       expect(
         info.apkUrl,
         'https://example.com/YT-Flow-v9.9.9-windows-x64-setup.exe',
@@ -1892,36 +1892,36 @@ void main() {
         if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
       });
 
-      final initial = await WinProVault.getVaultStatus();
+      final initial = await WinProVault.vaultGetStatus();
       expect(initial['hasPin'], isFalse);
 
-      final setup = await WinProVault.setupVaultPin(
+      final setup = await WinProVault.vaultSetupPin(
         pin: '2580',
-        securityQuestion: 'Favorite color?',
-        securityAnswer: 'Blue',
+        question: 'Favorite color?',
+        answer: 'Blue',
       );
       expect(setup['ok'], isTrue);
 
-      final okVerify = await WinProVault.verifyVaultPin('2580');
+      final okVerify = await WinProVault.vaultVerifyPin('2580');
       expect(okVerify['ok'], isTrue);
 
-      final wrongVerify = await WinProVault.verifyVaultPin('1111');
+      final wrongVerify = await WinProVault.vaultVerifyPin('1111');
       expect(wrongVerify['ok'], isFalse);
       expect(wrongVerify['remainingAttempts'], WinProVault.maxFailedAttempts - 1);
 
-      final badRecovery = await WinProVault.recoverVaultPinWithSecurityQuestion(
+      final badRecovery = await WinProVault.vaultResetWithSecurityAnswer(
         answer: 'Green',
         newPin: '4321',
       );
       expect(badRecovery['ok'], isFalse);
 
-      final goodRecovery = await WinProVault.recoverVaultPinWithSecurityQuestion(
+      final goodRecovery = await WinProVault.vaultResetWithSecurityAnswer(
         answer: 'blue',
         newPin: '4321',
       );
       expect(goodRecovery['ok'], isTrue);
 
-      final newVerify = await WinProVault.verifyVaultPin('4321');
+      final newVerify = await WinProVault.vaultVerifyPin('4321');
       expect(newVerify['ok'], isTrue);
     });
 
