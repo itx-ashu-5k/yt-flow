@@ -403,9 +403,13 @@ class SettingsScreen extends ConsumerWidget {
               ],
             ),
           ),
-        ],
-      ),
-    );
+            ]),
+          ),
+        ),
+      ],
+    ),
+          ),
+        );
       },
     );
 
