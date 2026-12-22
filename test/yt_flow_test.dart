@@ -2078,7 +2078,7 @@ void main() {
       expect(bwLight.headerBg, const Color(0xFFFFFFFF));
       expect(bwLight.accent, const Color(0xFF111111));
       expect(bwLight.accentForeground, const Color(0xFFFFFFFF));
-      expect(bwDark.headerBg, const Color(0xFF0F0F0F));
+      expect(bwDark.headerBg, const Color(0xFF141416));
       expect(bwDark.accentForeground, isNot(bwDark.accent));
       expect(redLight.headerBg, isNot(bwLight.headerBg));
       expect(redDark.accent, isNot(bwDark.accent));
