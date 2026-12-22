@@ -1974,7 +1974,7 @@ void main() {
               ]),
             ),
           ],
-          child: const YtFlowApp(homeOverride: DownloadsScreen()),
+          child: const YtFlowApp(homeOverride: Scaffold(body: DownloadsScreen())),
         ),
       );
       await tester.pumpAndSettle();
@@ -1987,8 +1987,15 @@ void main() {
     });
 
     testWidgets('UrlAnalyzerCard renders single clean search pill without redundant bottom buttons', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
       await tester.pumpWidget(
         ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            downloadsProvider.overrideWith(_FakeDownloadsNotifier.new),
+          ],
           child: YtFlowApp(
             homeOverride: Scaffold(
               body: Padding(
