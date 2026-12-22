@@ -1,6 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// Active bottom navigation bar tab index (0..3: Home, Downloads, History, Settings).
+/// Active NewPipe top tab index (0: Trending, 1: Downloads, 2: Files, 3: Bookmarks & Vault).
 class NavigationTabNotifier extends Notifier<int> {
   @override
   int build() => 0;

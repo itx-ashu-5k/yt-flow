@@ -121,6 +121,67 @@ class WinExtractor {
     return searchYouTube('Trending music videos');
   }
 
+  static Future<Map<String, dynamic>> getKioskFeed(String kioskIdRaw) async {
+    final id = kioskIdRaw.trim().toLowerCase();
+    final (title, feedUrl, fallbackQuery) = switch (id) {
+      'gaming' => (
+          'Gaming trends',
+          'https://www.youtube.com/gaming/trending',
+          'Gaming trending videos',
+        ),
+      'music' => (
+          'Trending music',
+          'https://www.youtube.com/feed/trending?bp=4gINGgt5dG1hX2NoYXJ0cw%3D%3D',
+          'Trending music hits',
+        ),
+      'movies' => (
+          'Trending movies & shows',
+          'https://www.youtube.com/feed/trending?bp=4gIKGgh0cmFpbGVycw%3D%3D',
+          'Official movie trailer 2026',
+        ),
+      'podcasts' => (
+          'Trending podcasts',
+          'https://www.youtube.com/podcasts',
+          'Popular podcasts episode',
+        ),
+      'live' => (
+          'Live',
+          'https://www.youtube.com/live',
+          'Live stream today',
+        ),
+      _ => (
+          'Trending',
+          'https://www.youtube.com/feed/trending',
+          'Trending videos',
+        ),
+    };
+
+    try {
+      final ytdlp =
+          WinStorage.findBundledExecutable('yt-dlp.exe') ?? 'yt-dlp.exe';
+      final cookiePath = await WinCookieStore.getYtDlpCookiesFilePath();
+      final res = await Process.run(ytdlp, [
+        '--no-warnings',
+        '--flat-playlist',
+        '--playlist-end',
+        '24',
+        '--dump-single-json',
+        if (cookiePath != null) ...['--cookies', cookiePath],
+        feedUrl,
+      ]);
+      final out = '${res.stdout}'.trim();
+      if (out.isNotEmpty) {
+        final parsed = _parseFlatListResponse(out, query: title);
+        if ((parsed['results'] as List).isNotEmpty) {
+          return {...parsed, 'kioskId': id};
+        }
+      }
+    } catch (_) {}
+
+    final fallback = await searchYouTube(fallbackQuery);
+    return {...fallback, 'kioskId': id, 'query': title};
+  }
+
   static Map<String, dynamic> _parseFlatListResponse(
     String jsonStdout, {
     required String query,

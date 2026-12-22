@@ -38,6 +38,9 @@ class WinNativeBridge {
   Future<Map<dynamic, dynamic>> getTrendingVideos() =>
       WinExtractor.getTrendingVideos();
 
+  Future<Map<dynamic, dynamic>> getKioskFeed(String kioskId) =>
+      WinExtractor.getKioskFeed(kioskId);
+
   Future<Map<dynamic, dynamic>> setCookies(
     String raw, {
     String defaultDomain = 'instagram.com',

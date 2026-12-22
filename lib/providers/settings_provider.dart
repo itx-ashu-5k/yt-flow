@@ -28,6 +28,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
   static const _kReferralCode = 'ytf_referral_code';
   static const _kReferredByCode = 'ytf_referred_by_code';
   static const _kMaxConcurrent = 'ytf_max_concurrent_downloads';
+  static const _kFontOption = 'ytf_font_option';
 
   static String generateRandomReferralCode() {
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -70,6 +71,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
         _prefs.getString(_kReferredByCode) ?? '',
       ),
       maxConcurrentDownloads: _prefs.getInt(_kMaxConcurrent) ?? 3,
+      fontOption: AppFontOption.fromKey(_prefs.getString(_kFontOption)),
     );
     Future.microtask(() async {
       if (storedRef.isEmpty) {
@@ -167,6 +169,11 @@ class SettingsNotifier extends Notifier<AppSettings> {
     state = state.copyWith(maxConcurrentDownloads: normalized);
     await _prefs.setInt(_kMaxConcurrent, normalized);
     await _syncServicePrefs(state);
+  }
+
+  Future<void> setFontOption(AppFontOption option) async {
+    state = state.copyWith(fontOption: option);
+    await _prefs.setString(_kFontOption, option.key);
   }
 
   Future<void> _syncServicePrefs(AppSettings s) async {

@@ -209,6 +209,23 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
+            "getKioskFeed" -> {
+                val kioskId = call.argument<String>("kioskId") ?: "trending"
+                activityScope.launch {
+                    try {
+                        val map = withContext(Dispatchers.IO) {
+                            ExtractorService.getKioskFeed(kioskId)
+                        }
+                        result.success(map)
+                    } catch (e: Exception) {
+                        val cleanMsg = e.message
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                            ?: "Failed to load feed"
+                        result.error("KIOSK_ERROR", cleanMsg, null)
+                    }
+                }
+            }
             "setCookies" -> {
                 val raw = call.argument<String>("raw") ?: ""
                 val domain = call.argument<String>("defaultDomain") ?: "instagram.com"

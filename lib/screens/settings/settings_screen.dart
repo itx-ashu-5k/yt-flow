@@ -16,9 +16,11 @@ import 'referral_screen.dart';
 import 'storage_management_screen.dart';
 import '../vault/private_folder_screen.dart';
 
-/// Tab 4: Full Settings screen covering Theme, Defaults, Network, Storage, and Developer Info.
+/// Settings screen covering Theme, Font Style, Defaults, Network, Cookies, and Developer Info.
 class SettingsScreen extends ConsumerWidget {
-  const SettingsScreen({super.key});
+  final bool showAppBar;
+
+  const SettingsScreen({super.key, this.showAppBar = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -27,7 +29,7 @@ class SettingsScreen extends ConsumerWidget {
     final notifier = ref.read(settingsProvider.notifier);
     final pro = ref.watch(proProvider);
 
-    return LayoutBuilder(
+    final body = LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 760;
         final hPad = wide ? 28.0 : 16.0;
@@ -41,16 +43,18 @@ class SettingsScreen extends ConsumerWidget {
                   padding: EdgeInsets.fromLTRB(hPad, wide ? 18 : 12, hPad, 28),
                   sliver: SliverList(
                     delegate: SliverChildListDelegate([
-              Text(
-                'Settings',
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                  color: c.ink,
-                  letterSpacing: -0.5,
+              if (!showAppBar) ...[
+                Text(
+                  'Settings',
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    color: c.ink,
+                    letterSpacing: -0.5,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 4),
+                const SizedBox(height: 4),
+              ],
               Text(
                 'Appearance, download defaults, network & storage',
                 style: TextStyle(fontSize: 13, color: c.muted),
@@ -179,6 +183,18 @@ class SettingsScreen extends ConsumerWidget {
                           onSelectionChanged: (s) =>
                               notifier.setThemeMode(s.first),
                         ),
+                      ),
+                      const SizedBox(height: 14),
+                      const Divider(),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.font_download_outlined),
+                        title: const Text('Font Style'),
+                        subtitle: Text(
+                          '${settings.fontOption.label} • ${settings.fontOption.subtitle}',
+                        ),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => _pickFontOption(context, ref, settings),
                       ),
                     ],
                   ),
@@ -384,18 +400,54 @@ class SettingsScreen extends ConsumerWidget {
                         );
                       },
                     ),
-                  ],
-                ),
-              ),
-            ]),
+              ],
+            ),
           ),
-        ),
-      ],
-    ),
-          ),
-        );
+        ],
+      ),
+    );
       },
     );
+
+    if (showAppBar) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Settings')),
+        body: body,
+      );
+    }
+    return body;
+  }
+
+  Future<void> _pickFontOption(
+    BuildContext context,
+    WidgetRef ref,
+    AppSettings settings,
+  ) async {
+    final chosen = await showDialog<AppFontOption>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Select Font Style'),
+        children: AppFontOption.values.map((opt) {
+          final selected = settings.fontOption == opt;
+          return ListTile(
+            title: Text(
+              opt.label,
+              style: TextStyle(fontFamily: opt.resolveFontFamily()),
+            ),
+            subtitle: Text(opt.subtitle),
+            trailing: Icon(
+              selected
+                  ? Icons.check_circle_rounded
+                  : Icons.radio_button_unchecked_rounded,
+            ),
+            onTap: () => Navigator.of(ctx).pop(opt),
+          );
+        }).toList(),
+      ),
+    );
+    if (chosen != null) {
+      await ref.read(settingsProvider.notifier).setFontOption(chosen);
+    }
   }
 
   Future<void> _pickVideoQuality(

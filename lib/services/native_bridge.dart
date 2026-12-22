@@ -81,6 +81,15 @@ class NativeBridge {
     return result ?? const {};
   }
 
+  Future<Map<dynamic, dynamic>> getKioskFeed(String kioskId) async {
+    if (_isWindows) return WinNativeBridge.instance.getKioskFeed(kioskId);
+    final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'getKioskFeed',
+      {'kioskId': kioskId},
+    );
+    return result ?? const {};
+  }
+
   Future<Map<dynamic, dynamic>> setCookies(
     String raw, {
     String defaultDomain = 'instagram.com',

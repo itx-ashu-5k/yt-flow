@@ -1,4 +1,3 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/utils/formatters.dart';
@@ -6,7 +5,7 @@ import '../models/media_analysis.dart';
 import '../services/native_bridge.dart';
 import 'search_history_provider.dart';
 
-/// State for URL analysis, playlist extraction, and in-app search.
+/// State for URL analysis, playlist extraction, live NewPipe Kiosk feeds, and search.
 class AnalyzerState {
   final bool isLoading;
   final String inputText;
@@ -14,6 +13,11 @@ class AnalyzerState {
   final AnalyzedPlaylist? activePlaylist;
   final List<MediaListEntry> searchResults;
   final String? searchQuery;
+  final String activeKioskId;
+  final String activeKioskTitle;
+  final List<MediaListEntry> kioskResults;
+  final bool isKioskLoading;
+  final String? kioskError;
   final String? errorMessage;
   final String? clipboardCandidate;
   final String? dismissedClipboardUrl;
@@ -25,6 +29,11 @@ class AnalyzerState {
     this.activePlaylist,
     this.searchResults = const [],
     this.searchQuery,
+    this.activeKioskId = 'trending',
+    this.activeKioskTitle = 'Trending',
+    this.kioskResults = const [],
+    this.isKioskLoading = false,
+    this.kioskError,
     this.errorMessage,
     this.clipboardCandidate,
     this.dismissedClipboardUrl,
@@ -40,6 +49,12 @@ class AnalyzerState {
     List<MediaListEntry>? searchResults,
     String? searchQuery,
     bool clearSearch = false,
+    String? activeKioskId,
+    String? activeKioskTitle,
+    List<MediaListEntry>? kioskResults,
+    bool? isKioskLoading,
+    String? kioskError,
+    bool clearKioskError = false,
     String? errorMessage,
     bool clearError = false,
     String? clipboardCandidate,
@@ -53,6 +68,11 @@ class AnalyzerState {
       activePlaylist: clearPlaylist ? null : (activePlaylist ?? this.activePlaylist),
       searchResults: clearSearch ? const [] : (searchResults ?? this.searchResults),
       searchQuery: clearSearch ? null : (searchQuery ?? this.searchQuery),
+      activeKioskId: activeKioskId ?? this.activeKioskId,
+      activeKioskTitle: activeKioskTitle ?? this.activeKioskTitle,
+      kioskResults: kioskResults ?? this.kioskResults,
+      isKioskLoading: isKioskLoading ?? this.isKioskLoading,
+      kioskError: clearKioskError ? null : (kioskError ?? this.kioskError),
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       clipboardCandidate: clearClipboardCandidate
           ? null
@@ -89,48 +109,65 @@ class AnalyzerNotifier extends Notifier<AnalyzerState> {
   }
 
   /// Resets active search results, analyzed video, query text, and errors back
-  /// to a clean YouTube Home feed state (e.g. on Home double-tap or logo tap).
+  /// to the clean active NewPipe Kiosk feed.
   void resetToHome() {
     state = AnalyzerState(
+      activeKioskId: state.activeKioskId,
+      activeKioskTitle: state.activeKioskTitle,
+      kioskResults: state.kioskResults,
       clipboardCandidate: state.clipboardCandidate,
       dismissedClipboardUrl: state.dismissedClipboardUrl,
     );
   }
 
-  Future<void> fetchTrending() async {
+  static String kioskLabelFor(String kioskId) {
+    return switch (kioskId.toLowerCase()) {
+      'gaming' => 'Gaming trends',
+      'music' => 'Trending music',
+      'movies' => 'Trending movies & shows',
+      'podcasts' => 'Trending podcasts',
+      'live' => 'Live',
+      _ => 'Trending',
+    };
+  }
+
+  Future<void> loadKioskFeed(String kioskId, {bool resetSearchAndVideo = true}) async {
+    final cleanId = kioskId.trim().toLowerCase().isEmpty ? 'trending' : kioskId.trim().toLowerCase();
+    final title = kioskLabelFor(cleanId);
     state = state.copyWith(
-      isLoading: true,
+      activeKioskId: cleanId,
+      activeKioskTitle: title,
+      isKioskLoading: true,
+      clearKioskError: true,
       clearError: true,
-      clearVideo: true,
-      clearPlaylist: true,
+      clearSearch: resetSearchAndVideo,
+      clearVideo: resetSearchAndVideo,
+      clearPlaylist: resetSearchAndVideo,
     );
     try {
-      final result = await NativeBridge.instance.getTrendingVideos();
+      final result = await NativeBridge.instance.getKioskFeed(cleanId);
       final rawList = (result['results'] as List?) ?? const [];
       final entries = rawList
           .whereType<Map<dynamic, dynamic>>()
           .map(MediaListEntry.fromMap)
           .toList();
-      if (entries.isEmpty) {
-        state = state.copyWith(
-          isLoading: false,
-          errorMessage: 'No trending videos returned right now.',
-        );
-        return;
-      }
       state = state.copyWith(
-        isLoading: false,
-        searchResults: entries,
-        searchQuery: (result['query'] as String?) ?? 'Trending Now',
+        activeKioskTitle: (result['query'] as String?) ?? title,
+        kioskResults: entries,
+        isKioskLoading: false,
       );
     } catch (e) {
-      final msg = Formatters.extractErrorMessage(
-        e,
-        'Could not load YouTube Trending right now.',
+      state = state.copyWith(
+        isKioskLoading: false,
+        kioskError: Formatters.extractErrorMessage(
+          e,
+          'Could not load $title feed.',
+        ),
       );
-      state = state.copyWith(isLoading: false, errorMessage: msg);
     }
   }
+
+  Future<void> fetchTrending() => loadKioskFeed('trending');
 
   Future<void> analyze(String rawInput) async {
     final trimmed = rawInput.trim();
@@ -149,13 +186,11 @@ class AnalyzerNotifier extends Notifier<AnalyzerState> {
       clearClipboardCandidate: true,
     );
 
-    // Keep Search History strictly on Windows Desktop; Android hides Search History.
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
-      try {
-        await ref.read(searchHistoryProvider.notifier).addEntry(trimmed);
-      } catch (_) {
-        // Ignore in widget tests without SharedPreferences override
-      }
+    // Save Search History cleanly across Android and Windows (NewPipe style).
+    try {
+      await ref.read(searchHistoryProvider.notifier).addEntry(trimmed);
+    } catch (_) {
+      // Ignore in widget tests without SharedPreferences override
     }
 
     try {

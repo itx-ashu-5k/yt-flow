@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,22 +14,29 @@ import '../../providers/downloads_provider.dart';
 import '../../providers/media_player_provider.dart';
 import '../../providers/navigation_provider.dart';
 import '../../providers/pro_provider.dart';
+import '../../providers/search_history_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/native_bridge.dart';
-import '../../widgets/built_in_player_overlay.dart';
-import '../../widgets/playlist_sheet.dart';
 import '../../utils/pro_clipboard_helper.dart';
+import '../../widgets/built_in_player_overlay.dart';
+import '../../widgets/newpipe_drawer.dart';
+import '../../widgets/playlist_sheet.dart';
 import '../../widgets/pro_clipboard_dialog.dart';
 import '../../widgets/update_dialog.dart';
+import '../../widgets/url_analyzer_card.dart';
 import '../../widgets/yt_flow_logo.dart';
+import '../bookmarks/bookmarks_screen.dart';
 import '../downloads/downloads_screen.dart';
 import '../history/history_screen.dart';
 import '../home/home_screen.dart';
+import '../search/search_screen.dart';
 import '../settings/pro_upgrade_screen.dart';
+import '../settings/referral_screen.dart';
 import '../settings/settings_screen.dart';
 import '../vault/private_folder_screen.dart';
 
-/// Root 4-tab navigation shell with clipboard detection and background lifecycle hooks.
+/// Root NewPipe-inspired 4-Tab Top Navigation Shell with Left Navigation Drawer
+/// (`☰`), dedicated Search screen (`🔍`), Downloads, Files, Bookmarks & Private Vault.
 class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key});
 
@@ -36,34 +45,56 @@ class MainShell extends ConsumerStatefulWidget {
 }
 
 class _MainShellState extends ConsumerState<MainShell>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+  late final TabController _tabController;
   String? _shownPlaylistUrl;
-
-  static const _tabs = [
-    HomeScreen(),
-    DownloadsScreen(),
-    HistoryScreen(),
-    SettingsScreen(),
-  ];
-
   String? _dismissedClipboardProKey;
   bool _modalPromptOpen = false;
   bool _desktopRailExpanded = true;
   DateTime? _lastHomeTapAt;
 
+  static const _tabs = [
+    HomeScreen(),
+    DownloadsScreen(),
+    HistoryScreen(),
+    BookmarksScreen(),
+  ];
+
   @override
   void initState() {
     super.initState();
+    _tabController = TabController(length: 4, vsync: this);
+    _tabController.addListener(_onTabSwipeOrTap);
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _runStartupChecks());
   }
 
+  void _onTabSwipeOrTap() {
+    if (_tabController.indexIsChanging) return;
+    final idx = _tabController.index;
+    final current = ref.read(navigationTabProvider);
+    if (idx != current) {
+      ref.read(navigationTabProvider.notifier).selectTab(idx);
+      if (idx == 2 || idx == 0) {
+        _syncExternalDeletions();
+      }
+    }
+  }
+
   Future<void> _runStartupChecks() async {
     if (!mounted) return;
+    // Load NewPipe Trending feed cleanly in background when idle
+    final analyzer = ref.read(analyzerProvider);
+    if (analyzer.kioskResults.isEmpty &&
+        !analyzer.isKioskLoading &&
+        analyzer.searchResults.isEmpty &&
+        analyzer.activeVideo == null) {
+      unawaited(ref.read(analyzerProvider.notifier).loadKioskFeed('trending'));
+    }
+
     _checkPendingProNavigation();
     await ref.read(proProvider.notifier).refresh();
     if (!mounted) return;
-    // Detect clipboard Pro key & YouTube URLs immediately without waiting for network.
     await _checkClipboard();
     if (!mounted || _modalPromptOpen) return;
     _modalPromptOpen = true;
@@ -111,9 +142,7 @@ class _MainShellState extends ConsumerState<MainShell>
         if (nativeCode.isNotEmpty) {
           deviceCode = nativeCode;
         }
-      } catch (_) {
-        // Fallback to settings.referralCode in widget tests
-      }
+      } catch (_) {}
       if (!mounted) return;
 
       final proStatus = ref.read(proProvider);
@@ -126,7 +155,8 @@ class _MainShellState extends ConsumerState<MainShell>
       if (proToken != null && mounted && !_modalPromptOpen) {
         _modalPromptOpen = true;
         try {
-          final activated = await showProKeyClipboardDialog(context, ref, proToken);
+          final activated =
+              await showProKeyClipboardDialog(context, ref, proToken);
           if (!activated) {
             _dismissedClipboardProKey = proToken;
           }
@@ -143,9 +173,7 @@ class _MainShellState extends ConsumerState<MainShell>
           ref.read(analyzerProvider.notifier).setClipboardCandidate(extracted);
         }
       }
-    } catch (_) {
-      // Ignore clipboard access denial in background or tests
-    }
+    } catch (_) {}
   }
 
   Future<void> _syncExternalDeletions() async {
@@ -183,6 +211,8 @@ class _MainShellState extends ConsumerState<MainShell>
 
   @override
   void dispose() {
+    _tabController.removeListener(_onTabSwipeOrTap);
+    _tabController.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -205,11 +235,67 @@ class _MainShellState extends ConsumerState<MainShell>
     });
   }
 
+  void _openSearchScreen() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => NewPipeSearchScreen(
+          initialQuery: ref.read(analyzerProvider).inputText,
+        ),
+      ),
+    );
+  }
+
+  void _openSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const SettingsScreen(showAppBar: true),
+      ),
+    );
+  }
+
+  void _selectTabWithReset(int idx) {
+    final prevIndex = ref.read(navigationTabProvider);
+    ref.read(navigationTabProvider.notifier).selectTab(idx);
+    if (_tabController.index != idx) {
+      _tabController.animateTo(idx);
+    }
+    if (idx == 0) {
+      final now = DateTime.now();
+      final isDoubleTap = prevIndex == 0 &&
+          _lastHomeTapAt != null &&
+          now.difference(_lastHomeTapAt!).inMilliseconds <= 450;
+      _lastHomeTapAt = now;
+      if (isDoubleTap) {
+        ref.read(analyzerProvider.notifier).resetToHome();
+        ref.read(homeResetTickProvider.notifier).trigger();
+      }
+    }
+    if (idx == 2 || idx == 0) {
+      _syncExternalDeletions();
+    }
+  }
+
+  String _appBarTitle(int tabIndex, AnalyzerState analyzer) {
+    return switch (tabIndex) {
+      0 => analyzer.activeVideo != null
+          ? analyzer.activeVideo!.uploader
+          : (analyzer.searchResults.isNotEmpty
+              ? 'Results: ${analyzer.searchQuery ?? ''}'
+              : analyzer.activeKioskTitle),
+      1 => 'Downloads',
+      2 => 'History & Files',
+      3 => 'Bookmarked Playlists',
+      _ => AppConstants.appName,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = context.ytColors;
     final tabIndex = ref.watch(navigationTabProvider);
+    final analyzer = ref.watch(analyzerProvider);
     final downloads = ref.watch(downloadsProvider);
+    final pro = ref.watch(proProvider);
     final activeCount = downloads.where((d) => d.status.isActive).length;
     final playerState = ref.watch(mediaPlayerProvider);
     final isPublicPlayerActive =
@@ -219,6 +305,13 @@ class _MainShellState extends ConsumerState<MainShell>
     final hasMiniPlayer = isPublicPlayerActive &&
         playerState.displayMode == PlayerDisplayMode.mini &&
         !(playerState.currentItem?.isVideo ?? false);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    ref.listen<int>(navigationTabProvider, (_, next) {
+      if (_tabController.index != next) {
+        _tabController.animateTo(next);
+      }
+    });
 
     ref.listen<AnalyzedPlaylist?>(
       analyzerProvider.select((s) => s.activePlaylist),
@@ -226,15 +319,26 @@ class _MainShellState extends ConsumerState<MainShell>
     );
 
     return PopScope(
-      canPop: !hasExpandedPlayer,
+      canPop: !hasExpandedPlayer &&
+          !(tabIndex == 0 &&
+              (analyzer.activeVideo != null ||
+                  analyzer.searchResults.isNotEmpty)),
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         final playerNotifier = ref.read(mediaPlayerProvider.notifier);
         if (playerState.displayMode == PlayerDisplayMode.fullscreen ||
             (playerState.currentItem?.isVideo ?? false)) {
           playerNotifier.close();
-        } else if (hasExpandedPlayer) {
+          return;
+        }
+        if (hasExpandedPlayer) {
           playerNotifier.minimize();
+          return;
+        }
+        if (tabIndex == 0 &&
+            (analyzer.activeVideo != null ||
+                analyzer.searchResults.isNotEmpty)) {
+          ref.read(analyzerProvider.notifier).resetToHome();
         }
       },
       child: LayoutBuilder(
@@ -246,46 +350,30 @@ class _MainShellState extends ConsumerState<MainShell>
           final extendedRail =
               constraints.maxWidth >= 1120 && _desktopRailExpanded;
 
-          void onSelectTab(int idx) {
-            final prevIndex = ref.read(navigationTabProvider);
-            ref.read(navigationTabProvider.notifier).selectTab(idx);
-            if (idx == 0) {
-              final now = DateTime.now();
-              final isDoubleTap = prevIndex == 0 &&
-                  _lastHomeTapAt != null &&
-                  now.difference(_lastHomeTapAt!).inMilliseconds <= 450;
-              _lastHomeTapAt = now;
-              if (isDoubleTap) {
-                ref.read(analyzerProvider.notifier).resetToHome();
-                ref.read(homeResetTickProvider.notifier).trigger();
-              }
-            }
-            if (idx == 2 || idx == 0) {
-              _syncExternalDeletions();
-            }
-          }
-
-          return Stack(
-            children: [
-              Scaffold(
-                body: SafeArea(
-                  child: Row(
-                    children: [
-                      if (isDesktopWide)
-                        _DesktopSidebarRail(
+          if (isDesktopWide) {
+            return Stack(
+              children: [
+                Scaffold(
+                  body: SafeArea(
+                    child: Row(
+                      children: [
+                        _DesktopNewPipeRail(
                           selectedIndex: tabIndex,
+                          activeKioskId: analyzer.activeKioskId,
                           activeDownloadCount: activeCount,
+                          isPro: pro.isPro,
                           extended: extendedRail,
                           canToggleExpand: constraints.maxWidth >= 1120,
                           onToggleExpand: () => setState(
                             () => _desktopRailExpanded = !_desktopRailExpanded,
                           ),
-                          onLogoResetHome: () {
-                            ref.read(navigationTabProvider.notifier).selectTab(0);
-                            ref.read(analyzerProvider.notifier).resetToHome();
-                            ref.read(homeResetTickProvider.notifier).trigger();
+                          onSelectTab: _selectTabWithReset,
+                          onSelectKiosk: (id) {
+                            _selectTabWithReset(0);
+                            ref
+                                .read(analyzerProvider.notifier)
+                                .loadKioskFeed(id);
                           },
-                          onSelectTab: onSelectTab,
                           onOpenPrivateFolder: () {
                             Navigator.of(context).push(
                               MaterialPageRoute<void>(
@@ -293,70 +381,171 @@ class _MainShellState extends ConsumerState<MainShell>
                               ),
                             );
                           },
-                        ),
-                      Expanded(
-                        child: Column(
-                          children: [
-                            Expanded(
-                              child: IndexedStack(
-                                index: tabIndex,
-                                children: _tabs,
+                          onOpenPro: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const ProUpgradeScreen(),
                               ),
-                            ),
-                            if (hasMiniPlayer) const BuiltInPlayerOverlay(),
-                          ],
+                            );
+                          },
+                          onOpenSettings: _openSettings,
+                        ),
+                        Expanded(
+                          child: Column(
+                            children: [
+                              _DesktopRedTopBar(
+                                analyzer: analyzer,
+                                searchHistory: ref.watch(searchHistoryProvider),
+                                isWindowsDesktop: isWindowsDesktop,
+                                isDark: isDark,
+                                isPro: pro.isPro,
+                                onToggleTheme: () {
+                                  ref.read(settingsProvider.notifier).setThemeMode(
+                                        isDark
+                                            ? ThemeMode.light
+                                            : ThemeMode.dark,
+                                      );
+                                },
+                                onOpenPro: () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => const ProUpgradeScreen(),
+                                    ),
+                                  );
+                                },
+                              ),
+                              Expanded(
+                                child: IndexedStack(
+                                  index: tabIndex,
+                                  children: _tabs,
+                                ),
+                              ),
+                              if (hasMiniPlayer) const BuiltInPlayerOverlay(),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (hasExpandedPlayer) const BuiltInPlayerOverlay(),
+              ],
+            );
+          }
+
+          return Stack(
+            children: [
+              Scaffold(
+                drawer: NewPipeDrawer(
+                  activeTab: tabIndex,
+                  activeKioskId: analyzer.activeKioskId,
+                  activeDownloadCount: activeCount,
+                  isPro: pro.isPro,
+                  onSelectTab: (idx) {
+                    Navigator.of(context).pop();
+                    _selectTabWithReset(idx);
+                  },
+                  onSelectKiosk: (kioskId) {
+                    Navigator.of(context).pop();
+                    _selectTabWithReset(0);
+                    ref.read(analyzerProvider.notifier).loadKioskFeed(kioskId);
+                  },
+                  onOpenPrivateFolder: () {
+                    Navigator.of(context).pop();
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const PrivateFolderScreen(),
+                      ),
+                    );
+                  },
+                  onOpenPro: () {
+                    Navigator.of(context).pop();
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ProUpgradeScreen(),
+                      ),
+                    );
+                  },
+                  onOpenRefer: () {
+                    Navigator.of(context).pop();
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const ReferralScreen(),
+                      ),
+                    );
+                  },
+                  onOpenSettings: () {
+                    Navigator.of(context).pop();
+                    _openSettings();
+                  },
+                ),
+                appBar: AppBar(
+                  title: GestureDetector(
+                    onTap: () {
+                      if (tabIndex == 0 &&
+                          (analyzer.activeVideo != null ||
+                              analyzer.searchResults.isNotEmpty)) {
+                        ref.read(analyzerProvider.notifier).resetToHome();
+                        ref.read(homeResetTickProvider.notifier).trigger();
+                      }
+                    },
+                    child: Text(
+                      _appBarTitle(tabIndex, analyzer),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  actions: [
+                    IconButton(
+                      tooltip: 'Search or Paste Link',
+                      onPressed: _openSearchScreen,
+                      icon: const Icon(Icons.search_rounded),
+                    ),
+                    IconButton(
+                      tooltip: 'Toggle theme',
+                      onPressed: () {
+                        ref.read(settingsProvider.notifier).setThemeMode(
+                              isDark ? ThemeMode.light : ThemeMode.dark,
+                            );
+                      },
+                      icon: Icon(
+                        isDark
+                            ? Icons.light_mode_rounded
+                            : Icons.dark_mode_rounded,
+                      ),
+                    ),
+                  ],
+                  bottom: TabBar(
+                    controller: _tabController,
+                    onTap: _selectTabWithReset,
+                    indicatorWeight: 3,
+                    tabs: [
+                      const Tab(icon: Icon(Icons.ondemand_video_outlined)),
+                      Tab(
+                        icon: Badge(
+                          isLabelVisible: activeCount > 0,
+                          backgroundColor: Colors.white,
+                          textColor: c.heroBackground,
+                          label: Text('$activeCount'),
+                          child: const Icon(Icons.download_rounded),
                         ),
                       ),
+                      const Tab(icon: Icon(Icons.video_library_outlined)),
+                      const Tab(icon: Icon(Icons.bookmark_rounded)),
                     ],
                   ),
                 ),
-                bottomNavigationBar: isDesktopWide
-                    ? null
-                    : Container(
-                        decoration: BoxDecoration(
-                          border: Border(
-                            top: BorderSide(color: c.cardBorder, width: 1),
-                          ),
-                        ),
-                        child: NavigationBar(
-                          selectedIndex: tabIndex,
-                          onDestinationSelected: onSelectTab,
-                          destinations: [
-                            const NavigationDestination(
-                              icon: Icon(Icons.home_outlined),
-                              selectedIcon: Icon(Icons.home_rounded),
-                              label: 'Home',
-                            ),
-                            NavigationDestination(
-                              icon: Badge(
-                                isLabelVisible: activeCount > 0,
-                                backgroundColor: c.accent,
-                                textColor: Colors.white,
-                                label: Text('$activeCount'),
-                                child: const Icon(Icons.download_outlined),
-                              ),
-                              selectedIcon: Badge(
-                                isLabelVisible: activeCount > 0,
-                                backgroundColor: c.accent,
-                                textColor: Colors.white,
-                                label: Text('$activeCount'),
-                                child: const Icon(Icons.download_rounded),
-                              ),
-                              label: 'Downloads',
-                            ),
-                            const NavigationDestination(
-                              icon: Icon(Icons.folder_outlined),
-                              selectedIcon: Icon(Icons.folder_rounded),
-                              label: 'Files',
-                            ),
-                            const NavigationDestination(
-                              icon: Icon(Icons.settings_outlined),
-                              selectedIcon: Icon(Icons.settings_rounded),
-                              label: 'Settings',
-                            ),
-                          ],
-                        ),
+                body: Column(
+                  children: [
+                    Expanded(
+                      child: TabBarView(
+                        controller: _tabController,
+                        children: _tabs,
                       ),
+                    ),
+                    if (hasMiniPlayer) const BuiltInPlayerOverlay(),
+                  ],
+                ),
               ),
               if (hasExpandedPlayer) const BuiltInPlayerOverlay(),
             ],
@@ -367,36 +556,156 @@ class _MainShellState extends ConsumerState<MainShell>
   }
 }
 
-class _DesktopSidebarRail extends StatelessWidget {
+class _DesktopRedTopBar extends ConsumerWidget {
+  final AnalyzerState analyzer;
+  final List<String> searchHistory;
+  final bool isWindowsDesktop;
+  final bool isDark;
+  final bool isPro;
+  final VoidCallback onToggleTheme;
+  final VoidCallback onOpenPro;
+
+  const _DesktopRedTopBar({
+    required this.analyzer,
+    required this.searchHistory,
+    required this.isWindowsDesktop,
+    required this.isDark,
+    required this.isPro,
+    required this.onToggleTheme,
+    required this.onOpenPro,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.ytColors;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+      decoration: BoxDecoration(
+        color: c.heroBackground,
+        border: Border(bottom: BorderSide(color: c.heroBorder, width: 1)),
+      ),
+      child: Row(
+        children: [
+          const Spacer(),
+          Expanded(
+            flex: 6,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 640),
+              child: UrlAnalyzerCard(
+                initialText: analyzer.inputText,
+                isLoading: analyzer.isLoading,
+                errorText: analyzer.errorMessage,
+                clipboardCandidate: analyzer.clipboardCandidate,
+                searchHistory: searchHistory,
+                compactDesktopBar: true,
+                onRemoveHistoryItem: (q) =>
+                    ref.read(searchHistoryProvider.notifier).removeEntry(q),
+                onClearHistory: () =>
+                    ref.read(searchHistoryProvider.notifier).clearAll(),
+                onDismissClipboard: () => ref
+                    .read(analyzerProvider.notifier)
+                    .dismissClipboardCandidate(),
+                onAnalyze: (input) {
+                  ref.read(navigationTabProvider.notifier).selectTab(0);
+                  ref.read(analyzerProvider.notifier).analyze(input);
+                },
+              ),
+            ),
+          ),
+          const Spacer(),
+          if (isWindowsDesktop)
+            IconButton(
+              tooltip: 'Open Downloads Folder',
+              onPressed: () => NativeBridge.instance.revealInExplorer(''),
+              icon: const Icon(Icons.folder_open_rounded, color: Colors.white),
+            ),
+          IconButton(
+            tooltip: 'Toggle theme',
+            onPressed: onToggleTheme,
+            icon: Icon(
+              isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(width: 6),
+          InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: onOpenPro,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: isPro ? 0.24 : 0.14),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.3),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    isPro
+                        ? Icons.verified_rounded
+                        : Icons.workspace_premium_rounded,
+                    size: 16,
+                    color: Colors.white,
+                  ),
+                  const SizedBox(width: 5),
+                  Text(
+                    isPro ? 'PRO' : 'Get Pro',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DesktopNewPipeRail extends StatelessWidget {
   final int selectedIndex;
+  final String activeKioskId;
   final int activeDownloadCount;
+  final bool isPro;
   final bool extended;
   final bool canToggleExpand;
   final VoidCallback onToggleExpand;
-  final VoidCallback onLogoResetHome;
   final ValueChanged<int> onSelectTab;
+  final ValueChanged<String> onSelectKiosk;
   final VoidCallback onOpenPrivateFolder;
+  final VoidCallback onOpenPro;
+  final VoidCallback onOpenSettings;
 
-  const _DesktopSidebarRail({
+  const _DesktopNewPipeRail({
     required this.selectedIndex,
+    required this.activeKioskId,
     required this.activeDownloadCount,
+    required this.isPro,
     required this.extended,
     required this.canToggleExpand,
     required this.onToggleExpand,
-    required this.onLogoResetHome,
     required this.onSelectTab,
+    required this.onSelectKiosk,
     required this.onOpenPrivateFolder,
+    required this.onOpenPro,
+    required this.onOpenSettings,
   });
 
   @override
   Widget build(BuildContext context) {
     final c = context.ytColors;
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final items = [
-      (icon: Icons.home_outlined, activeIcon: Icons.home_rounded, label: 'Home', badge: 0),
-      (icon: Icons.download_outlined, activeIcon: Icons.download_rounded, label: 'Downloads', badge: activeDownloadCount),
-      (icon: Icons.folder_outlined, activeIcon: Icons.folder_rounded, label: 'Files', badge: 0),
-      (icon: Icons.settings_outlined, activeIcon: Icons.settings_rounded, label: 'Settings', badge: 0),
+      (icon: Icons.ondemand_video_outlined, label: 'Trending', idx: 0, badge: 0),
+      (icon: Icons.download_rounded, label: 'Downloads', idx: 1, badge: activeDownloadCount),
+      (icon: Icons.video_library_outlined, label: 'History & Files', idx: 2, badge: 0),
+      (icon: Icons.bookmark_rounded, label: 'Bookmarks', idx: 3, badge: 0),
     ];
 
     return AnimatedContainer(
@@ -411,8 +720,10 @@ class _DesktopSidebarRail extends StatelessWidget {
         crossAxisAlignment:
             extended ? CrossAxisAlignment.stretch : CrossAxisAlignment.center,
         children: [
-          Padding(
-            padding: EdgeInsets.fromLTRB(extended ? 12 : 8, 12, 8, 12),
+          Container(
+            height: 67,
+            color: c.heroBackground,
+            padding: EdgeInsets.symmetric(horizontal: extended ? 12 : 8),
             child: Row(
               mainAxisAlignment:
                   extended ? MainAxisAlignment.start : MainAxisAlignment.center,
@@ -421,190 +732,163 @@ class _DesktopSidebarRail extends StatelessWidget {
                   IconButton(
                     tooltip: extended ? 'Collapse sidebar' : 'Expand sidebar',
                     onPressed: onToggleExpand,
-                    icon: Icon(Icons.menu_rounded, size: 22, color: c.ink),
+                    icon: const Icon(Icons.menu_rounded, color: Colors.white),
                   ),
                 if (extended) ...[
                   const SizedBox(width: 4),
+                  const YtFlowLogo(size: 26),
+                  const SizedBox(width: 9),
                   Expanded(
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: onLogoResetHome,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 4,
-                        ),
-                        child: Row(
-                          children: [
-                            const YtFlowLogo(size: 28),
-                            const SizedBox(width: 9),
-                            Expanded(
-                              child: Text(
-                                AppConstants.appName,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -0.7,
-                                  color: c.ink,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+                    child: Text(
+                      AppConstants.appName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
                       ),
                     ),
                   ),
-                ] else if (!canToggleExpand) ...[
-                  InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: onLogoResetHome,
-                    child: const YtFlowLogo(size: 28),
-                  ),
-                ],
+                ] else if (!canToggleExpand)
+                  const YtFlowLogo(size: 28),
               ],
             ),
           ),
-          if (!extended && canToggleExpand)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(8),
-                onTap: onLogoResetHome,
-                child: const YtFlowLogo(size: 28),
-              ),
+          const SizedBox(height: 8),
+          for (final item in items)
+            _railButton(
+              context,
+              icon: item.icon,
+              label: item.label,
+              selected: selectedIndex == item.idx,
+              badge: item.badge,
+              onTap: () => onSelectTab(item.idx),
             ),
-          for (var i = 0; i < items.length; i++)
+          if (extended) ...[
+            const Divider(height: 16),
             Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: extended ? 12 : 10,
-                vertical: 2,
-              ),
-              child: Material(
-                color: selectedIndex == i ? c.softSurface : Colors.transparent,
-                borderRadius: BorderRadius.circular(10),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(10),
-                  onTap: () => onSelectTab(i),
-                  child: Padding(
-                    padding: EdgeInsets.symmetric(
-                      horizontal: extended ? 12 : 8,
-                      vertical: 11,
-                    ),
-                    child: Row(
-                      mainAxisAlignment: extended
-                          ? MainAxisAlignment.start
-                          : MainAxisAlignment.center,
-                      children: [
-                        Badge(
-                          isLabelVisible: items[i].badge > 0,
-                          backgroundColor: c.accent,
-                          textColor: Colors.white,
-                          label: Text('${items[i].badge}'),
-                          child: Icon(
-                            selectedIndex == i
-                                ? items[i].activeIcon
-                                : items[i].icon,
-                            size: 22,
-                            color: selectedIndex == i
-                                ? (isDark ? Colors.white : c.accent)
-                                : c.ink.withValues(alpha: 0.78),
-                          ),
-                        ),
-                        if (extended) ...[
-                          const SizedBox(width: 18),
-                          Expanded(
-                            child: Text(
-                              items[i].label,
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: selectedIndex == i
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: c.ink,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: extended ? 16 : 14,
-              vertical: 12,
-            ),
-            child: Divider(height: 1, color: c.cardBorder),
-          ),
-          if (extended)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(22, 0, 16, 6),
+              padding: const EdgeInsets.fromLTRB(18, 4, 16, 4),
               child: Text(
-                'You',
+                'KIOSKS',
                 style: TextStyle(
-                  fontSize: 13.5,
+                  fontSize: 11,
                   fontWeight: FontWeight.w700,
-                  color: c.ink,
+                  color: c.muted,
                 ),
               ),
             ),
-          Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: extended ? 12 : 10,
-              vertical: 2,
+            _railButton(
+              context,
+              icon: Icons.sports_esports_rounded,
+              label: 'Gaming trends',
+              selected: selectedIndex == 0 && activeKioskId == 'gaming',
+              onTap: () => onSelectKiosk('gaming'),
             ),
-            child: Tooltip(
-              message: 'Private Folder',
-              child: InkWell(
-                borderRadius: BorderRadius.circular(10),
-                onTap: onOpenPrivateFolder,
-                child: Container(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: extended ? 12 : 8,
-                    vertical: 11,
-                  ),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: extended
-                        ? MainAxisAlignment.start
-                        : MainAxisAlignment.center,
-                    children: [
-                      Icon(Icons.lock_outline_rounded, size: 21, color: c.ink),
-                      if (extended) ...[
-                        const SizedBox(width: 18),
-                        Expanded(
-                          child: Text(
-                            'Private Folder',
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w500,
-                              color: c.ink,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-              ),
+            _railButton(
+              context,
+              icon: Icons.music_note_rounded,
+              label: 'Trending music',
+              selected: selectedIndex == 0 && activeKioskId == 'music',
+              onTap: () => onSelectKiosk('music'),
             ),
+            _railButton(
+              context,
+              icon: Icons.podcasts_rounded,
+              label: 'Podcasts',
+              selected: selectedIndex == 0 && activeKioskId == 'podcasts',
+              onTap: () => onSelectKiosk('podcasts'),
+            ),
+          ],
+          const Divider(height: 16),
+          _railButton(
+            context,
+            icon: Icons.lock_outline_rounded,
+            label: 'Private Folder',
+            selected: false,
+            onTap: onOpenPrivateFolder,
+          ),
+          _railButton(
+            context,
+            icon: Icons.settings_rounded,
+            label: 'Settings',
+            selected: false,
+            onTap: onOpenSettings,
           ),
           const Spacer(),
           if (extended)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 14),
               child: Text(
                 'YT Flow v${AppConstants.appVersion}',
                 style: TextStyle(fontSize: 11.5, color: c.muted),
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _railButton(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+    required bool selected,
+    int badge = 0,
+    required VoidCallback onTap,
+  }) {
+    final c = context.ytColors;
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: extended ? 10 : 8,
+        vertical: 2,
+      ),
+      child: Material(
+        color: selected ? c.accent.withValues(alpha: 0.14) : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: extended ? 12 : 8,
+              vertical: 10,
+            ),
+            child: Row(
+              mainAxisAlignment:
+                  extended ? MainAxisAlignment.start : MainAxisAlignment.center,
+              children: [
+                Badge(
+                  isLabelVisible: badge > 0,
+                  backgroundColor: c.accent,
+                  textColor: Colors.white,
+                  label: Text('$badge'),
+                  child: Icon(
+                    icon,
+                    size: 21,
+                    color: selected ? c.accent : c.ink.withValues(alpha: 0.8),
+                  ),
+                ),
+                if (extended) ...[
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w500,
+                        color: selected ? c.accent : c.ink,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

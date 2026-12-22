@@ -23,12 +23,16 @@ import 'package:yt_flow/providers/media_player_provider.dart';
 import 'package:yt_flow/providers/private_vault_provider.dart';
 import 'package:yt_flow/providers/pro_provider.dart';
 import 'package:yt_flow/providers/settings_provider.dart';
+import 'package:yt_flow/models/library_collection_item.dart';
+import 'package:yt_flow/providers/library_collections_provider.dart';
+import 'package:yt_flow/screens/bookmarks/bookmarks_screen.dart';
+import 'package:yt_flow/screens/downloads/downloads_screen.dart';
+import 'package:yt_flow/screens/search/search_screen.dart';
 import 'package:yt_flow/services/windows/win_cookie_store.dart';
 import 'package:yt_flow/services/windows/win_crypto.dart';
 import 'package:yt_flow/services/windows/win_native_bridge.dart';
 import 'package:yt_flow/services/windows/win_pro_vault.dart';
 import 'package:yt_flow/services/windows/win_storage.dart';
-import 'package:yt_flow/screens/downloads/downloads_screen.dart';
 import 'package:yt_flow/screens/history/history_screen.dart';
 import 'package:yt_flow/screens/settings/pro_upgrade_screen.dart';
 import 'package:yt_flow/screens/settings/referral_screen.dart';
@@ -257,7 +261,7 @@ void main() {
   });
 
   group('UI Navigation & Branding', () {
-    testWidgets('renders 4 tabs (Home, Downloads, Files, Settings) and developer website', (tester) async {
+    testWidgets('renders NewPipe 4 top tabs, Drawer navigation, Font Style, and developer website', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
 
@@ -272,26 +276,49 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('YT Flow'), findsOneWidget);
-      expect(find.text('Home'), findsOneWidget);
-      expect(find.text('Downloads'), findsOneWidget);
-      expect(find.text('Files'), findsOneWidget);
-      expect(find.text('Settings'), findsOneWidget);
-      expect(find.text('Video'), findsNothing);
-      expect(find.text('Audio'), findsNothing);
+      // Classic NewPipe Red AppBar + 4 Top Tabs (no bottom navigation bar)
+      expect(find.byType(NavigationBar), findsNothing);
+      expect(find.byType(TabBar), findsOneWidget);
+      expect(find.byIcon(Icons.ondemand_video_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.download_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.video_library_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.bookmark_rounded), findsOneWidget);
       expect(find.text('Quick Download Settings'), findsNothing);
 
-      await tester.tap(find.text('Downloads'));
+      // Tap Tab 2 (Downloads)
+      await tester.tap(find.byIcon(Icons.download_rounded));
       await tester.pumpAndSettle();
       expect(find.text('Download Queue Ready'), findsOneWidget);
 
-      await tester.tap(find.text('Files'));
+      // Tap Tab 3 (Files & History)
+      await tester.tap(find.byIcon(Icons.video_library_outlined));
       await tester.pumpAndSettle();
       expect(find.textContaining('Media Files Saved'), findsOneWidget);
 
+      // Tap Tab 4 (Bookmarks & Private Folder)
+      await tester.tap(find.byIcon(Icons.bookmark_rounded));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Bookmarked Playlists'), findsAtLeastNWidgets(1));
+
+      // Open NewPipe Left Drawer and navigate to Settings
+      await tester.tap(find.byIcon(Icons.menu));
+      await tester.pumpAndSettle();
+      expect(find.text('Gaming trends'), findsOneWidget);
+      expect(find.text('Trending music'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('Settings'),
+        200,
+        scrollable: find.descendant(
+          of: find.byType(Drawer),
+          matching: find.byType(Scrollable),
+        ),
+      );
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
       expect(find.text('App Theme'), findsOneWidget);
+      expect(find.text('Font Style'), findsOneWidget);
+
       await tester.scrollUntilVisible(
         find.text('About YT Flow'),
         200,
@@ -302,8 +329,6 @@ void main() {
       );
       await tester.ensureVisible(find.text('About YT Flow'));
       await tester.pumpAndSettle();
-      expect(find.text('Developer Website'), findsNothing);
-      expect(find.text('https://itx-ashu-5k.github.io/CV/'), findsNothing);
       expect(find.text('About YT Flow'), findsOneWidget);
       expect(find.textContaining('Ashish'), findsOneWidget);
 
@@ -1769,13 +1794,13 @@ void main() {
       );
     });
 
-    testWidgets('Android hides Search History while Wide Desktop shows Left Sidebar Rail', (tester) async {
+    testWidgets('NewPipeSearchScreen displays Search History on Mobile and Wide Desktop shows Left Sidebar Rail', (tester) async {
       SharedPreferences.setMockInitialValues({
-        'search_history_v1': ['lofi chill beats', 'https://youtu.be/dQw4w9WgXcQ'],
+        'ytf_search_history_v1': jsonEncode(['lofi chill beats', 'https://youtu.be/dQw4w9WgXcQ']),
       });
       final prefs = await SharedPreferences.getInstance();
 
-      // 1. Mobile width (Android target default in tests): Search History is hidden & Bottom NavBar visible
+      // 1. Mobile width: NewPipe Red AppBar + Search button opens NewPipeSearchScreen with history
       tester.view.physicalSize = const Size(412, 915);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
@@ -1795,21 +1820,26 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Android NEVER renders Search History even if entries exist in prefs
-      expect(find.text('Search History'), findsNothing);
-      expect(find.text('lofi chill beats'), findsNothing);
-      expect(find.text('Private Folder'), findsNothing);
+      await tester.tap(find.byIcon(Icons.search_rounded).first);
+      await tester.pumpAndSettle();
+      expect(find.byType(NewPipeSearchScreen), findsOneWidget);
+      expect(find.text('lofi chill beats'), findsOneWidget);
+      expect(find.byIcon(Icons.north_west_rounded), findsNWidgets(2));
 
-      // 2. Desktop wide window (1280x800): Left Sidebar Rail renders with Private Folder shortcut
+      // Navigate back cleanly
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+
+      // 2. Desktop wide window (1280x800): Persistent NewPipe Left Sidebar Rail renders
       tester.view.physicalSize = const Size(1280, 800);
       await tester.pumpAndSettle();
       expect(find.text('Private Folder'), findsOneWidget);
       expect(find.text('Downloads'), findsOneWidget);
-      expect(find.text('Files'), findsOneWidget);
+      expect(find.text('History & Files'), findsOneWidget);
       expect(find.text('Settings'), findsOneWidget);
     });
 
-    testWidgets('Double-tapping Home tab clears search results and returns to clean Home feed', (tester) async {
+    testWidgets('Double-tapping Trending tab clears search results and returns to clean Home feed', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
 
@@ -1832,14 +1862,14 @@ void main() {
       expect(find.text('Results for "oggy hindi"'), findsOneWidget);
       expect(find.text('Oggy Search Clip'), findsOneWidget);
 
-      // Single tap on already-selected Home tab keeps search results
-      await tester.tap(find.text('Home'));
+      // Single tap on already-selected Tab 0 keeps search results
+      await tester.tap(find.byIcon(Icons.ondemand_video_outlined));
       await tester.pumpAndSettle();
       expect(find.text('Results for "oggy hindi"'), findsOneWidget);
 
-      // Quick second tap (double-tap Home) clears search and returns to clean Home feed
+      // Quick second tap (double-tap Tab 0) clears search and returns to clean Home feed
       await tester.pump(const Duration(milliseconds: 100));
-      await tester.tap(find.text('Home'));
+      await tester.tap(find.byIcon(Icons.ondemand_video_outlined));
       await tester.pumpAndSettle();
 
       expect(find.text('Results for "oggy hindi"'), findsNothing);
@@ -2017,10 +2047,66 @@ void main() {
       expect(find.byIcon(Icons.search_rounded), findsOneWidget);
       expect(find.byIcon(Icons.content_paste_rounded), findsOneWidget);
     });
+
+    testWidgets('BookmarksScreen displays Bookmarked Playlists, Subscriptions & Private Folder card', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            downloadsProvider.overrideWith(_FakeDownloadsNotifier.new),
+            privateVaultProvider.overrideWith(_FakePrivateVaultNotifier.new),
+            libraryCollectionsProvider.overrideWith(
+              () => _SeededCollectionsNotifier([
+                const LibraryCollectionItem(
+                  url: 'https://youtube.com/playlist?list=PL123',
+                  kind: 'playlist',
+                  title: 'Bihari Hits',
+                  uploader: 'Music Hub',
+                  thumbnailUrl: '',
+                  streamCount: 72,
+                  addedAtMs: 1700000000000,
+                ),
+                const LibraryCollectionItem(
+                  url: 'https://youtube.com/@ashudev',
+                  kind: 'channel',
+                  title: 'Ashu Dev',
+                  uploader: '120K subscribers',
+                  thumbnailUrl: '',
+                  streamCount: 0,
+                  addedAtMs: 1700000000000,
+                ),
+              ]),
+            ),
+          ],
+          child: const YtFlowApp(homeOverride: Scaffold(body: BookmarksScreen())),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Bookmarked Playlists (1)'), findsOneWidget);
+      expect(find.text('Bihari Hits'), findsOneWidget);
+      expect(find.text('72'), findsOneWidget);
+      expect(find.text('Subscriptions (1)'), findsOneWidget);
+      expect(find.text('Ashu Dev'), findsOneWidget);
+      expect(find.text('Private Folder (4-Digit PIN)'), findsOneWidget);
+    });
   });
 }
 
+class _SeededCollectionsNotifier extends LibraryCollectionsNotifier {
+  final List<LibraryCollectionItem> seed;
+  _SeededCollectionsNotifier(this.seed);
+
+  @override
+  List<LibraryCollectionItem> build() => seed;
+}
+
 class _SeededSearchAnalyzerNotifier extends AnalyzerNotifier {
+  @override
+  Future<void> loadKioskFeed(String kioskId, {bool resetSearchAndVideo = true}) async {}
   @override
   AnalyzerState build() {
     return const AnalyzerState(

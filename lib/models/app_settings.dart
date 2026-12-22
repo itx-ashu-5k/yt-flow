@@ -1,4 +1,42 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+
+/// Font family options (zero extra bundled assets, native OS font families).
+enum AppFontOption {
+  inter('inter', 'Inter Clean', 'Modern crisp sans-serif (Default)'),
+  casual('casual', 'NewPipe Casual', 'Playful handwritten/comic style'),
+  system('system', 'System Default', 'Follow device system font'),
+  condensed('condensed', 'Condensed Compact', 'Fit more title text per row'),
+  serif('serif', 'Editorial Serif', 'Classic book-style serif'),
+  monospace('monospace', 'Studio Mono', 'Fixed-width creator typography');
+
+  final String key;
+  final String label;
+  final String subtitle;
+
+  const AppFontOption(this.key, this.label, this.subtitle);
+
+  static AppFontOption fromKey(String? key) {
+    return AppFontOption.values.firstWhere(
+      (e) => e.key == key,
+      orElse: () => AppFontOption.inter,
+    );
+  }
+
+  String? resolveFontFamily() {
+    final isWin = !kIsWeb && Platform.isWindows;
+    return switch (this) {
+      AppFontOption.inter => 'Inter',
+      AppFontOption.system => null,
+      AppFontOption.casual => isWin ? 'Segoe Print' : 'casual',
+      AppFontOption.condensed => isWin ? 'Arial Narrow' : 'sans-serif-condensed',
+      AppFontOption.serif => isWin ? 'Georgia' : 'serif',
+      AppFontOption.monospace => isWin ? 'Consolas' : 'monospace',
+    };
+  }
+}
 
 /// Storage destination preference for saved media files.
 enum DownloadLocationOption {
@@ -49,6 +87,7 @@ class AppSettings {
   final String referralCode;
   final String referredByCode;
   final int maxConcurrentDownloads;
+  final AppFontOption fontOption;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
@@ -65,6 +104,7 @@ class AppSettings {
     this.referralCode = '',
     this.referredByCode = '',
     this.maxConcurrentDownloads = 3,
+    this.fontOption = AppFontOption.inter,
   });
 
   String get concurrentDownloadsLabel => maxConcurrentDownloads <= 0
@@ -86,6 +126,7 @@ class AppSettings {
     String? referralCode,
     String? referredByCode,
     int? maxConcurrentDownloads,
+    AppFontOption? fontOption,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -104,6 +145,7 @@ class AppSettings {
       referredByCode: referredByCode ?? this.referredByCode,
       maxConcurrentDownloads:
           maxConcurrentDownloads ?? this.maxConcurrentDownloads,
+      fontOption: fontOption ?? this.fontOption,
     );
   }
 }

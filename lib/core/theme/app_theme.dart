@@ -30,28 +30,28 @@ class YtFlowColors extends ThemeExtension<YtFlowColors> {
   });
 
   factory YtFlowColors.light() => const YtFlowColors(
-        ink: Color(0xFF0F0F0F),
-        muted: Color(0xFF606060),
-        softSurface: Color(0xFFF2F2F2),
-        cardBorder: Color(0xFFE4E4E7),
-        heroBackground: Color(0xFF0F0F0F),
+        ink: Color(0xFF141414),
+        muted: Color(0xFF5F6368),
+        softSurface: Color(0xFFECEEF1),
+        cardBorder: Color(0xFFDADCE0),
+        heroBackground: Color(0xFF9B1B15),
         heroForeground: Color(0xFFFFFFFF),
-        heroBorder: Color(0xFF1F1F23),
-        accent: Color(0xFFFF0033),
+        heroBorder: Color(0xFF7D140F),
+        accent: Color(0xFFC62828),
         success: Color(0xFF16A34A),
         warning: Color(0xFFD97706),
         danger: Color(0xFFDC2626),
       );
 
   factory YtFlowColors.dark() => const YtFlowColors(
-        ink: Color(0xFFF1F1F1),
+        ink: Color(0xFFF2F2F2),
         muted: Color(0xFFAAAAAA),
-        softSurface: Color(0xFF272727),
-        cardBorder: Color(0xFF2B2B2B),
-        heroBackground: Color(0xFF181818),
+        softSurface: Color(0xFF2B2B2B),
+        cardBorder: Color(0xFF343434),
+        heroBackground: Color(0xFF8F1B14),
         heroForeground: Color(0xFFFFFFFF),
-        heroBorder: Color(0xFF333333),
-        accent: Color(0xFFFF0033),
+        heroBorder: Color(0xFF72140E),
+        accent: Color(0xFFE53935),
         success: Color(0xFF22C55E),
         warning: Color(0xFFF59E0B),
         danger: Color(0xFFEF4444),
@@ -109,14 +109,17 @@ extension YtFlowThemeX on BuildContext {
   YtFlowColors get ytColors => Theme.of(this).extension<YtFlowColors>()!;
 }
 
-/// YouTube-inspired Clean Light and True Dark Material 3 themes for YT Flow.
+/// NewPipe-inspired Crimson Light and Matte Dark Material 3 themes for YT Flow.
 class AppTheme {
   AppTheme._();
 
-  static ThemeData light() {
+  static const Color newPipeRedLight = Color(0xFF9B1B15);
+  static const Color newPipeRedDark = Color(0xFF8F1B14);
+
+  static ThemeData light({String? fontFamily = 'Inter'}) {
     final ext = YtFlowColors.light();
     final scheme = ColorScheme.light(
-      primary: const Color(0xFF0F0F0F),
+      primary: newPipeRedLight,
       onPrimary: Colors.white,
       secondary: ext.accent,
       onSecondary: Colors.white,
@@ -130,20 +133,22 @@ class AppTheme {
       brightness: Brightness.light,
       scheme: scheme,
       ext: ext,
-      scaffoldBg: Colors.white,
+      fontFamily: fontFamily,
+      scaffoldBg: const Color(0xFFFAFAFA),
       cardBg: Colors.white,
+      appBarBg: newPipeRedLight,
       navBg: Colors.white,
     );
   }
 
-  static ThemeData dark() {
+  static ThemeData dark({String? fontFamily = 'Inter'}) {
     final ext = YtFlowColors.dark();
     final scheme = ColorScheme.dark(
-      primary: Colors.white,
-      onPrimary: const Color(0xFF0F0F0F),
+      primary: newPipeRedDark,
+      onPrimary: Colors.white,
       secondary: ext.accent,
       onSecondary: Colors.white,
-      surface: const Color(0xFF181818),
+      surface: const Color(0xFF242424),
       onSurface: ext.ink,
       error: ext.danger,
       onError: Colors.white,
@@ -153,9 +158,11 @@ class AppTheme {
       brightness: Brightness.dark,
       scheme: scheme,
       ext: ext,
-      scaffoldBg: const Color(0xFF0F0F0F),
-      cardBg: const Color(0xFF161616),
-      navBg: const Color(0xFF0F0F0F),
+      fontFamily: fontFamily,
+      scaffoldBg: const Color(0xFF1D1D1D),
+      cardBg: const Color(0xFF252525),
+      appBarBg: newPipeRedDark,
+      navBg: const Color(0xFF1D1D1D),
     );
   }
 
@@ -163,38 +170,51 @@ class AppTheme {
     required Brightness brightness,
     required ColorScheme scheme,
     required YtFlowColors ext,
+    required String? fontFamily,
     required Color scaffoldBg,
     required Color cardBg,
+    required Color appBarBg,
     required Color navBg,
   }) {
     final isDark = brightness == Brightness.dark;
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
-      fontFamily: 'Inter',
+      fontFamily: fontFamily,
       colorScheme: scheme,
       scaffoldBackgroundColor: scaffoldBg,
       extensions: [ext],
       appBarTheme: AppBarTheme(
-        backgroundColor: scaffoldBg,
-        foregroundColor: ext.ink,
+        backgroundColor: appBarBg,
+        foregroundColor: Colors.white,
+        iconTheme: const IconThemeData(color: Colors.white),
+        actionsIconTheme: const IconThemeData(color: Colors.white),
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
         titleTextStyle: TextStyle(
-          fontFamily: 'Inter',
-          fontSize: 20,
+          fontFamily: fontFamily,
+          fontSize: 19,
           fontWeight: FontWeight.w700,
-          color: ext.ink,
-          letterSpacing: -0.4,
+          color: Colors.white,
+          letterSpacing: -0.2,
         ),
+      ),
+      tabBarTheme: const TabBarThemeData(
+        labelColor: Colors.white,
+        unselectedLabelColor: Color(0xB3FFFFFF),
+        indicatorColor: Colors.white,
+        dividerColor: Colors.transparent,
+      ),
+      drawerTheme: DrawerThemeData(
+        backgroundColor: isDark ? const Color(0xFF212121) : Colors.white,
       ),
       cardTheme: CardThemeData(
         color: cardBg,
         elevation: 0,
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(12),
           side: BorderSide(color: ext.cardBorder, width: 1),
         ),
       ),
@@ -210,10 +230,10 @@ class AppTheme {
           minimumSize: const Size(0, 46),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(10),
           ),
-          textStyle: const TextStyle(
-            fontFamily: 'Inter',
+          textStyle: TextStyle(
+            fontFamily: fontFamily,
             fontSize: 14,
             fontWeight: FontWeight.w700,
           ),
@@ -226,14 +246,14 @@ class AppTheme {
           minimumSize: const Size(0, 46),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           side: BorderSide(
-            color: isDark ? const Color(0xFF3A3A44) : ext.cardBorder,
+            color: isDark ? const Color(0xFF3E3E44) : ext.cardBorder,
             width: 1.1,
           ),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(24),
+            borderRadius: BorderRadius.circular(10),
           ),
-          textStyle: const TextStyle(
-            fontFamily: 'Inter',
+          textStyle: TextStyle(
+            fontFamily: fontFamily,
             fontSize: 14,
             fontWeight: FontWeight.w600,
           ),
@@ -241,36 +261,36 @@ class AppTheme {
       ),
       chipTheme: ChipThemeData(
         backgroundColor: ext.softSurface,
-        selectedColor: isDark ? const Color(0xFFF1F1F1) : const Color(0xFF0F0F0F),
+        selectedColor: ext.accent,
         disabledColor: ext.softSurface.withValues(alpha: 0.45),
-        checkmarkColor: isDark ? const Color(0xFF0F0F0F) : Colors.white,
+        checkmarkColor: Colors.white,
         side: const BorderSide(color: Colors.transparent, width: 0),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         labelStyle: TextStyle(
-          fontFamily: 'Inter',
+          fontFamily: fontFamily,
           fontSize: 13,
           fontWeight: FontWeight.w600,
           color: ext.ink,
         ),
         secondaryLabelStyle: TextStyle(
-          fontFamily: 'Inter',
+          fontFamily: fontFamily,
           fontSize: 13,
           fontWeight: FontWeight.w700,
-          color: isDark ? const Color(0xFF0F0F0F) : Colors.white,
+          color: Colors.white,
         ),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: ButtonStyle(
           backgroundColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.selected)) {
-              return isDark ? Colors.white : const Color(0xFF0F0F0F);
+              return ext.accent;
             }
             return ext.softSurface;
           }),
           foregroundColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.selected)) {
-              return isDark ? const Color(0xFF0F0F0F) : Colors.white;
+              return Colors.white;
             }
             return ext.muted;
           }),
@@ -278,11 +298,11 @@ class AppTheme {
             BorderSide(color: ext.cardBorder, width: 1),
           ),
           shape: WidgetStatePropertyAll(
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
           ),
-          textStyle: const WidgetStatePropertyAll(
+          textStyle: WidgetStatePropertyAll(
             TextStyle(
-              fontFamily: 'Inter',
+              fontFamily: fontFamily,
               fontSize: 13.5,
               fontWeight: FontWeight.w600,
             ),
@@ -295,16 +315,16 @@ class AppTheme {
         hintStyle: TextStyle(color: ext.muted, fontSize: 14),
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(26),
+          borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(color: ext.cardBorder),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(26),
+          borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(color: ext.cardBorder),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(26),
-          borderSide: BorderSide(color: ext.ink, width: 1.5),
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(color: ext.accent, width: 1.5),
         ),
       ),
       navigationBarTheme: NavigationBarThemeData(
@@ -325,7 +345,7 @@ class AppTheme {
         labelTextStyle: WidgetStateProperty.resolveWith((states) {
           final selected = states.contains(WidgetState.selected);
           return TextStyle(
-            fontFamily: 'Inter',
+            fontFamily: fontFamily,
             fontSize: 11.5,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             color: selected ? ext.ink : ext.muted,
@@ -334,14 +354,14 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: isDark ? Colors.white : const Color(0xFF0F0F0F),
+        backgroundColor: isDark ? Colors.white : const Color(0xFF1D1D1D),
         contentTextStyle: TextStyle(
-          fontFamily: 'Inter',
-          color: isDark ? const Color(0xFF0F0F0F) : Colors.white,
+          fontFamily: fontFamily,
+          color: isDark ? const Color(0xFF1D1D1D) : Colors.white,
           fontSize: 14,
           fontWeight: FontWeight.w500,
         ),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: cardBg,
