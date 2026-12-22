@@ -9,6 +9,7 @@ import '../../core/utils/formatters.dart';
 import '../../models/media_analysis.dart';
 import '../../providers/analyzer_provider.dart';
 import '../../providers/downloads_provider.dart';
+import '../../providers/navigation_provider.dart';
 import '../../providers/private_vault_provider.dart';
 import '../../providers/pro_provider.dart';
 import '../../providers/settings_provider.dart';
