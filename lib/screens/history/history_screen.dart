@@ -8,6 +8,7 @@ import '../../models/download_item.dart';
 import '../../providers/downloads_provider.dart';
 import '../../providers/media_player_provider.dart';
 import '../../services/native_bridge.dart';
+import '../../widgets/cached_media_thumb.dart';
 import '../../widgets/delete_download_dialog.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/image_preview_dialog.dart';
@@ -605,21 +606,14 @@ class _VideoFileCard extends StatelessWidget {
                 children: [
                   Container(
                     color: c.softSurface,
-                    child: item.thumbnailUrl.isNotEmpty
-                        ? Image.network(
-                            item.thumbnailUrl,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => Icon(
-                              Icons.movie_rounded,
-                              size: 40,
-                              color: c.muted,
-                            ),
-                          )
-                        : Icon(
-                            Icons.movie_rounded,
-                            size: 40,
-                            color: c.muted,
-                          ),
+                    child: CachedMediaThumb(
+                      item: item,
+                      fallbackBuilder: (_) => Icon(
+                        Icons.movie_rounded,
+                        size: 40,
+                        color: c.muted,
+                      ),
+                    ),
                   ),
                   Center(
                     child: Container(
@@ -759,14 +753,11 @@ class _MusicTrackTile extends StatelessWidget {
                       borderRadius: BorderRadius.circular(12),
                     ),
                     clipBehavior: Clip.antiAlias,
-                    child: item.thumbnailUrl.isNotEmpty
-                        ? Image.network(
-                            item.thumbnailUrl,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) =>
-                                Icon(Icons.music_note_rounded, color: c.accent),
-                          )
-                        : Icon(Icons.music_note_rounded, color: c.accent),
+                    child: CachedMediaThumb(
+                      item: item,
+                      fallbackBuilder: (_) =>
+                          Icon(Icons.music_note_rounded, color: c.accent),
+                    ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
@@ -981,15 +972,11 @@ class _PhotoGridTileState extends State<_PhotoGridTile> {
   }
 
   Widget _fallbackThumb(YtFlowColors c) {
-    if (widget.item.thumbnailUrl.isNotEmpty) {
-      return Image.network(
-        widget.item.thumbnailUrl,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) =>
-            Icon(Icons.image_rounded, size: 34, color: c.muted),
-      );
-    }
-    return Icon(Icons.image_rounded, size: 34, color: c.muted);
+    return CachedMediaThumb(
+      item: widget.item,
+      fallbackBuilder: (_) =>
+          Icon(Icons.image_rounded, size: 34, color: c.muted),
+    );
   }
 }
 

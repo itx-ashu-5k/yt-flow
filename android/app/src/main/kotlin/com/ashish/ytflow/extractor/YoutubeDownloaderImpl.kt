@@ -15,6 +15,7 @@ import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.net.URI
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -84,10 +85,23 @@ class YoutubeDownloaderImpl private constructor() : Downloader() {
                 builder.addHeader(name, value)
             }
         }
-        if (url.contains("youtube.com", ignoreCase = true) &&
-            !headers.keys.any { it.equals("Cookie", ignoreCase = true) }
-        ) {
-            builder.header("Cookie", YOUTUBE_CONSENT_COOKIES)
+        val reqHost = runCatching { URI(url).host?.lowercase() }.getOrNull() ?: ""
+        val customCookie = if (reqHost.isNotEmpty()) {
+            CookieStore.getCookieHeaderForHost(reqHost)
+        } else {
+            null
+        }
+        if (!headers.keys.any { it.equals("Cookie", ignoreCase = true) }) {
+            if (!customCookie.isNullOrBlank()) {
+                val mergedCookie = if (url.contains("youtube.com", ignoreCase = true)) {
+                    "$YOUTUBE_CONSENT_COOKIES; $customCookie"
+                } else {
+                    customCookie
+                }
+                builder.header("Cookie", mergedCookie)
+            } else if (url.contains("youtube.com", ignoreCase = true)) {
+                builder.header("Cookie", YOUTUBE_CONSENT_COOKIES)
+            }
         }
 
         apiClient.newCall(builder.build()).execute().use { response ->

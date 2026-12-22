@@ -35,6 +35,7 @@ import com.ashish.ytflow.download.DownloadTaskSpec
 import com.ashish.ytflow.download.NativePrefsStore
 import com.ashish.ytflow.download.NativeUserPrefs
 import com.ashish.ytflow.download.ShareDbHelper
+import com.ashish.ytflow.extractor.CookieStore
 import com.ashish.ytflow.extractor.ExtractorService
 import com.ashish.ytflow.extractor.YoutubeDownloaderImpl
 import com.ashish.ytflow.pro.ProLicenseHelper
@@ -116,6 +117,7 @@ class ShareSheetActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CookieStore.init(applicationContext)
         prefs = NativePrefsStore.load(this)
         isProActive = ProLicenseHelper.isProActive(this)
         setupColors()

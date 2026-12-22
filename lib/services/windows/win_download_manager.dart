@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:path/path.dart' as p;
 
+import 'win_cookie_store.dart';
 import 'win_extractor.dart';
 import 'win_storage.dart';
 
@@ -701,12 +702,14 @@ class WinDownloadManager {
   }) async {
     final ytdlp = WinStorage.findBundledExecutable('yt-dlp.exe') ?? 'yt-dlp.exe';
     final ffmpeg = WinStorage.findBundledExecutable('ffmpeg.exe') ?? 'ffmpeg.exe';
+    final cookiePath = await WinCookieStore.getYtDlpCookiesFilePath();
     final outTemplate = p.join(partsDir.path, '$id.ytdlp.%(ext)s');
 
     final args = <String>[
       '--newline',
       '--continue',
       '--no-playlist',
+      if (cookiePath != null) ...['--cookies', cookiePath],
       if (ffmpeg.contains(Platform.pathSeparator)) '--ffmpeg-location',
       if (ffmpeg.contains(Platform.pathSeparator)) File(ffmpeg).parent.path,
     ];

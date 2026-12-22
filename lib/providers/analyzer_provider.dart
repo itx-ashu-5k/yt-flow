@@ -97,6 +97,41 @@ class AnalyzerNotifier extends Notifier<AnalyzerState> {
     );
   }
 
+  Future<void> fetchTrending() async {
+    state = state.copyWith(
+      isLoading: true,
+      clearError: true,
+      clearVideo: true,
+      clearPlaylist: true,
+    );
+    try {
+      final result = await NativeBridge.instance.getTrendingVideos();
+      final rawList = (result['results'] as List?) ?? const [];
+      final entries = rawList
+          .whereType<Map<dynamic, dynamic>>()
+          .map(MediaListEntry.fromMap)
+          .toList();
+      if (entries.isEmpty) {
+        state = state.copyWith(
+          isLoading: false,
+          errorMessage: 'No trending videos returned right now.',
+        );
+        return;
+      }
+      state = state.copyWith(
+        isLoading: false,
+        searchResults: entries,
+        searchQuery: (result['query'] as String?) ?? 'Trending Now',
+      );
+    } catch (e) {
+      final msg = Formatters.extractErrorMessage(
+        e,
+        'Could not load YouTube Trending right now.',
+      );
+      state = state.copyWith(isLoading: false, errorMessage: msg);
+    }
+  }
+
   Future<void> analyze(String rawInput) async {
     final trimmed = rawInput.trim();
     if (trimmed.isEmpty) {

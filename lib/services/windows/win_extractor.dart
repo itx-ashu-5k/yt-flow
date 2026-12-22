@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'win_cookie_store.dart';
 import 'win_storage.dart';
 
 /// Windows-native extractor powered by bundled `yt-dlp.exe` (with pure-Dart
@@ -32,11 +33,13 @@ class WinExtractor {
 
     final ytdlp = WinStorage.findBundledExecutable('yt-dlp.exe') ?? 'yt-dlp.exe';
     final isYouTubePlaylistOrChannel = _looksLikeYouTubeCollection(url);
+    final cookiePath = await WinCookieStore.getYtDlpCookiesFilePath();
 
     final args = <String>[
       '--no-warnings',
       '--ignore-errors',
       '--dump-single-json',
+      if (cookiePath != null) ...['--cookies', cookiePath],
       if (isYouTubePlaylistOrChannel) '--flat-playlist',
       '--socket-timeout',
       '20',
@@ -81,17 +84,48 @@ class WinExtractor {
     }
 
     final ytdlp = WinStorage.findBundledExecutable('yt-dlp.exe') ?? 'yt-dlp.exe';
+    final cookiePath = await WinCookieStore.getYtDlpCookiesFilePath();
     final res = await Process.run(ytdlp, [
       '--no-warnings',
       '--flat-playlist',
       '--dump-single-json',
+      if (cookiePath != null) ...['--cookies', cookiePath],
       'ytsearch15:$trimmed',
     ]);
     final out = '${res.stdout}'.trim();
     if (out.isEmpty) {
       throw StateError('YouTube search returned no results.');
     }
-    final data = jsonDecode(out) as Map<String, dynamic>;
+    return _parseFlatListResponse(out, query: trimmed);
+  }
+
+  static Future<Map<String, dynamic>> getTrendingVideos() async {
+    final ytdlp = WinStorage.findBundledExecutable('yt-dlp.exe') ?? 'yt-dlp.exe';
+    final cookiePath = await WinCookieStore.getYtDlpCookiesFilePath();
+    final res = await Process.run(ytdlp, [
+      '--no-warnings',
+      '--flat-playlist',
+      '--playlist-end',
+      '20',
+      '--dump-single-json',
+      if (cookiePath != null) ...['--cookies', cookiePath],
+      'https://www.youtube.com/feed/trending',
+    ]);
+    final out = '${res.stdout}'.trim();
+    if (out.isNotEmpty) {
+      final parsed = _parseFlatListResponse(out, query: 'Trending Now');
+      if ((parsed['results'] as List).isNotEmpty) {
+        return parsed;
+      }
+    }
+    return searchYouTube('Trending music videos');
+  }
+
+  static Map<String, dynamic> _parseFlatListResponse(
+    String jsonStdout, {
+    required String query,
+  }) {
+    final data = jsonDecode(jsonStdout) as Map<String, dynamic>;
     final rawEntries = (data['entries'] as List?) ?? const [];
     final results = rawEntries.whereType<Map<String, dynamic>>().map((e) {
       final id = '${e['id'] ?? ''}';
@@ -111,7 +145,7 @@ class WinExtractor {
 
     return {
       'kind': 'search',
-      'query': trimmed,
+      'query': query,
       'results': results,
     };
   }

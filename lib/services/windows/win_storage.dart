@@ -9,8 +9,14 @@ import 'package:path_provider/path_provider.dart';
 class WinStorage {
   WinStorage._();
 
+  static Directory? _appDataOverride;
+
+  static void setAppDataDirForTesting(Directory? dir) {
+    _appDataOverride = dir;
+  }
+
   static Future<Directory> getAppDataDir() async {
-    final dir = await getApplicationSupportDirectory();
+    final dir = _appDataOverride ?? await getApplicationSupportDirectory();
     if (!await dir.exists()) {
       await dir.create(recursive: true);
     }

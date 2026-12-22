@@ -8,6 +8,7 @@ import '../models/download_item.dart';
 import '../models/media_analysis.dart';
 import '../services/database_service.dart';
 import '../services/native_bridge.dart';
+import '../services/thumb_cache_service.dart';
 import 'settings_provider.dart';
 
 /// Manages persistent download queue, live foreground service events, and file operations.
@@ -157,6 +158,9 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     if (statusChanged || !status.isActive || (now - lastPersist) >= 1800) {
       _lastDbWriteMs[id] = now;
       DatabaseService.instance.upsertDownload(updated);
+    }
+    if (statusChanged && status == DownloadStatus.completed) {
+      unawaited(ThumbCacheService.instance.precacheForItem(updated));
     }
   }
 
@@ -480,8 +484,20 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
   }
 
   Future<void> pauseAllActive() async {
-    for (final item in state.where((e) => e.status.isActive)) {
+    for (final item in state.where((e) => e.status.isActive).toList()) {
       await NativeBridge.instance.pauseDownload(item.id);
+    }
+  }
+
+  Future<void> resumeAllPaused() async {
+    for (final item in state.where((e) => e.status == DownloadStatus.paused).toList()) {
+      await resumeOrRetry(item);
+    }
+  }
+
+  Future<void> retryAllFailed() async {
+    for (final item in state.where((e) => e.status == DownloadStatus.failed).toList()) {
+      await resumeOrRetry(item);
     }
   }
 
@@ -499,6 +515,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     await NativeBridge.instance.cancelDownload(id);
     state = state.where((e) => e.id != id).toList();
     await DatabaseService.instance.deleteById(id);
+    unawaited(ThumbCacheService.instance.deleteForId(id));
   }
 
   Future<bool> openItem(DownloadItem item) async {
@@ -517,6 +534,7 @@ class DownloadsNotifier extends Notifier<List<DownloadItem>> {
     }
     state = state.where((e) => e.id != item.id).toList();
     await DatabaseService.instance.deleteById(item.id);
+    unawaited(ThumbCacheService.instance.deleteForId(item.id));
   }
 
   Future<void> clearCompletedHistory() async {

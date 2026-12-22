@@ -16,6 +16,7 @@ import '../../providers/pro_provider.dart';
 import '../../providers/search_history_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/native_bridge.dart';
+import '../../widgets/cached_media_thumb.dart';
 import '../../widgets/delete_download_dialog.dart';
 import '../../widgets/download_started_popup.dart';
 import '../../widgets/duplicate_dialog.dart';
@@ -28,6 +29,8 @@ import '../settings/pro_upgrade_screen.dart';
 import '../vault/private_folder_screen.dart';
 
 enum _HomeFeedFilter { all, videos, music, photos }
+
+enum _SearchTypeFilter { all, videos, playlists, channels }
 
 /// Tab 1: Complete YouTube-style Home dashboard (Mobile App & Desktop PC)
 /// with sticky YouTube search masthead, filter chips, 16:9 Watch analyzer, and responsive feed grids.
@@ -50,6 +53,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   final Set<int> _selectedSlideIndices = {};
   bool _saveToPrivateFolder = false;
   _HomeFeedFilter _feedFilter = _HomeFeedFilter.all;
+  _SearchTypeFilter _searchFilter = _SearchTypeFilter.all;
+  String? _quickDownloadingUrl;
 
   @override
   void dispose() {
@@ -60,13 +65,91 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void _resetHomeToCleanFeed() {
     _lastVideoUrl = null;
     ref.read(analyzerProvider.notifier).resetToHome();
-    setState(() => _feedFilter = _HomeFeedFilter.all);
+    setState(() {
+      _feedFilter = _HomeFeedFilter.all;
+      _searchFilter = _SearchTypeFilter.all;
+    });
     if (_scrollController.hasClients) {
       _scrollController.animateTo(
         0,
         duration: const Duration(milliseconds: 220),
         curve: Curves.easeOutCubic,
       );
+    }
+  }
+
+  Future<void> _quickDownloadEntry(
+    MediaListEntry entry, {
+    required String kind,
+  }) async {
+    if (_quickDownloadingUrl == entry.url) return;
+    setState(() => _quickDownloadingUrl = entry.url);
+    try {
+      final raw = await NativeBridge.instance.analyzeInput(entry.url);
+      if (raw['kind'] != 'video') {
+        if (mounted) {
+          _lastVideoUrl = null;
+          await ref.read(analyzerProvider.notifier).analyze(entry.url);
+        }
+        return;
+      }
+      final video = AnalyzedVideo.fromMap(raw);
+      final s = ref.read(settingsProvider);
+      final isPro = ref.read(proProvider).isPro;
+
+      if (kind == 'audio' && video.audioOptions.isNotEmpty) {
+        final fmtMatch = video.audioOptions.where(
+          (a) => a.format.toUpperCase() == s.defaultAudioFormat.toUpperCase(),
+        );
+        final pool =
+            fmtMatch.isNotEmpty ? fmtMatch.toList() : video.audioOptions;
+        final opt = pool.firstWhere(
+          (a) => a.bitrateKbps == s.defaultAudioBitrateKbps,
+          orElse: () => pool.first,
+        );
+        await ref.read(downloadsProvider.notifier).enqueueAudio(video, opt);
+      } else if (video.videoOptions.isNotEmpty) {
+        final targetRes = (!isPro && s.defaultVideoResolution >= 1440)
+            ? 1080
+            : s.defaultVideoResolution;
+        final eligible =
+            video.videoOptions.where((v) => isPro || v.resolution <= 1080).toList();
+        final pool = eligible.isNotEmpty ? eligible : video.videoOptions;
+        final atOrUnder = pool.where((v) => v.resolution <= targetRes).toList();
+        final chosenPool = atOrUnder.isNotEmpty ? atOrUnder : pool;
+        final opt = chosenPool.firstWhere(
+          (v) => v.format.toUpperCase() == s.defaultVideoFormat.toUpperCase(),
+          orElse: () => chosenPool.first,
+        );
+        await ref.read(downloadsProvider.notifier).enqueueVideo(video, opt);
+      } else {
+        if (mounted) {
+          await ref.read(analyzerProvider.notifier).analyze(entry.url);
+        }
+        return;
+      }
+
+      if (mounted) {
+        showDownloadStartedPopup(
+          context,
+          title: video.title,
+          isPrivate: false,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              Formatters.extractErrorMessage(e, 'Quick download failed'),
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _quickDownloadingUrl = null);
+      }
     }
   }
 
@@ -278,7 +361,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ref.listen<int>(homeResetTickProvider, (_, _) {
       if (!mounted) return;
       _lastVideoUrl = null;
-      setState(() => _feedFilter = _HomeFeedFilter.all);
+      setState(() {
+        _feedFilter = _HomeFeedFilter.all;
+        _searchFilter = _SearchTypeFilter.all;
+      });
       if (_scrollController.hasClients) {
         _scrollController.animateTo(
           0,
@@ -578,27 +664,52 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Widget _buildCategoryChipsBar(BuildContext context) {
+    final c = context.ytColors;
     final items = [
       (filter: _HomeFeedFilter.all, label: 'All'),
       (filter: _HomeFeedFilter.videos, label: 'Videos'),
       (filter: _HomeFeedFilter.music, label: 'Music'),
       (filter: _HomeFeedFilter.photos, label: 'Photos'),
     ];
+    final isTrendingActive =
+        ref.watch(analyzerProvider).searchQuery == 'Trending Now' &&
+            ref.watch(analyzerProvider).searchResults.isNotEmpty;
+
     return SizedBox(
       height: 36,
-      child: ListView.separated(
+      child: ListView(
         scrollDirection: Axis.horizontal,
-        itemCount: items.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 8),
-        itemBuilder: (context, idx) {
-          final item = items[idx];
-          return ChoiceChip(
-            label: Text(item.label),
-            selected: _feedFilter == item.filter,
-            showCheckmark: false,
-            onSelected: (_) => setState(() => _feedFilter = item.filter),
-          );
-        },
+        children: [
+          for (int idx = 0; idx < items.length; idx++) ...[
+            if (idx > 0) const SizedBox(width: 8),
+            ChoiceChip(
+              label: Text(items[idx].label),
+              selected: !isTrendingActive && _feedFilter == items[idx].filter,
+              showCheckmark: false,
+              onSelected: (_) => setState(() => _feedFilter = items[idx].filter),
+            ),
+          ],
+          const SizedBox(width: 8),
+          ActionChip(
+            avatar: Icon(
+              Icons.local_fire_department_rounded,
+              size: 16,
+              color: isTrendingActive ? Colors.white : c.accent,
+            ),
+            backgroundColor: isTrendingActive ? c.accent : null,
+            label: Text(
+              'Trending',
+              style: TextStyle(
+                color: isTrendingActive ? Colors.white : c.ink,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            onPressed: () {
+              setState(() => _searchFilter = _SearchTypeFilter.all);
+              ref.read(analyzerProvider.notifier).fetchTrending();
+            },
+          ),
+        ],
       ),
     );
   }
@@ -609,9 +720,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     double maxWidth = 600,
   }) {
     final c = context.ytColors;
+    final s = ref.read(settingsProvider);
     final cols = maxWidth >= 1360
         ? 4
         : (maxWidth >= 1040 ? 3 : (maxWidth >= 700 ? 2 : 1));
+    final filteredResults = analyzer.searchResults.where((e) {
+      return switch (_searchFilter) {
+        _SearchTypeFilter.all => true,
+        _SearchTypeFilter.videos => e.itemType == 'video',
+        _SearchTypeFilter.playlists => e.itemType == 'playlist',
+        _SearchTypeFilter.channels => e.itemType == 'channel',
+      };
+    }).toList();
 
     Widget buildResultCard(MediaListEntry entry) {
       final badgeText = switch (entry.itemType) {
@@ -629,6 +749,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       final avatarChar = entry.uploader.trim().isNotEmpty
           ? entry.uploader.trim()[0].toUpperCase()
           : 'Y';
+      final isQuickBusy = _quickDownloadingUrl == entry.url;
 
       return InkWell(
         borderRadius: BorderRadius.circular(12),
@@ -648,25 +769,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   children: [
                     Container(
                       color: c.softSurface,
-                      child: entry.thumbnailUrl.isNotEmpty
-                          ? Image.network(
-                              entry.thumbnailUrl,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => Icon(
-                                entry.itemType == 'channel'
-                                    ? Icons.account_circle_outlined
-                                    : Icons.play_circle_outline,
-                                size: 42,
-                                color: c.muted,
-                              ),
-                            )
-                          : Icon(
-                              entry.itemType == 'channel'
-                                  ? Icons.account_circle_outlined
-                                  : Icons.play_circle_outline,
-                              size: 42,
-                              color: c.muted,
-                            ),
+                      child: CachedMediaThumb(
+                        networkUrl: entry.thumbnailUrl,
+                        fallbackBuilder: (_) => Icon(
+                          entry.itemType == 'channel'
+                              ? Icons.account_circle_outlined
+                              : Icons.play_circle_outline,
+                          size: 42,
+                          color: c.muted,
+                        ),
+                      ),
                     ),
                     if (badgeText.isNotEmpty)
                       Positioned(
@@ -738,24 +850,72 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ],
                     ),
                   ),
-                  IconButton(
-                    tooltip: 'Select Quality & Download',
-                    onPressed: () {
-                      _lastVideoUrl = null;
-                      ref.read(analyzerProvider.notifier).analyze(entry.url);
-                    },
-                    icon: Icon(
-                      Icons.download_rounded,
-                      size: 20,
-                      color: c.muted,
+                  if (isQuickBusy)
+                    const Padding(
+                      padding: EdgeInsets.all(10),
+                      child: SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  else if (entry.itemType == 'video')
+                    PopupMenuButton<String>(
+                      tooltip: 'Quick Download or Choose Quality',
+                      onSelected: (val) {
+                        if (val == 'quick_video') {
+                          _quickDownloadEntry(entry, kind: 'video');
+                        } else if (val == 'quick_audio') {
+                          _quickDownloadEntry(entry, kind: 'audio');
+                        } else {
+                          _lastVideoUrl = null;
+                          ref.read(analyzerProvider.notifier).analyze(entry.url);
+                        }
+                      },
+                      icon: Icon(
+                        Icons.download_rounded,
+                        size: 20,
+                        color: c.muted,
+                      ),
+                      itemBuilder: (_) => [
+                        PopupMenuItem(
+                          value: 'quick_video',
+                          child: Text(
+                            'Quick Video (${s.defaultVideoResolution}p ${s.defaultVideoFormat})',
+                          ),
+                        ),
+                        PopupMenuItem(
+                          value: 'quick_audio',
+                          child: Text(
+                            'Quick Audio (${s.defaultAudioBitrateKbps}k ${s.defaultAudioFormat})',
+                          ),
+                        ),
+                        const PopupMenuItem(
+                          value: 'choose',
+                          child: Text('Open Quality Picker'),
+                        ),
+                      ],
+                    )
+                  else
+                    IconButton(
+                      tooltip: 'Open ${entry.itemType}',
+                      onPressed: () {
+                        _lastVideoUrl = null;
+                        ref.read(analyzerProvider.notifier).analyze(entry.url);
+                      },
+                      icon: Icon(
+                        Icons.chevron_right_rounded,
+                        size: 22,
+                        color: c.muted,
+                      ),
+                      visualDensity: VisualDensity.compact,
                     ),
-                    visualDensity: VisualDensity.compact,
-                  ),
                 ],
               ),
             ),
           ],
         ),
+      ),
       );
     }
 
@@ -775,7 +935,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                'Results for "${analyzer.searchQuery ?? ''}"',
+                analyzer.searchQuery == 'Trending Now'
+                    ? 'Trending on YouTube'
+                    : 'Results for "${analyzer.searchQuery ?? ''}"',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -785,10 +947,44 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
               ),
             ),
+            TextButton(
+              onPressed: _resetHomeToCleanFeed,
+              child: const Text('Clear'),
+            ),
           ],
         ),
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final t in const [
+                (_SearchTypeFilter.all, 'All'),
+                (_SearchTypeFilter.videos, 'Videos'),
+                (_SearchTypeFilter.playlists, 'Playlists'),
+                (_SearchTypeFilter.channels, 'Channels'),
+              ]) ...[
+                ChoiceChip(
+                  label: Text(t.$2),
+                  selected: _searchFilter == t.$1,
+                  showCheckmark: false,
+                  onSelected: (_) => setState(() => _searchFilter = t.$1),
+                ),
+                const SizedBox(width: 8),
+              ],
+            ],
+          ),
+        ),
         const SizedBox(height: 12),
-        if (cols > 1)
+        if (filteredResults.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 18),
+            child: Text(
+              'No matching ${_searchFilter.name} results in this search.',
+              style: TextStyle(color: c.muted),
+            ),
+          )
+        else if (cols > 1)
           LayoutBuilder(
             builder: (context, gridConstraints) {
               const spacing = 16.0;
@@ -798,7 +994,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 spacing: spacing,
                 runSpacing: 20,
                 children: [
-                  for (final entry in analyzer.searchResults)
+                  for (final entry in filteredResults)
                     SizedBox(width: itemWidth, child: buildResultCard(entry)),
                 ],
               );
@@ -808,10 +1004,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ListView.separated(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
-            itemCount: analyzer.searchResults.length,
+            itemCount: filteredResults.length,
             separatorBuilder: (_, _) => const SizedBox(height: 18),
             itemBuilder: (context, idx) =>
-                buildResultCard(analyzer.searchResults[idx]),
+                buildResultCard(filteredResults[idx]),
           ),
       ],
     );
@@ -913,25 +1109,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               children: [
                 Container(
                   color: c.softSurface,
-                  child: video.thumbnailUrl.isNotEmpty
-                      ? Image.network(
-                          video.thumbnailUrl,
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) => Icon(
-                            isPhotoOrCarousel
-                                ? Icons.photo_library_rounded
-                                : Icons.movie_rounded,
-                            size: 48,
-                            color: c.muted,
-                          ),
-                        )
-                      : Icon(
-                          isPhotoOrCarousel
-                              ? Icons.photo_library_rounded
-                              : Icons.movie_rounded,
-                          size: 48,
-                          color: c.muted,
-                        ),
+                  child: CachedMediaThumb(
+                    networkUrl: video.thumbnailUrl,
+                    fallbackBuilder: (_) => Icon(
+                      isPhotoOrCarousel
+                          ? Icons.photo_library_rounded
+                          : Icons.movie_rounded,
+                      size: 48,
+                      color: c.muted,
+                    ),
+                  ),
                 ),
                 Positioned(
                   left: 10,
@@ -1340,10 +1527,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           child: Container(
             constraints: const BoxConstraints(maxHeight: 220),
             color: c.softSurface,
-            child: Image.network(
-              photo.url,
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => Container(
+            child: CachedMediaThumb(
+              networkUrl: photo.url,
+              fallbackBuilder: (_) => Container(
                 height: 110,
                 alignment: Alignment.center,
                 child: Icon(Icons.photo_rounded, size: 36, color: c.muted),
@@ -1452,23 +1638,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     children: [
                       ClipRRect(
                         borderRadius: BorderRadius.circular(12),
-                        child: thumb.isNotEmpty
-                            ? Image.network(
-                                thumb,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, _, _) => Icon(
-                                  slide.isVideo
-                                      ? Icons.videocam_rounded
-                                      : Icons.image_rounded,
-                                  color: c.muted,
-                                ),
-                              )
-                            : Icon(
-                                slide.isVideo
-                                    ? Icons.videocam_rounded
-                                    : Icons.image_rounded,
-                                color: c.muted,
-                              ),
+                        child: CachedMediaThumb(
+                          networkUrl: thumb,
+                          fallbackBuilder: (_) => Icon(
+                            slide.isVideo
+                                ? Icons.videocam_rounded
+                                : Icons.image_rounded,
+                            color: c.muted,
+                          ),
+                        ),
                       ),
                       Positioned(
                         left: 6,
@@ -1584,6 +1762,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         const SizedBox(height: 12),
         if (feedItems.isEmpty)
           _buildStarterYouTubeCards(context, cols: cols)
+        else if (_feedFilter == _HomeFeedFilter.music)
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: feedItems.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 10),
+            itemBuilder: (context, index) {
+              final item = feedItems[index];
+              return _CompactAudioFeedTile(
+                item: item,
+                onOpen: () => _openSavedItem(item),
+                onHide: () =>
+                    confirmAndHideDownloadToPrivate(context, ref, item),
+                onShare: () =>
+                    ref.read(downloadsProvider.notifier).shareItem(item),
+                onDelete: () => confirmAndDeleteDownload(context, ref, item),
+              );
+            },
+          )
         else if (cols > 1)
           LayoutBuilder(
             builder: (context, gridConstraints) {
@@ -1662,13 +1859,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ];
 
     Widget buildStarterCard(({IconData icon, String title, String sub, String badge}) entry) {
-      return Container(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(12),
-          color: c.softSurface.withValues(alpha: 0.5),
-          border: Border.all(color: c.cardBorder),
-        ),
-        clipBehavior: Clip.antiAlias,
+      final isYt = entry.badge == 'YouTube';
+      return InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: isYt ? () => ref.read(analyzerProvider.notifier).fetchTrending() : null,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            color: c.softSurface.withValues(alpha: 0.5),
+            border: Border.all(color: c.cardBorder),
+          ),
+          clipBehavior: Clip.antiAlias,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -1739,6 +1940,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
           ],
         ),
+      ),
       );
     }
 
@@ -1862,21 +2064,14 @@ class _YouTubeFeedDownloadCard extends StatelessWidget {
                 children: [
                   Container(
                     color: c.softSurface,
-                    child: item.thumbnailUrl.isNotEmpty
-                        ? Image.network(
-                            item.thumbnailUrl,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) => _FeedFallbackArtwork(
-                              mediaKind: item.mediaKind,
-                              isImage: item.isImage,
-                              icon: kindIcon,
-                            ),
-                          )
-                        : _FeedFallbackArtwork(
-                            mediaKind: item.mediaKind,
-                            isImage: item.isImage,
-                            icon: kindIcon,
-                          ),
+                    child: CachedMediaThumb(
+                      item: item,
+                      fallbackBuilder: (_) => _FeedFallbackArtwork(
+                        mediaKind: item.mediaKind,
+                        isImage: item.isImage,
+                        icon: kindIcon,
+                      ),
+                    ),
                   ),
                   Positioned(
                     right: 8,
@@ -1974,6 +2169,108 @@ class _YouTubeFeedDownloadCard extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _CompactAudioFeedTile extends StatelessWidget {
+  final DownloadItem item;
+  final VoidCallback onOpen;
+  final VoidCallback onHide;
+  final VoidCallback onShare;
+  final VoidCallback onDelete;
+
+  const _CompactAudioFeedTile({
+    required this.item,
+    required this.onOpen,
+    required this.onHide,
+    required this.onShare,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.ytColors;
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox(
+                  width: 54,
+                  height: 54,
+                  child: CachedMediaThumb(
+                    item: item,
+                    fallbackBuilder: (_) => Container(
+                      color: c.accent.withValues(alpha: 0.14),
+                      child: Icon(Icons.music_note_rounded, color: c.accent),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: c.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      '${item.uploader} • ${item.qualityLabel} • ${item.format}'
+                      '${item.totalBytes > 0 ? ' • ${Formatters.bytes(item.totalBytes)}' : ''}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: c.muted),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Play',
+                onPressed: onOpen,
+                icon: Icon(
+                  Icons.play_circle_filled_rounded,
+                  color: c.accent,
+                  size: 30,
+                ),
+              ),
+              PopupMenuButton<String>(
+                padding: EdgeInsets.zero,
+                icon: Icon(Icons.more_vert_rounded, size: 19, color: c.muted),
+                onSelected: (val) {
+                  if (val == 'open') onOpen();
+                  if (val == 'hide') onHide();
+                  if (val == 'share') onShare();
+                  if (val == 'delete') onDelete();
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'open', child: Text('Play / Open')),
+                  PopupMenuItem(
+                    value: 'hide',
+                    child: Text('Move to Private Folder'),
+                  ),
+                  PopupMenuItem(value: 'share', child: Text('Share / Reveal')),
+                  PopupMenuItem(value: 'delete', child: Text('Delete')),
+                ],
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

@@ -74,6 +74,44 @@ class NativeBridge {
     return result ?? const {};
   }
 
+  Future<Map<dynamic, dynamic>> getTrendingVideos() async {
+    if (_isWindows) return WinNativeBridge.instance.getTrendingVideos();
+    final result =
+        await _channel.invokeMethod<Map<dynamic, dynamic>>('getTrendingVideos');
+    return result ?? const {};
+  }
+
+  Future<Map<dynamic, dynamic>> setCookies(
+    String raw, {
+    String defaultDomain = 'instagram.com',
+  }) async {
+    if (_isWindows) {
+      return WinNativeBridge.instance.setCookies(
+        raw,
+        defaultDomain: defaultDomain,
+      );
+    }
+    final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
+      'setCookies',
+      {'raw': raw, 'defaultDomain': defaultDomain},
+    );
+    return result ?? const {};
+  }
+
+  Future<Map<dynamic, dynamic>> getCookiesStatus() async {
+    if (_isWindows) return WinNativeBridge.instance.getCookiesStatus();
+    final result =
+        await _channel.invokeMethod<Map<dynamic, dynamic>>('getCookiesStatus');
+    return result ?? const {};
+  }
+
+  Future<Map<dynamic, dynamic>> clearCookies() async {
+    if (_isWindows) return WinNativeBridge.instance.clearCookies();
+    final result =
+        await _channel.invokeMethod<Map<dynamic, dynamic>>('clearCookies');
+    return result ?? const {};
+  }
+
   Future<void> enqueueDownload(Map<String, dynamic> payload) async {
     if (_isWindows) {
       await WinNativeBridge.instance.enqueueDownload(payload);

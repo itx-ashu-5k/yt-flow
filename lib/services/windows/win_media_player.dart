@@ -1,13 +1,30 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'win_storage.dart';
 
+typedef _OpenProcessNative = IntPtr Function(
+  Uint32 dwDesiredAccess,
+  Int32 bInheritHandle,
+  Uint32 dwProcessId,
+);
+typedef _OpenProcessDart = int Function(
+  int dwDesiredAccess,
+  int bInheritHandle,
+  int dwProcessId,
+);
+typedef _CloseHandleNative = Int32 Function(IntPtr hObject);
+typedef _CloseHandleDart = int Function(int hObject);
+typedef _NtProcNative = Int32 Function(IntPtr processHandle);
+typedef _NtProcDart = int Function(int processHandle);
+
 /// Windows-native media player powered by bundled `ffplay.exe` and `ffmpeg.exe`.
 /// Plays background audio invisibly (`-nodisp`) and hardware-accelerated video
-/// in a synchronized FFplay window while emitting `NativeBridge.playerEvents()`.
+/// in a synchronized FFplay window while using Win32 `NtSuspendProcess` /
+/// `NtResumeProcess` for zero-flicker in-place Pause/Resume without reopening windows.
 class WinMediaPlayer {
   WinMediaPlayer._();
   static final WinMediaPlayer instance = WinMediaPlayer._();
@@ -22,6 +39,7 @@ class WinMediaPlayer {
   String _currentUri = '';
   bool _isVideo = false;
   bool _isPlaying = false;
+  bool _isSuspended = false;
   bool _intentionalStop = false;
   double _speed = 1.0;
   double _volume = 0.8;
@@ -66,6 +84,16 @@ class WinMediaPlayer {
     if (!_isPlaying) {
       if (_durationMs > 0 && _positionMs >= _durationMs - 300) {
         _positionMs = 0;
+        await _startProcessAt(_positionMs);
+        return _snapshot();
+      }
+      if (_proc != null && _isSuspended && _suspendOrResumeProc(_proc!, suspend: false)) {
+        _isSuspended = false;
+        _isPlaying = true;
+        _lastTickEpochMs = DateTime.now().millisecondsSinceEpoch;
+        _startTickTimer();
+        _emitState(type: 'progress');
+        return _snapshot();
       }
       await _startProcessAt(_positionMs);
     }
@@ -74,6 +102,14 @@ class WinMediaPlayer {
 
   Future<Map<String, dynamic>> pause() async {
     _updatePositionClock();
+    if (_proc != null && !_isSuspended && _suspendOrResumeProc(_proc!, suspend: true)) {
+      _tickTimer?.cancel();
+      _tickTimer = null;
+      _isSuspended = true;
+      _isPlaying = false;
+      _emitState(type: 'progress');
+      return _snapshot();
+    }
     await _stopProcess();
     _isPlaying = false;
     _emitState(type: 'progress');
@@ -88,6 +124,7 @@ class WinMediaPlayer {
     if (_isPlaying) {
       await _startProcessAt(_positionMs);
     } else {
+      await _stopProcess();
       _emitState(type: 'progress');
     }
     return _snapshot();
@@ -99,6 +136,7 @@ class WinMediaPlayer {
     if (_isPlaying) {
       await _startProcessAt(_positionMs);
     } else {
+      await _stopProcess();
       _emitState(type: 'progress');
     }
     return _snapshot();
@@ -253,8 +291,37 @@ class WinMediaPlayer {
     final proc = _proc;
     if (proc != null) {
       _intentionalStop = true;
+      if (_isSuspended) {
+        _suspendOrResumeProc(proc, suspend: false);
+        _isSuspended = false;
+      }
       _proc = null;
       proc.kill(ProcessSignal.sigkill);
+    }
+  }
+
+  static bool _suspendOrResumeProc(Process proc, {required bool suspend}) {
+    if (!Platform.isWindows) return false;
+    try {
+      final k32 = DynamicLibrary.open('kernel32.dll');
+      final ntdll = DynamicLibrary.open('ntdll.dll');
+      final openProcess =
+          k32.lookupFunction<_OpenProcessNative, _OpenProcessDart>('OpenProcess');
+      final closeHandle =
+          k32.lookupFunction<_CloseHandleNative, _CloseHandleDart>('CloseHandle');
+      final fn = ntdll.lookupFunction<_NtProcNative, _NtProcDart>(
+        suspend ? 'NtSuspendProcess' : 'NtResumeProcess',
+      );
+      const processSuspendResume = 0x0800;
+      final handle = openProcess(processSuspendResume, 0, proc.pid);
+      if (handle == 0) return false;
+      try {
+        return fn(handle) == 0;
+      } finally {
+        closeHandle(handle);
+      }
+    } catch (_) {
+      return false;
     }
   }
 

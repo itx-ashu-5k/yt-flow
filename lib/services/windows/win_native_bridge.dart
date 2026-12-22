@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 import '../../core/constants/app_constants.dart';
 import '../native_bridge.dart';
+import 'win_cookie_store.dart';
 import 'win_download_manager.dart';
 import 'win_extractor.dart';
 import 'win_media_player.dart';
@@ -33,6 +34,20 @@ class WinNativeBridge {
 
   Future<Map<dynamic, dynamic>> searchYouTube(String query) =>
       WinExtractor.searchYouTube(query);
+
+  Future<Map<dynamic, dynamic>> getTrendingVideos() =>
+      WinExtractor.getTrendingVideos();
+
+  Future<Map<dynamic, dynamic>> setCookies(
+    String raw, {
+    String defaultDomain = 'instagram.com',
+  }) =>
+      WinCookieStore.setRawCookies(raw, defaultDomain: defaultDomain);
+
+  Future<Map<dynamic, dynamic>> getCookiesStatus() =>
+      WinCookieStore.getSummary();
+
+  Future<Map<dynamic, dynamic>> clearCookies() => WinCookieStore.clear();
 
   Future<void> enqueueDownload(Map<String, dynamic> payload) =>
       WinDownloadManager.instance.enqueue(payload, isResume: false);
@@ -127,28 +142,41 @@ class WinNativeBridge {
       final body = await resp.transform(utf8.decoder).join();
       final decoded = jsonDecode(body);
       if (decoded is! Map) return const {};
-
-      final winNode = decoded['windows'] is Map ? decoded['windows'] as Map : const {};
-      final latestVersion =
-          '${winNode['version'] ?? decoded['latestVersion'] ?? AppConstants.appVersion}';
-      final latestCode = (decoded['versionCode'] as num?)?.toInt() ?? 0;
-      final hasNewer = _compareSemver(latestVersion, AppConstants.appVersion) > 0 ||
-          latestCode > AppConstants.appBuildNumber;
-
-      final downloadUrl =
-          '${winNode['setup'] ?? winNode['zip'] ?? decoded['downloadUrl'] ?? ''}';
-      return {
-        'hasUpdate': hasNewer && downloadUrl.isNotEmpty,
-        'latestVersion': latestVersion,
-        'versionCode': latestCode,
-        'downloadUrl': downloadUrl,
-        'releaseNotes': '${decoded['releaseNotes'] ?? ''}',
-      };
+      return parseUpdateManifestMap(decoded);
     } catch (_) {
       return const {};
     } finally {
       client.close();
     }
+  }
+
+  /// Parses `version.json` into the exact map schema consumed by [AppUpdateInfo.fromMap].
+  static Map<String, dynamic> parseUpdateManifestMap(Map<dynamic, dynamic> decoded) {
+    final winNode =
+        decoded['windows'] is Map ? decoded['windows'] as Map : const {};
+    final latestVersion =
+        '${winNode['version'] ?? decoded['latestVersion'] ?? AppConstants.appVersion}';
+    final latestCode = (decoded['versionCode'] as num?)?.toInt() ?? 0;
+    final hasNewer =
+        _compareSemver(latestVersion, AppConstants.appVersion) > 0 ||
+            latestCode > AppConstants.appBuildNumber;
+
+    final downloadUrl =
+        '${winNode['setup'] ?? winNode['zip'] ?? decoded['downloadUrl'] ?? ''}';
+    final changelog =
+        '${decoded['changelog'] ?? decoded['releaseNotes'] ?? ''}';
+    return {
+      'hasUpdate': hasNewer && downloadUrl.isNotEmpty,
+      'currentVersion': AppConstants.appVersion,
+      'currentVersionCode': AppConstants.appBuildNumber,
+      'latestVersion': latestVersion,
+      'versionCode': latestCode,
+      'changelog': changelog,
+      'apkUrl': downloadUrl,
+      'downloadUrl': downloadUrl,
+      'releaseNotes': changelog,
+      'canInstallPackages': true,
+    };
   }
 
   Future<String> downloadAndInstallUpdate(String installerUrl) async {

@@ -326,6 +326,31 @@ object ExtractorService {
         )
     }
 
+    fun getTrendingVideos(): Map<String, Any?> {
+        ensureInitialized()
+        val kioskItems = runCatching {
+            val ext = ServiceList.YouTube.kioskList.defaultKioskExtractor
+            ext.fetchPage()
+            ext.initialPage.items
+                .filterIsInstance<StreamInfoItem>()
+                .filter {
+                    it.streamType != StreamType.LIVE_STREAM &&
+                        it.streamType != StreamType.AUDIO_LIVE_STREAM
+                }
+                .take(20)
+                .map { mapStreamInfoItem(it) }
+        }.getOrDefault(emptyList())
+
+        if (kioskItems.isNotEmpty()) {
+            return mapOf(
+                "kind" to "search",
+                "query" to "Trending Now",
+                "results" to kioskItems,
+            )
+        }
+        return searchYouTube("Trending")
+    }
+
     fun extractPlaylistMap(url: String): Map<String, Any?> {
         ensureInitialized()
         val info = PlaylistInfo.getInfo(url)

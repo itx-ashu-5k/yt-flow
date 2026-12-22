@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import com.ashish.ytflow.download.DownloadEventBus
 import com.ashish.ytflow.download.DownloadForegroundService
 import com.ashish.ytflow.download.NativePrefsStore
+import com.ashish.ytflow.extractor.CookieStore
 import com.ashish.ytflow.extractor.ExtractorService
 import com.ashish.ytflow.media.MediaStorageHelper
 import com.ashish.ytflow.player.LocalMediaPlayerManager
@@ -102,6 +103,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        CookieStore.init(applicationContext)
 
         playerManager?.destroyManager()
         val pm = LocalMediaPlayerManager(
@@ -190,6 +192,33 @@ class MainActivity : FlutterActivity() {
                         result.error("SEARCH_ERROR", cleanMsg, null)
                     }
                 }
+            }
+            "getTrendingVideos" -> {
+                activityScope.launch {
+                    try {
+                        val map = withContext(Dispatchers.IO) {
+                            ExtractorService.getTrendingVideos()
+                        }
+                        result.success(map)
+                    } catch (e: Exception) {
+                        val cleanMsg = e.message
+                            ?.trim()
+                            ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
+                            ?: "Failed to load trending videos"
+                        result.error("TRENDING_ERROR", cleanMsg, null)
+                    }
+                }
+            }
+            "setCookies" -> {
+                val raw = call.argument<String>("raw") ?: ""
+                val domain = call.argument<String>("defaultDomain") ?: "instagram.com"
+                result.success(CookieStore.setRawCookies(applicationContext, raw, domain))
+            }
+            "getCookiesStatus" -> {
+                result.success(CookieStore.getSummary(applicationContext))
+            }
+            "clearCookies" -> {
+                result.success(CookieStore.clear(applicationContext))
             }
             "enqueueDownload" -> {
                 val intent = buildServiceIntent(DownloadForegroundService.ACTION_ENQUEUE, call)

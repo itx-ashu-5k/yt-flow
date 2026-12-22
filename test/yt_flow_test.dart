@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -22,7 +23,12 @@ import 'package:yt_flow/providers/media_player_provider.dart';
 import 'package:yt_flow/providers/private_vault_provider.dart';
 import 'package:yt_flow/providers/pro_provider.dart';
 import 'package:yt_flow/providers/settings_provider.dart';
+import 'package:yt_flow/services/windows/win_cookie_store.dart';
 import 'package:yt_flow/services/windows/win_crypto.dart';
+import 'package:yt_flow/services/windows/win_native_bridge.dart';
+import 'package:yt_flow/services/windows/win_pro_vault.dart';
+import 'package:yt_flow/services/windows/win_storage.dart';
+import 'package:yt_flow/screens/downloads/downloads_screen.dart';
 import 'package:yt_flow/screens/history/history_screen.dart';
 import 'package:yt_flow/screens/settings/pro_upgrade_screen.dart';
 import 'package:yt_flow/screens/settings/referral_screen.dart';
@@ -1839,6 +1845,170 @@ void main() {
       expect(find.text('Results for "oggy hindi"'), findsNothing);
       expect(find.text('Oggy Search Clip'), findsNothing);
       expect(find.text('Ready to Stream & Save'), findsOneWidget);
+    });
+
+    test('WinNativeBridge.parseUpdateManifestMap maps Windows setup URL & changelog for AppUpdateInfo', () {
+      final parsed = WinNativeBridge.parseUpdateManifestMap({
+        'latestVersion': '9.9.9',
+        'versionCode': 99999,
+        'releaseNotes': 'Windows auto-updater fixed.',
+        'windows': {
+          'version': '9.9.9',
+          'setup': 'https://example.com/YT-Flow-v9.9.9-windows-x64-setup.exe',
+        },
+      });
+      final info = AppUpdateInfo.fromMap(parsed);
+      expect(info.shouldPrompt(), isTrue);
+      expect(
+        info.apkUrl,
+        'https://example.com/YT-Flow-v9.9.9-windows-x64-setup.exe',
+      );
+      expect(info.changelog, 'Windows auto-updater fixed.');
+      expect(info.currentVersion, AppConstants.appVersion);
+    });
+
+    test('WinCookieStore converts HTTP cookie headers and Netscape cookies.txt cleanly', () {
+      final headerParsed = WinCookieStore.parseToNetscape(
+        'Cookie: sessionid=abc123; csrftoken=xyz789',
+        defaultDomain: 'instagram.com',
+      );
+      expect(headerParsed.count, 2);
+      expect(headerParsed.domains, ['instagram.com']);
+      expect(headerParsed.netscapeContent, contains('.instagram.com\tTRUE\t/\tTRUE'));
+      expect(headerParsed.netscapeContent, contains('sessionid\tabc123'));
+
+      final netscapeParsed = WinCookieStore.parseToNetscape(
+        '# Netscape HTTP Cookie File\n.facebook.com\tTRUE\t/\tTRUE\t1900000000\tc_user\t10001\n',
+      );
+      expect(netscapeParsed.count, 1);
+      expect(netscapeParsed.domains, ['facebook.com']);
+    });
+
+    test('WinProVault handles 4-digit PIN setup, wrong-attempt counter, and security question recovery', () async {
+      final tempDir = Directory.systemTemp.createTempSync('ytflow_vault_test_');
+      WinStorage.setAppDataDirForTesting(tempDir);
+      addTearDown(() {
+        WinStorage.setAppDataDirForTesting(null);
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+
+      final initial = await WinProVault.getVaultStatus();
+      expect(initial['hasPin'], isFalse);
+
+      final setup = await WinProVault.setupVaultPin(
+        pin: '2580',
+        securityQuestion: 'Favorite color?',
+        securityAnswer: 'Blue',
+      );
+      expect(setup['ok'], isTrue);
+
+      final okVerify = await WinProVault.verifyVaultPin('2580');
+      expect(okVerify['ok'], isTrue);
+
+      final wrongVerify = await WinProVault.verifyVaultPin('1111');
+      expect(wrongVerify['ok'], isFalse);
+      expect(wrongVerify['remainingAttempts'], WinProVault.maxFailedAttempts - 1);
+
+      final badRecovery = await WinProVault.recoverVaultPinWithSecurityQuestion(
+        answer: 'Green',
+        newPin: '4321',
+      );
+      expect(badRecovery['ok'], isFalse);
+
+      final goodRecovery = await WinProVault.recoverVaultPinWithSecurityQuestion(
+        answer: 'blue',
+        newPin: '4321',
+      );
+      expect(goodRecovery['ok'], isTrue);
+
+      final newVerify = await WinProVault.verifyVaultPin('4321');
+      expect(newVerify['ok'], isTrue);
+    });
+
+    testWidgets('DownloadsScreen displays Files label and batch queue controls', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      const now = 1700000000000;
+
+      DownloadItem makeItem(String id, DownloadStatus status) => DownloadItem(
+            id: id,
+            title: 'Item $id',
+            uploader: 'Creator',
+            pageUrl: 'https://youtu.be/$id',
+            thumbnailUrl: '',
+            mediaKind: 'video',
+            format: 'MP4',
+            qualityLabel: '720p',
+            resolution: 720,
+            bitrateKbps: 0,
+            videoUrl: '',
+            audioUrl: '',
+            needsMuxing: false,
+            needsTranscode: false,
+            videoItag: 18,
+            audioItag: -1,
+            status: status,
+            progress: status == DownloadStatus.completed ? 1.0 : 0.4,
+            downloadedBytes: 400,
+            totalBytes: 1000,
+            speedBps: 0,
+            phaseText: status.name,
+            savedUri: '',
+            displayPath: '',
+            mimeType: 'video/mp4',
+            errorMessage: '',
+            createdAtMs: now,
+            updatedAtMs: now,
+          );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            downloadsProvider.overrideWith(
+              () => _SeededDownloadsNotifier([
+                makeItem('active1', DownloadStatus.downloading),
+                makeItem('paused1', DownloadStatus.paused),
+                makeItem('failed1', DownloadStatus.failed),
+                makeItem('done1', DownloadStatus.completed),
+              ]),
+            ),
+          ],
+          child: const YtFlowApp(homeOverride: DownloadsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Files (1)'), findsOneWidget);
+      expect(find.text('History (1)'), findsNothing);
+      expect(find.text('Pause All (1)'), findsOneWidget);
+      expect(find.text('Resume All (1)'), findsOneWidget);
+      expect(find.text('Retry Failed (1)'), findsOneWidget);
+    });
+
+    testWidgets('UrlAnalyzerCard renders single clean search pill without redundant bottom buttons', (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: YtFlowApp(
+            homeOverride: Scaffold(
+              body: Padding(
+                padding: const EdgeInsets.all(16),
+                child: UrlAnalyzerCard(
+                  initialText: '',
+                  isLoading: false,
+                  onAnalyze: (_) {},
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Search / Fetch'), findsNothing);
+      expect(find.text('Paste Link'), findsNothing);
+      expect(find.byIcon(Icons.search_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.content_paste_rounded), findsOneWidget);
     });
   });
 }

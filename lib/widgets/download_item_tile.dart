@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/theme/app_theme.dart';
 import '../core/utils/formatters.dart';
 import '../models/download_item.dart';
+import 'cached_media_thumb.dart';
 
 /// Card representing an active, paused, completed, or failed download item.
 class DownloadItemTile extends StatelessWidget {
@@ -292,11 +293,10 @@ class _ThumbnailBox extends StatelessWidget {
           children: [
             if (masked)
               Icon(Icons.lock_rounded, color: c.ink)
-            else if (item.thumbnailUrl.isNotEmpty)
-              Image.network(
-                item.thumbnailUrl,
-                fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Icon(
+            else
+              CachedMediaThumb(
+                item: item,
+                fallbackBuilder: (_) => Icon(
                   item.isImage
                       ? Icons.image_rounded
                       : (item.isVideo
@@ -304,15 +304,6 @@ class _ThumbnailBox extends StatelessWidget {
                           : Icons.music_note_rounded),
                   color: c.muted,
                 ),
-              )
-            else
-              Icon(
-                item.isImage
-                    ? Icons.image_rounded
-                    : (item.isVideo
-                        ? Icons.movie_rounded
-                        : Icons.music_note_rounded),
-                color: c.muted,
               ),
             Positioned(
               right: 4,

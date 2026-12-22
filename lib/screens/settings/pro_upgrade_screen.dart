@@ -218,9 +218,20 @@ class _ProUpgradeScreenState extends ConsumerState<ProUpgradeScreen> {
 
     return Scaffold(
       appBar: AppBar(title: const Text('YT Flow Pro')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
-        children: [
+      body: LayoutBuilder(
+        builder: (context, constraints) {
+          final wide = constraints.maxWidth >= 780;
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 920),
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(
+                  wide ? 28 : 16,
+                  wide ? 20 : 12,
+                  wide ? 28 : 16,
+                  28,
+                ),
+                children: [
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
@@ -638,6 +649,10 @@ class _ProUpgradeScreenState extends ConsumerState<ProUpgradeScreen> {
             ),
           ),
         ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }

@@ -117,8 +117,8 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                             minimumSize: const Size(0, 40),
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                           ),
-                          icon: const Icon(Icons.history_rounded, size: 17),
-                          label: Text('History ($completedCount)'),
+                          icon: const Icon(Icons.folder_rounded, size: 17),
+                          label: Text('Files ($completedCount)'),
                         ),
                     ],
                   ),
@@ -128,6 +128,65 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                     completedCount: completedCount,
                     freeBytes: _storageInfo?.freeBytes ?? 0,
                   ),
+                  if (activeList.isNotEmpty ||
+                      pausedList.isNotEmpty ||
+                      failedList.isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Row(
+                        children: [
+                          if (activeList.isNotEmpty) ...[
+                            OutlinedButton.icon(
+                              onPressed: () => notifier.pauseAllActive(),
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size(0, 36),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.pause_circle_outline_rounded,
+                                size: 17,
+                              ),
+                              label: Text('Pause All (${activeList.length})'),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          if (pausedList.isNotEmpty) ...[
+                            FilledButton.icon(
+                              onPressed: () => notifier.resumeAllPaused(),
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(0, 36),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.play_arrow_rounded,
+                                size: 17,
+                              ),
+                              label: Text('Resume All (${pausedList.length})'),
+                            ),
+                            const SizedBox(width: 8),
+                          ],
+                          if (failedList.isNotEmpty)
+                            OutlinedButton.icon(
+                              onPressed: () => notifier.retryAllFailed(),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: c.danger,
+                                minimumSize: const Size(0, 36),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                              ),
+                              icon: const Icon(Icons.refresh_rounded, size: 17),
+                              label: Text('Retry Failed (${failedList.length})'),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 14),
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,

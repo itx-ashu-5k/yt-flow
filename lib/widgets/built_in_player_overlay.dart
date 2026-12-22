@@ -11,6 +11,7 @@ import '../models/download_item.dart';
 import '../providers/downloads_provider.dart';
 import '../providers/media_player_provider.dart';
 import '../services/native_bridge.dart';
+import 'cached_media_thumb.dart';
 
 enum _VideoGestureKind { none, brightness, volume, seek, speedHold }
 
@@ -1330,16 +1331,15 @@ class _AudioArtworkBox extends StatelessWidget {
         fit: BoxFit.cover,
         errorBuilder: (_, _, _) => fallback(),
       );
-    } else if (item.thumbnailUrl.isNotEmpty) {
-      child = Image.network(
-        item.thumbnailUrl,
+    } else {
+      child = SizedBox(
         width: size,
         height: size,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => fallback(),
+        child: CachedMediaThumb(
+          item: item,
+          fallbackBuilder: (_) => fallback(),
+        ),
       );
-    } else {
-      child = fallback();
     }
 
     return ClipRRect(

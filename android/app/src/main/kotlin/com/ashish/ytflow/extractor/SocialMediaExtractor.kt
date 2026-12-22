@@ -131,13 +131,18 @@ object SocialMediaExtractor {
 
         override fun loadForRequest(url: HttpUrl): List<Cookie> {
             val reqHost = url.host.lowercase()
-            val out = mutableListOf<Cookie>()
+            val byName = LinkedHashMap<String, Cookie>()
+            for (c in CookieStore.seedIntoOkHttpCookies(reqHost)) {
+                byName[c.name] = c
+            }
             for ((cookieHost, list) in store) {
                 if (reqHost == cookieHost || reqHost.endsWith(".$cookieHost")) {
-                    out.addAll(list)
+                    for (c in list) {
+                        byName[c.name] = c
+                    }
                 }
             }
-            return out
+            return byName.values.toList()
         }
 
         fun cookieValue(domainSuffix: String, name: String): String? {

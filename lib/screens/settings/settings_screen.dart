@@ -312,6 +312,16 @@ class SettingsScreen extends ConsumerWidget {
                     ),
                     const Divider(),
                     ListTile(
+                      leading: const Icon(Icons.cookie_outlined),
+                      title: const Text('Session Cookies (IG / FB / YT)'),
+                      subtitle: const Text(
+                        'Optional: import browser cookies to bypass login walls & rate limits',
+                      ),
+                      trailing: const Icon(Icons.chevron_right_rounded),
+                      onTap: () => _openCookiesDialog(context),
+                    ),
+                    const Divider(),
+                    ListTile(
                       leading: const Icon(Icons.sd_storage_outlined),
                       title: const Text('Storage Management'),
                       subtitle: const Text(
@@ -620,6 +630,123 @@ class SettingsScreen extends ConsumerWidget {
         );
       }
     }
+  }
+
+  Future<void> _openCookiesDialog(BuildContext context) async {
+    Map<dynamic, dynamic> status = const {};
+    try {
+      status = await NativeBridge.instance.getCookiesStatus();
+    } catch (_) {}
+    if (!context.mounted) return;
+
+    final configured = status['configured'] == true;
+    final count = (status['count'] as num?)?.toInt() ?? 0;
+    final domains =
+        (status['domains'] as List?)?.whereType<String>().join(', ') ?? '';
+
+    final ctrl = TextEditingController();
+    String defaultDomain = 'instagram.com';
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('Session Cookies (Optional)'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  configured
+                      ? 'Active: $count cookies stored ($domains)'
+                      : 'No custom cookies imported yet.',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Paste Netscape cookies.txt content or a Cookie header (sessionid=...) to fix Instagram/Facebook login walls or age-restricted links.',
+                  style: TextStyle(fontSize: 12),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 6,
+                  children: [
+                    for (final d in const [
+                      ('instagram.com', 'Instagram'),
+                      ('facebook.com', 'Facebook'),
+                      ('youtube.com', 'YouTube'),
+                    ])
+                      ChoiceChip(
+                        label: Text(d.$2),
+                        selected: defaultDomain == d.$1,
+                        onSelected: (_) => setLocal(() => defaultDomain = d.$1),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: ctrl,
+                  maxLines: 5,
+                  minLines: 3,
+                  decoration: const InputDecoration(
+                    hintText:
+                        '# Netscape HTTP Cookie File\n.instagram.com\tTRUE\t/\t...\n\nor\nsessionid=abc; csrftoken=xyz',
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            if (configured)
+              TextButton(
+                onPressed: () async {
+                  await NativeBridge.instance.clearCookies();
+                  if (ctx.mounted) Navigator.of(ctx).pop();
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Session cookies cleared')),
+                    );
+                  }
+                },
+                child: const Text('Clear Cookies'),
+              ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final text = ctrl.text.trim();
+                if (text.isEmpty) return;
+                final res = await NativeBridge.instance.setCookies(
+                  text,
+                  defaultDomain: defaultDomain,
+                );
+                final savedCount = (res['count'] as num?)?.toInt() ?? 0;
+                if (ctx.mounted) Navigator.of(ctx).pop();
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        savedCount > 0
+                            ? 'Imported $savedCount cookies cleanly'
+                            : 'No valid cookies found in pasted text',
+                      ),
+                    ),
+                  );
+                }
+              },
+              child: const Text('Save Cookies'),
+            ),
+          ],
+        ),
+      ),
+    );
+    ctrl.dispose();
   }
 }
 
