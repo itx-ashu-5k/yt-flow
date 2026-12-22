@@ -4,9 +4,9 @@ import '../core/constants/app_constants.dart';
 import '../core/theme/app_theme.dart';
 import 'yt_flow_logo.dart';
 
-/// Classic NewPipe-style left navigation drawer with crimson pipe pattern header,
-/// primary sections, YouTube Kiosk categories (Gaming, Music, Movies, Podcasts, Trending, Live),
-/// and Pro / Refer / Settings links.
+/// Top-left Hamburger Drawer (`☰`) with Home at top, Trending & Kiosk feeds,
+/// Downloads, History & Files, Private Vault, Pro, Refer, and Settings.
+/// Adapts automatically between Black & White (Default) and NewPipe Red themes.
 class NewPipeDrawer extends StatelessWidget {
   final int activeTab;
   final String activeKioskId;
@@ -40,7 +40,6 @@ class NewPipeDrawer extends StatelessWidget {
     return Drawer(
       child: Column(
         children: [
-          // Red Pipe Header Banner matching NewPipe Screenshot
           SizedBox(
             height: 158,
             width: double.infinity,
@@ -57,11 +56,11 @@ class NewPipeDrawer extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        Row(
+                        const Row(
                           children: [
-                            const YtFlowLogo(size: 36),
-                            const SizedBox(width: 12),
-                            const Expanded(
+                            YtFlowLogo(size: 36),
+                            SizedBox(width: 12),
+                            Expanded(
                               child: Text(
                                 AppConstants.appName,
                                 maxLines: 1,
@@ -137,22 +136,10 @@ class NewPipeDrawer extends StatelessWidget {
               padding: const EdgeInsets.symmetric(vertical: 6),
               children: [
                 _DrawerTile(
-                  icon: Icons.tv_rounded,
-                  label: 'Subscriptions',
-                  selected: activeTab == 3,
-                  onTap: () => onSelectTab(3),
-                ),
-                _DrawerTile(
-                  icon: Icons.ondemand_video_rounded,
-                  label: "What's New",
-                  selected: activeTab == 0 && activeKioskId == 'trending',
-                  onTap: () => onSelectKiosk('trending'),
-                ),
-                _DrawerTile(
-                  icon: Icons.bookmark_rounded,
-                  label: 'Bookmarked Playlists',
-                  selected: activeTab == 3,
-                  onTap: () => onSelectTab(3),
+                  icon: Icons.home_rounded,
+                  label: 'Home',
+                  selected: activeTab == 0 && activeKioskId == 'home',
+                  onTap: () => onSelectKiosk('home'),
                 ),
                 _DrawerTile(
                   icon: Icons.download_rounded,
@@ -170,8 +157,8 @@ class NewPipeDrawer extends StatelessWidget {
                           ),
                           child: Text(
                             '$activeDownloadCount',
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: c.accentForeground,
                               fontSize: 11,
                               fontWeight: FontWeight.w700,
                             ),
@@ -181,8 +168,8 @@ class NewPipeDrawer extends StatelessWidget {
                   onTap: () => onSelectTab(1),
                 ),
                 _DrawerTile(
-                  icon: Icons.history_rounded,
-                  label: 'History & Files',
+                  icon: Icons.folder_rounded,
+                  label: 'Files & History',
                   selected: activeTab == 2,
                   onTap: () => onSelectTab(2),
                 ),
@@ -192,6 +179,12 @@ class NewPipeDrawer extends StatelessWidget {
                   onTap: onOpenPrivateFolder,
                 ),
                 const Divider(height: 14),
+                _DrawerTile(
+                  icon: Icons.local_fire_department_rounded,
+                  label: 'Trending',
+                  selected: activeTab == 0 && activeKioskId == 'trending',
+                  onTap: () => onSelectKiosk('trending'),
+                ),
                 _DrawerTile(
                   icon: Icons.sports_esports_rounded,
                   label: 'Gaming trends',
@@ -215,12 +208,6 @@ class NewPipeDrawer extends StatelessWidget {
                   label: 'Trending podcasts',
                   selected: activeTab == 0 && activeKioskId == 'podcasts',
                   onTap: () => onSelectKiosk('podcasts'),
-                ),
-                _DrawerTile(
-                  icon: Icons.local_fire_department_rounded,
-                  label: 'Trending',
-                  selected: activeTab == 0 && activeKioskId == 'trending',
-                  onTap: () => onSelectKiosk('trending'),
                 ),
                 _DrawerTile(
                   icon: Icons.live_tv_rounded,
@@ -276,18 +263,18 @@ class _DrawerTile extends StatelessWidget {
     return ListTile(
       dense: true,
       selected: selected,
-      selectedTileColor: c.accent.withValues(alpha: 0.14),
+      selectedTileColor: c.accent.withValues(alpha: 0.12),
       leading: Icon(
         icon,
         size: 21,
-        color: selected ? c.accent : c.ink.withValues(alpha: 0.85),
+        color: selected ? c.ink : c.ink.withValues(alpha: 0.78),
       ),
       title: Text(
         label,
         style: TextStyle(
           fontSize: 14,
           fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-          color: selected ? c.accent : c.ink,
+          color: c.ink,
         ),
       ),
       trailing: trailing,
@@ -302,8 +289,8 @@ class _PipePatternPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
-      ..color = Colors.black.withValues(alpha: 0.12)
-      ..strokeWidth = 6
+      ..color = Colors.white.withValues(alpha: 0.08)
+      ..strokeWidth = 5
       ..style = PaintingStyle.stroke;
 
     for (double x = -20; x < size.width + 40; x += 48) {

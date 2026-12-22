@@ -3,6 +3,25 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// Dual theme style options: YT Flow classic Black & White (Default) or NewPipe Red.
+enum AppThemeStyle {
+  blackWhite('black_white', 'Black & White (Default)', 'Minimal high-contrast monochrome UI'),
+  newPipeRed('newpipe_red', 'NewPipe Red', 'Classic crimson NewPipe header & accents');
+
+  final String key;
+  final String label;
+  final String subtitle;
+
+  const AppThemeStyle(this.key, this.label, this.subtitle);
+
+  static AppThemeStyle fromKey(String? key) {
+    return AppThemeStyle.values.firstWhere(
+      (e) => e.key == key,
+      orElse: () => AppThemeStyle.blackWhite,
+    );
+  }
+}
+
 /// Font family options (zero extra bundled assets, native OS font families).
 enum AppFontOption {
   inter('inter', 'Inter Clean', 'Modern crisp sans-serif (Default)'),
@@ -88,6 +107,7 @@ class AppSettings {
   final String referredByCode;
   final int maxConcurrentDownloads;
   final AppFontOption fontOption;
+  final AppThemeStyle themeStyle;
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
@@ -105,6 +125,7 @@ class AppSettings {
     this.referredByCode = '',
     this.maxConcurrentDownloads = 3,
     this.fontOption = AppFontOption.inter,
+    this.themeStyle = AppThemeStyle.blackWhite,
   });
 
   String get concurrentDownloadsLabel => maxConcurrentDownloads <= 0
@@ -127,6 +148,7 @@ class AppSettings {
     String? referredByCode,
     int? maxConcurrentDownloads,
     AppFontOption? fontOption,
+    AppThemeStyle? themeStyle,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -146,6 +168,7 @@ class AppSettings {
       maxConcurrentDownloads:
           maxConcurrentDownloads ?? this.maxConcurrentDownloads,
       fontOption: fontOption ?? this.fontOption,
+      themeStyle: themeStyle ?? this.themeStyle,
     );
   }
 }

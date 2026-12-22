@@ -7,19 +7,16 @@ import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../models/download_item.dart';
-import '../models/library_collection_item.dart';
 
-/// Local persistent store for YT Flow download queue, history, and NewPipe bookmarks.
-/// Uses SQLite on Android and pure-Dart atomic JSON stores on Windows Desktop.
+/// Local persistent store for YT Flow download queue and history.
+/// Uses SQLite on Android and a pure-Dart atomic JSON store on Windows Desktop.
 class DatabaseService {
   DatabaseService._();
   static final DatabaseService instance = DatabaseService._();
 
   Database? _db;
   File? _winStoreFile;
-  File? _winBookmarksFile;
   List<Map<String, dynamic>>? _winCache;
-  List<Map<String, dynamic>>? _winBookmarksCache;
 
   bool get _isWindows => !kIsWeb && Platform.isWindows;
 
@@ -121,7 +118,6 @@ class DatabaseService {
         await db.execute(
           'CREATE INDEX IF NOT EXISTS idx_downloads_created ON downloads(created_at_ms DESC)',
         );
-        await _createBookmarksTable(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -132,9 +128,6 @@ class DatabaseService {
               'ALTER TABLE downloads ADD COLUMN is_private INTEGER NOT NULL DEFAULT 0',
             );
           }
-        }
-        if (oldVersion < 3) {
-          await _createBookmarksTable(db);
         }
       },
     );
@@ -249,101 +242,5 @@ class DatabaseService {
       where: 'is_private = 1 AND status = ?',
       whereArgs: [DownloadStatus.completed.name],
     );
-  }
-
-  Future<void> _createBookmarksTable(Database db) async {
-    await db.execute('''
-      CREATE TABLE IF NOT EXISTS bookmarks (
-        url TEXT PRIMARY KEY,
-        kind TEXT NOT NULL,
-        title TEXT NOT NULL,
-        uploader TEXT NOT NULL,
-        thumbnail_url TEXT NOT NULL,
-        stream_count INTEGER NOT NULL DEFAULT 0,
-        added_at_ms INTEGER NOT NULL
-      )
-    ''');
-  }
-
-  Future<File> _getWinBookmarksFile() async {
-    if (_winBookmarksFile != null) return _winBookmarksFile!;
-    final dir = await getApplicationSupportDirectory();
-    if (!await dir.exists()) {
-      await dir.create(recursive: true);
-    }
-    _winBookmarksFile = File(p.join(dir.path, 'yt_flow_bookmarks.json'));
-    return _winBookmarksFile!;
-  }
-
-  Future<List<Map<String, dynamic>>> _loadWinBookmarks() async {
-    if (_winBookmarksCache != null) return _winBookmarksCache!;
-    final file = await _getWinBookmarksFile();
-    if (await file.exists()) {
-      try {
-        final decoded = jsonDecode(await file.readAsString());
-        if (decoded is List) {
-          _winBookmarksCache = decoded
-              .whereType<Map>()
-              .map((m) => Map<String, dynamic>.from(m))
-              .toList();
-          return _winBookmarksCache!;
-        }
-      } catch (_) {}
-    }
-    _winBookmarksCache = [];
-    return _winBookmarksCache!;
-  }
-
-  Future<void> _saveWinBookmarks() async {
-    final file = await _getWinBookmarksFile();
-    final tmp = File('${file.path}.tmp');
-    await tmp.writeAsString(jsonEncode(_winBookmarksCache ?? const []), flush: true);
-    try {
-      await tmp.rename(file.path);
-    } catch (_) {
-      await file.writeAsString(jsonEncode(_winBookmarksCache ?? const []), flush: true);
-      try {
-        await tmp.delete();
-      } catch (_) {}
-    }
-  }
-
-  Future<List<LibraryCollectionItem>> getAllBookmarks() async {
-    if (_isWindows) {
-      final rows = await _loadWinBookmarks();
-      final list = rows.map(LibraryCollectionItem.fromDbMap).toList();
-      list.sort((a, b) => b.addedAtMs.compareTo(a.addedAtMs));
-      return list;
-    }
-    final db = await database;
-    final rows = await db.query('bookmarks', orderBy: 'added_at_ms DESC');
-    return rows.map(LibraryCollectionItem.fromDbMap).toList();
-  }
-
-  Future<void> upsertBookmark(LibraryCollectionItem item) async {
-    if (_isWindows) {
-      final rows = await _loadWinBookmarks();
-      rows.removeWhere((r) => r['url'] == item.url);
-      rows.insert(0, item.toDbMap());
-      await _saveWinBookmarks();
-      return;
-    }
-    final db = await database;
-    await db.insert(
-      'bookmarks',
-      item.toDbMap(),
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
-  }
-
-  Future<void> deleteBookmark(String url) async {
-    if (_isWindows) {
-      final rows = await _loadWinBookmarks();
-      rows.removeWhere((r) => r['url'] == url);
-      await _saveWinBookmarks();
-      return;
-    }
-    final db = await database;
-    await db.delete('bookmarks', where: 'url = ?', whereArgs: [url]);
   }
 }

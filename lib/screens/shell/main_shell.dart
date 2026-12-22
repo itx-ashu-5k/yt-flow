@@ -25,7 +25,6 @@ import '../../widgets/pro_clipboard_dialog.dart';
 import '../../widgets/update_dialog.dart';
 import '../../widgets/url_analyzer_card.dart';
 import '../../widgets/yt_flow_logo.dart';
-import '../bookmarks/bookmarks_screen.dart';
 import '../downloads/downloads_screen.dart';
 import '../history/history_screen.dart';
 import '../home/home_screen.dart';
@@ -35,8 +34,9 @@ import '../settings/referral_screen.dart';
 import '../settings/settings_screen.dart';
 import '../vault/private_folder_screen.dart';
 
-/// Root NewPipe-inspired 4-Tab Top Navigation Shell with Left Navigation Drawer
-/// (`☰`), dedicated Search screen (`🔍`), Downloads, Files, Bookmarks & Private Vault.
+/// Root 3-Tab Top Navigation Shell (`Home`, `Downloads`, `Files`) with Left
+/// Navigation Drawer (`☰`), dedicated Search screen (`🔍`), AppBar Private Vault (`🔒`),
+/// and dual-theme support (Black & White Default + NewPipe Red).
 class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key});
 
@@ -57,13 +57,12 @@ class _MainShellState extends ConsumerState<MainShell>
     HomeScreen(),
     DownloadsScreen(),
     HistoryScreen(),
-    BookmarksScreen(),
   ];
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    _tabController = TabController(length: 3, vsync: this);
     _tabController.addListener(_onTabSwipeOrTap);
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) => _runStartupChecks());
@@ -83,13 +82,13 @@ class _MainShellState extends ConsumerState<MainShell>
 
   Future<void> _runStartupChecks() async {
     if (!mounted) return;
-    // Load NewPipe Trending feed cleanly in background when idle
+    // Always open on default Home section cleanly & load feed in background
     final analyzer = ref.read(analyzerProvider);
     if (analyzer.kioskResults.isEmpty &&
         !analyzer.isKioskLoading &&
         analyzer.searchResults.isEmpty &&
         analyzer.activeVideo == null) {
-      unawaited(ref.read(analyzerProvider.notifier).loadKioskFeed('trending'));
+      unawaited(ref.read(analyzerProvider.notifier).loadKioskFeed('home'));
     }
 
     _checkPendingProNavigation();
@@ -120,9 +119,7 @@ class _MainShellState extends ConsumerState<MainShell>
           MaterialPageRoute<void>(builder: (_) => const PrivateFolderScreen()),
         );
       }
-    } catch (_) {
-      // Ignore in widget tests
-    }
+    } catch (_) {}
   }
 
   Future<void> _checkClipboard() async {
@@ -245,6 +242,14 @@ class _MainShellState extends ConsumerState<MainShell>
     );
   }
 
+  void _openPrivateFolder() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const PrivateFolderScreen(),
+      ),
+    );
+  }
+
   void _openSettings() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -254,12 +259,13 @@ class _MainShellState extends ConsumerState<MainShell>
   }
 
   void _selectTabWithReset(int idx) {
+    final safeIdx = idx.clamp(0, 2);
     final prevIndex = ref.read(navigationTabProvider);
-    ref.read(navigationTabProvider.notifier).selectTab(idx);
-    if (_tabController.index != idx) {
-      _tabController.animateTo(idx);
+    ref.read(navigationTabProvider.notifier).selectTab(safeIdx);
+    if (_tabController.index != safeIdx) {
+      _tabController.animateTo(safeIdx);
     }
-    if (idx == 0) {
+    if (safeIdx == 0) {
       final now = DateTime.now();
       final isDoubleTap = prevIndex == 0 &&
           _lastHomeTapAt != null &&
@@ -270,7 +276,7 @@ class _MainShellState extends ConsumerState<MainShell>
         ref.read(homeResetTickProvider.notifier).trigger();
       }
     }
-    if (idx == 2 || idx == 0) {
+    if (safeIdx == 2 || safeIdx == 0) {
       _syncExternalDeletions();
     }
   }
@@ -284,7 +290,6 @@ class _MainShellState extends ConsumerState<MainShell>
               : analyzer.activeKioskTitle),
       1 => 'Downloads',
       2 => 'History & Files',
-      3 => 'Bookmarked Playlists',
       _ => AppConstants.appName,
     };
   }
@@ -292,7 +297,7 @@ class _MainShellState extends ConsumerState<MainShell>
   @override
   Widget build(BuildContext context) {
     final c = context.ytColors;
-    final tabIndex = ref.watch(navigationTabProvider);
+    final tabIndex = ref.watch(navigationTabProvider).clamp(0, 2);
     final analyzer = ref.watch(analyzerProvider);
     final downloads = ref.watch(downloadsProvider);
     final pro = ref.watch(proProvider);
@@ -308,8 +313,9 @@ class _MainShellState extends ConsumerState<MainShell>
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
     ref.listen<int>(navigationTabProvider, (_, next) {
-      if (_tabController.index != next) {
-        _tabController.animateTo(next);
+      final safe = next.clamp(0, 2);
+      if (_tabController.index != safe) {
+        _tabController.animateTo(safe);
       }
     });
 
@@ -357,7 +363,7 @@ class _MainShellState extends ConsumerState<MainShell>
                   body: SafeArea(
                     child: Row(
                       children: [
-                        _DesktopNewPipeRail(
+                        _DesktopSidebarRail(
                           selectedIndex: tabIndex,
                           activeKioskId: analyzer.activeKioskId,
                           activeDownloadCount: activeCount,
@@ -374,13 +380,7 @@ class _MainShellState extends ConsumerState<MainShell>
                                 .read(analyzerProvider.notifier)
                                 .loadKioskFeed(id);
                           },
-                          onOpenPrivateFolder: () {
-                            Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => const PrivateFolderScreen(),
-                              ),
-                            );
-                          },
+                          onOpenPrivateFolder: _openPrivateFolder,
                           onOpenPro: () {
                             Navigator.of(context).push(
                               MaterialPageRoute<void>(
@@ -393,7 +393,7 @@ class _MainShellState extends ConsumerState<MainShell>
                         Expanded(
                           child: Column(
                             children: [
-                              _DesktopRedTopBar(
+                              _DesktopTopBar(
                                 analyzer: analyzer,
                                 searchHistory: ref.watch(searchHistoryProvider),
                                 isWindowsDesktop: isWindowsDesktop,
@@ -406,6 +406,7 @@ class _MainShellState extends ConsumerState<MainShell>
                                             : ThemeMode.dark,
                                       );
                                 },
+                                onOpenPrivateFolder: _openPrivateFolder,
                                 onOpenPro: () {
                                   Navigator.of(context).push(
                                     MaterialPageRoute<void>(
@@ -452,11 +453,7 @@ class _MainShellState extends ConsumerState<MainShell>
                   },
                   onOpenPrivateFolder: () {
                     Navigator.of(context).pop();
-                    Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const PrivateFolderScreen(),
-                      ),
-                    );
+                    _openPrivateFolder();
                   },
                   onOpenPro: () {
                     Navigator.of(context).pop();
@@ -502,6 +499,11 @@ class _MainShellState extends ConsumerState<MainShell>
                       icon: const Icon(Icons.search_rounded),
                     ),
                     IconButton(
+                      tooltip: 'Private Folder',
+                      onPressed: _openPrivateFolder,
+                      icon: const Icon(Icons.lock_outline_rounded),
+                    ),
+                    IconButton(
                       tooltip: 'Toggle theme',
                       onPressed: () {
                         ref.read(settingsProvider.notifier).setThemeMode(
@@ -520,18 +522,17 @@ class _MainShellState extends ConsumerState<MainShell>
                     onTap: _selectTabWithReset,
                     indicatorWeight: 3,
                     tabs: [
-                      const Tab(icon: Icon(Icons.ondemand_video_outlined)),
+                      const Tab(icon: Icon(Icons.home_rounded)),
                       Tab(
                         icon: Badge(
                           isLabelVisible: activeCount > 0,
-                          backgroundColor: Colors.white,
-                          textColor: c.heroBackground,
+                          backgroundColor: c.accent,
+                          textColor: c.accentForeground,
                           label: Text('$activeCount'),
                           child: const Icon(Icons.download_rounded),
                         ),
                       ),
-                      const Tab(icon: Icon(Icons.video_library_outlined)),
-                      const Tab(icon: Icon(Icons.bookmark_rounded)),
+                      const Tab(icon: Icon(Icons.folder_rounded)),
                     ],
                   ),
                 ),
@@ -556,22 +557,24 @@ class _MainShellState extends ConsumerState<MainShell>
   }
 }
 
-class _DesktopRedTopBar extends ConsumerWidget {
+class _DesktopTopBar extends ConsumerWidget {
   final AnalyzerState analyzer;
   final List<String> searchHistory;
   final bool isWindowsDesktop;
   final bool isDark;
   final bool isPro;
   final VoidCallback onToggleTheme;
+  final VoidCallback onOpenPrivateFolder;
   final VoidCallback onOpenPro;
 
-  const _DesktopRedTopBar({
+  const _DesktopTopBar({
     required this.analyzer,
     required this.searchHistory,
     required this.isWindowsDesktop,
     required this.isDark,
     required this.isPro,
     required this.onToggleTheme,
+    required this.onOpenPrivateFolder,
     required this.onOpenPro,
   });
 
@@ -581,8 +584,8 @@ class _DesktopRedTopBar extends ConsumerWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
       decoration: BoxDecoration(
-        color: c.heroBackground,
-        border: Border(bottom: BorderSide(color: c.heroBorder, width: 1)),
+        color: c.headerBg,
+        border: Border(bottom: BorderSide(color: c.cardBorder, width: 1)),
       ),
       child: Row(
         children: [
@@ -617,14 +620,19 @@ class _DesktopRedTopBar extends ConsumerWidget {
             IconButton(
               tooltip: 'Open Downloads Folder',
               onPressed: () => NativeBridge.instance.revealInExplorer(''),
-              icon: const Icon(Icons.folder_open_rounded, color: Colors.white),
+              icon: Icon(Icons.folder_open_rounded, color: c.headerFg),
             ),
+          IconButton(
+            tooltip: 'Private Folder',
+            onPressed: onOpenPrivateFolder,
+            icon: Icon(Icons.lock_outline_rounded, color: c.headerFg),
+          ),
           IconButton(
             tooltip: 'Toggle theme',
             onPressed: onToggleTheme,
             icon: Icon(
               isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
-              color: Colors.white,
+              color: c.headerFg,
             ),
           ),
           const SizedBox(width: 6),
@@ -634,10 +642,10 @@ class _DesktopRedTopBar extends ConsumerWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
               decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: isPro ? 0.24 : 0.14),
+                color: c.headerFg.withValues(alpha: isPro ? 0.18 : 0.10),
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.3),
+                  color: c.headerFg.withValues(alpha: 0.25),
                 ),
               ),
               child: Row(
@@ -648,15 +656,15 @@ class _DesktopRedTopBar extends ConsumerWidget {
                         ? Icons.verified_rounded
                         : Icons.workspace_premium_rounded,
                     size: 16,
-                    color: Colors.white,
+                    color: c.headerFg,
                   ),
                   const SizedBox(width: 5),
                   Text(
                     isPro ? 'PRO' : 'Get Pro',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w700,
-                      color: Colors.white,
+                      color: c.headerFg,
                     ),
                   ),
                 ],
@@ -669,7 +677,7 @@ class _DesktopRedTopBar extends ConsumerWidget {
   }
 }
 
-class _DesktopNewPipeRail extends StatelessWidget {
+class _DesktopSidebarRail extends StatelessWidget {
   final int selectedIndex;
   final String activeKioskId;
   final int activeDownloadCount;
@@ -683,7 +691,7 @@ class _DesktopNewPipeRail extends StatelessWidget {
   final VoidCallback onOpenPro;
   final VoidCallback onOpenSettings;
 
-  const _DesktopNewPipeRail({
+  const _DesktopSidebarRail({
     required this.selectedIndex,
     required this.activeKioskId,
     required this.activeDownloadCount,
@@ -702,10 +710,14 @@ class _DesktopNewPipeRail extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.ytColors;
     final items = [
-      (icon: Icons.ondemand_video_outlined, label: 'Trending', idx: 0, badge: 0),
-      (icon: Icons.download_rounded, label: 'Downloads', idx: 1, badge: activeDownloadCount),
-      (icon: Icons.video_library_outlined, label: 'History & Files', idx: 2, badge: 0),
-      (icon: Icons.bookmark_rounded, label: 'Bookmarks', idx: 3, badge: 0),
+      (icon: Icons.home_rounded, label: 'Home', idx: 0, badge: 0),
+      (
+        icon: Icons.download_rounded,
+        label: 'Downloads',
+        idx: 1,
+        badge: activeDownloadCount,
+      ),
+      (icon: Icons.folder_rounded, label: 'History & Files', idx: 2, badge: 0),
     ];
 
     return AnimatedContainer(
@@ -722,7 +734,7 @@ class _DesktopNewPipeRail extends StatelessWidget {
         children: [
           Container(
             height: 67,
-            color: c.heroBackground,
+            color: c.headerBg,
             padding: EdgeInsets.symmetric(horizontal: extended ? 12 : 8),
             child: Row(
               mainAxisAlignment:
@@ -732,7 +744,7 @@ class _DesktopNewPipeRail extends StatelessWidget {
                   IconButton(
                     tooltip: extended ? 'Collapse sidebar' : 'Expand sidebar',
                     onPressed: onToggleExpand,
-                    icon: const Icon(Icons.menu_rounded, color: Colors.white),
+                    icon: Icon(Icons.menu_rounded, color: c.headerFg),
                   ),
                 if (extended) ...[
                   const SizedBox(width: 4),
@@ -743,10 +755,10 @@ class _DesktopNewPipeRail extends StatelessWidget {
                       AppConstants.appName,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w800,
-                        color: Colors.white,
+                        color: c.headerFg,
                       ),
                     ),
                   ),
@@ -761,22 +773,32 @@ class _DesktopNewPipeRail extends StatelessWidget {
               context,
               icon: item.icon,
               label: item.label,
-              selected: selectedIndex == item.idx,
+              selected: selectedIndex == item.idx &&
+                  (item.idx != 0 || activeKioskId == 'home'),
               badge: item.badge,
-              onTap: () => onSelectTab(item.idx),
+              onTap: () => item.idx == 0
+                  ? onSelectKiosk('home')
+                  : onSelectTab(item.idx),
             ),
           if (extended) ...[
             const Divider(height: 16),
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 4, 16, 4),
               child: Text(
-                'KIOSKS',
+                'EXPLORE',
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
                   color: c.muted,
                 ),
               ),
+            ),
+            _railButton(
+              context,
+              icon: Icons.local_fire_department_rounded,
+              label: 'Trending',
+              selected: selectedIndex == 0 && activeKioskId == 'trending',
+              onTap: () => onSelectKiosk('trending'),
             ),
             _railButton(
               context,
@@ -861,12 +883,12 @@ class _DesktopNewPipeRail extends StatelessWidget {
                 Badge(
                   isLabelVisible: badge > 0,
                   backgroundColor: c.accent,
-                  textColor: Colors.white,
+                  textColor: c.accentForeground,
                   label: Text('$badge'),
                   child: Icon(
                     icon,
                     size: 21,
-                    color: selected ? c.accent : c.ink.withValues(alpha: 0.8),
+                    color: selected ? c.ink : c.ink.withValues(alpha: 0.78),
                   ),
                 ),
                 if (extended) ...[
@@ -879,8 +901,8 @@ class _DesktopNewPipeRail extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight:
-                            selected ? FontWeight.w700 : FontWeight.w500,
-                        color: selected ? c.accent : c.ink,
+                            selected ? FontWeight.w700 : FontWeight.w600,
+                        color: c.ink,
                       ),
                     ),
                   ),

@@ -82,8 +82,8 @@ class YtFlowApp extends ConsumerWidget {
       title: AppConstants.appName,
       debugShowCheckedModeBanner: false,
       themeMode: settings.themeMode,
-      theme: AppTheme.light(fontFamily: fontFamily),
-      darkTheme: AppTheme.dark(fontFamily: fontFamily),
+      theme: AppTheme.light(style: settings.themeStyle, fontFamily: fontFamily),
+      darkTheme: AppTheme.dark(style: settings.themeStyle, fontFamily: fontFamily),
       home: homeOverride ?? const MainShell(),
     );
   }

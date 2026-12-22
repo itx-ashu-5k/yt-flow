@@ -151,6 +151,36 @@ class SettingsScreen extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
+                        'Theme Style',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                          color: c.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: SegmentedButton<AppThemeStyle>(
+                          segments: const [
+                            ButtonSegment(
+                              value: AppThemeStyle.blackWhite,
+                              icon: Icon(Icons.contrast_rounded, size: 17),
+                              label: Text('Black & White'),
+                            ),
+                            ButtonSegment(
+                              value: AppThemeStyle.newPipeRed,
+                              icon: Icon(Icons.palette_outlined, size: 17),
+                              label: Text('NewPipe Red'),
+                            ),
+                          ],
+                          selected: {settings.themeStyle},
+                          onSelectionChanged: (s) =>
+                              notifier.setThemeStyle(s.first),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
                         'App Theme',
                         style: TextStyle(
                           fontSize: 14.5,

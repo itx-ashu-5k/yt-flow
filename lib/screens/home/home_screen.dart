@@ -6,33 +6,24 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
-import '../../models/download_item.dart';
 import '../../models/media_analysis.dart';
 import '../../providers/analyzer_provider.dart';
 import '../../providers/downloads_provider.dart';
-import '../../providers/library_collections_provider.dart';
-import '../../providers/media_player_provider.dart';
-import '../../providers/navigation_provider.dart';
 import '../../providers/private_vault_provider.dart';
 import '../../providers/pro_provider.dart';
 import '../../providers/settings_provider.dart';
 import '../../services/native_bridge.dart';
 import '../../widgets/cached_media_thumb.dart';
-import '../../widgets/delete_download_dialog.dart';
 import '../../widgets/download_started_popup.dart';
 import '../../widgets/duplicate_dialog.dart';
-import '../../widgets/image_preview_dialog.dart';
 import '../../widgets/private_download_toggle.dart';
-import '../../widgets/vault_pin_dialogs.dart';
 import '../search/search_screen.dart';
 import '../settings/pro_upgrade_screen.dart';
 
-enum _HomeFeedFilter { all, videos, music, photos }
-
 enum _SearchTypeFilter { all, videos, playlists, channels }
 
-/// Tab 1: Complete YouTube-style Home dashboard (Mobile App & Desktop PC)
-/// with sticky YouTube search masthead, filter chips, 16:9 Watch analyzer, and responsive feed grids.
+/// Tab 1: Home & Explore dashboard with Search/Paste Bar, Live Trending/Kiosk
+/// feeds, Watch Quality Picker, and Offline Platform Guide cards.
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
@@ -51,7 +42,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   String _selectedAudioTrackKey = '';
   final Set<int> _selectedSlideIndices = {};
   bool _saveToPrivateFolder = false;
-  _HomeFeedFilter _feedFilter = _HomeFeedFilter.all;
   _SearchTypeFilter _searchFilter = _SearchTypeFilter.all;
   String? _quickDownloadingUrl;
 
@@ -65,7 +55,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _lastVideoUrl = null;
     ref.read(analyzerProvider.notifier).resetToHome();
     setState(() {
-      _feedFilter = _HomeFeedFilter.all;
       _searchFilter = _SearchTypeFilter.all;
     });
     if (_scrollController.hasClients) {
@@ -332,36 +321,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
-  Future<void> _openSavedItem(DownloadItem item) async {
-    if (item.isImage) {
-      await showDownloadedImagePreview(context, ref, item);
-      return;
-    }
-    final completedAll = ref
-        .read(downloadsProvider)
-        .where((d) => !d.isPrivate && d.status == DownloadStatus.completed)
-        .toList();
-    final ok = await ref
-        .read(mediaPlayerProvider.notifier)
-        .openItem(item, completedAll);
-    if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            'Could not play file. It may have been moved or deleted.',
-          ),
-        ),
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     ref.listen<int>(homeResetTickProvider, (_, _) {
       if (!mounted) return;
       _lastVideoUrl = null;
       setState(() {
-        _feedFilter = _HomeFeedFilter.all;
         _searchFilter = _SearchTypeFilter.all;
       });
       if (_scrollController.hasClients) {
@@ -376,18 +341,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final analyzer = ref.watch(analyzerProvider);
     final isWindowsDesktop =
         !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
-    final downloads = ref.watch(downloadsProvider);
-    final allCompleted = downloads
-        .where((d) => !d.isPrivate && d.status == DownloadStatus.completed)
-        .toList();
-    final filteredFeed = allCompleted.where((d) {
-      return switch (_feedFilter) {
-        _HomeFeedFilter.all => true,
-        _HomeFeedFilter.videos => d.mediaKind == 'video',
-        _HomeFeedFilter.music => d.mediaKind == 'audio',
-        _HomeFeedFilter.photos => d.mediaKind == 'image',
-      };
-    }).take(12).toList();
 
     if (analyzer.activeVideo != null) {
       _syncDefaults(analyzer.activeVideo!);
@@ -399,119 +352,123 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             (isWindowsDesktop && constraints.maxWidth >= 700);
         final horizontalPad = wide ? 24.0 : 12.0;
 
-        return CustomScrollView(
-          controller: _scrollController,
-          slivers: [
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                horizontalPad,
-                10,
-                horizontalPad,
-                28,
-              ),
-              sliver: SliverList(
-                delegate: SliverChildListDelegate([
-                  if (analyzer.clipboardCandidate != null &&
-                      analyzer.clipboardCandidate!.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Card(
-                        child: ListTile(
-                          dense: true,
-                          leading: Icon(
-                            Icons.content_paste_go_rounded,
-                            color: context.ytColors.accent,
-                          ),
-                          title: const Text(
-                            'Copied link detected — tap to fetch streams',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
+        return RefreshIndicator(
+          onRefresh: () => ref
+              .read(analyzerProvider.notifier)
+              .loadKioskFeed(analyzer.activeKioskId),
+          child: CustomScrollView(
+            controller: _scrollController,
+            physics: const AlwaysScrollableScrollPhysics(),
+            slivers: [
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  horizontalPad,
+                  10,
+                  horizontalPad,
+                  28,
+                ),
+                sliver: SliverList(
+                  delegate: SliverChildListDelegate([
+                    if (analyzer.clipboardCandidate != null &&
+                        analyzer.clipboardCandidate!.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Card(
+                          child: ListTile(
+                            dense: true,
+                            leading: Icon(
+                              Icons.content_paste_go_rounded,
+                              color: context.ytColors.accent,
                             ),
+                            title: const Text(
+                              'Copied link detected — tap to fetch streams',
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            subtitle: Text(
+                              analyzer.clipboardCandidate!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                            trailing: IconButton(
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: () => ref
+                                  .read(analyzerProvider.notifier)
+                                  .dismissClipboardCandidate(),
+                            ),
+                            onTap: () {
+                              _lastVideoUrl = null;
+                              ref
+                                  .read(analyzerProvider.notifier)
+                                  .analyze(analyzer.clipboardCandidate!);
+                            },
                           ),
-                          subtitle: Text(
-                            analyzer.clipboardCandidate!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 11.5),
-                          ),
-                          trailing: IconButton(
-                            icon: const Icon(Icons.close_rounded, size: 18),
-                            onPressed: () => ref
-                                .read(analyzerProvider.notifier)
-                                .dismissClipboardCandidate(),
-                          ),
-                          onTap: () {
-                            _lastVideoUrl = null;
-                            ref
-                                .read(analyzerProvider.notifier)
-                                .analyze(analyzer.clipboardCandidate!);
-                          },
                         ),
                       ),
-                    ),
-                  if (analyzer.errorMessage != null &&
-                      analyzer.errorMessage!.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(12),
-                          child: Row(
-                            children: [
-                              Icon(
-                                Icons.error_outline_rounded,
-                                color: context.ytColors.danger,
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  analyzer.errorMessage!,
-                                  style: TextStyle(
-                                    color: context.ytColors.danger,
-                                    fontSize: 13,
+                    if (analyzer.errorMessage != null &&
+                        analyzer.errorMessage!.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.error_outline_rounded,
+                                  color: context.ytColors.danger,
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    analyzer.errorMessage!,
+                                    style: TextStyle(
+                                      color: context.ytColors.danger,
+                                      fontSize: 13,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  if (!wide &&
-                      analyzer.activeVideo == null &&
-                      analyzer.searchResults.isEmpty)
-                    _buildQuickPasteRow(context),
-                  if (analyzer.isLoading) ...[
-                    const SizedBox(height: 12),
-                    _buildLoadingSkeleton(context, wide: wide),
-                  ] else if (analyzer.searchResults.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    _buildSearchResults(
-                      context,
-                      analyzer,
-                      maxWidth: constraints.maxWidth,
-                    ),
-                  ] else if (analyzer.activeVideo != null) ...[
-                    const SizedBox(height: 6),
-                    _buildYouTubeWatchView(
-                      context,
-                      analyzer.activeVideo!,
-                      maxWidth: constraints.maxWidth,
-                    ),
-                  ] else ...[
-                    _buildKioskAndLibrarySection(
-                      context,
-                      analyzer: analyzer,
-                      filteredFeed: filteredFeed,
-                      totalSavedCount: allCompleted.length,
-                      maxWidth: constraints.maxWidth,
-                    ),
-                  ],
-                ]),
+                    if (!wide &&
+                        analyzer.activeVideo == null &&
+                        analyzer.searchResults.isEmpty)
+                      _buildQuickPasteRow(context),
+                    if (analyzer.isLoading) ...[
+                      const SizedBox(height: 12),
+                      _buildLoadingSkeleton(context, wide: wide),
+                    ] else if (analyzer.searchResults.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      _buildSearchResults(
+                        context,
+                        analyzer,
+                        maxWidth: constraints.maxWidth,
+                      ),
+                    ] else if (analyzer.activeVideo != null) ...[
+                      const SizedBox(height: 6),
+                      _buildYouTubeWatchView(
+                        context,
+                        analyzer.activeVideo!,
+                        maxWidth: constraints.maxWidth,
+                      ),
+                    ] else ...[
+                      _buildHomeExploreSection(
+                        context,
+                        analyzer: analyzer,
+                        maxWidth: constraints.maxWidth,
+                      ),
+                    ],
+                  ]),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
       },
     );
@@ -586,15 +543,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  Widget _buildKioskAndLibrarySection(
+  Widget _buildHomeExploreSection(
     BuildContext context, {
     required AnalyzerState analyzer,
-    required List<DownloadItem> filteredFeed,
-    required int totalSavedCount,
     required double maxWidth,
   }) {
     final c = context.ytColors;
+    final cols = maxWidth >= 1360
+        ? 4
+        : (maxWidth >= 1040 ? 3 : (maxWidth >= 700 ? 2 : 1));
     const kioskChips = [
+      ('home', 'Home'),
       ('trending', 'Trending'),
       ('music', 'Music'),
       ('gaming', 'Gaming'),
@@ -628,69 +587,42 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         const SizedBox(height: 12),
         if (analyzer.isKioskLoading && analyzer.kioskResults.isEmpty)
           _buildLoadingSkeleton(context, wide: maxWidth >= 760)
-        else if (analyzer.kioskResults.isNotEmpty) ...[
+        else if (analyzer.kioskResults.isNotEmpty)
           _buildNewPipeEntryList(
             context,
             entries: analyzer.kioskResults,
             maxWidth: maxWidth,
-          ),
-          const SizedBox(height: 18),
-        ] else if (analyzer.kioskError != null)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    'Offline or feed unavailable — tap Retry to load Trending.',
-                    style: TextStyle(fontSize: 12.5, color: c.muted),
+          )
+        else ...[
+          Row(
+            children: [
+              Icon(Icons.play_circle_filled_rounded, size: 19, color: c.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Ready to Stream & Save',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                    color: c.ink,
                   ),
                 ),
-                TextButton(
-                  onPressed: () => ref
-                      .read(analyzerProvider.notifier)
-                      .loadKioskFeed(analyzer.activeKioskId),
-                  child: const Text('Retry'),
-                ),
-              ],
-            ),
+              ),
+              TextButton.icon(
+                onPressed: () => ref
+                    .read(analyzerProvider.notifier)
+                    .loadKioskFeed(analyzer.activeKioskId),
+                icon: const Icon(Icons.refresh_rounded, size: 17),
+                label: const Text('Load Trending'),
+              ),
+            ],
           ),
-        _buildCategoryChipsBar(context),
-        const SizedBox(height: 12),
-        _buildYouTubeHomeFeed(
-          context,
-          filteredFeed,
-          totalSavedCount: totalSavedCount,
-          maxWidth: maxWidth,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildCategoryChipsBar(BuildContext context) {
-    const items = [
-      (filter: _HomeFeedFilter.all, label: 'All'),
-      (filter: _HomeFeedFilter.videos, label: 'Videos'),
-      (filter: _HomeFeedFilter.music, label: 'Music'),
-      (filter: _HomeFeedFilter.photos, label: 'Photos'),
-    ];
-
-    return SizedBox(
-      height: 36,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        children: [
-          for (int idx = 0; idx < items.length; idx++) ...[
-            if (idx > 0) const SizedBox(width: 8),
-            ChoiceChip(
-              label: Text(items[idx].label),
-              selected: _feedFilter == items[idx].filter,
-              showCheckmark: false,
-              onSelected: (_) => setState(() => _feedFilter = items[idx].filter),
-            ),
-          ],
+          const SizedBox(height: 10),
+          _buildStarterYouTubeCards(context, cols: cols),
         ],
-      ),
+      ],
     );
   }
 
@@ -1303,46 +1235,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ],
               ),
             ),
-            Consumer(
-              builder: (context, ref, _) {
-                final savedList = ref.watch(libraryCollectionsProvider);
-                final isSaved = savedList.any((e) => e.url == video.url);
-                return IconButton(
-                  tooltip: isSaved ? 'Bookmarked' : 'Bookmark Link',
-                  onPressed: () async {
-                    final added = await ref
-                        .read(libraryCollectionsProvider.notifier)
-                        .toggleItem(
-                          url: video.url,
-                          kind: 'playlist',
-                          title: video.title,
-                          uploader: video.uploader,
-                          thumbnailUrl: video.thumbnailUrl,
-                          streamCount: 1,
-                        );
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            added ? 'Saved to Bookmarks' : 'Removed from Bookmarks',
-                          ),
-                        ),
-                      );
-                    }
-                  },
-                  icon: Icon(
-                    isSaved
-                        ? Icons.bookmark_rounded
-                        : Icons.bookmark_border_rounded,
-                    color: isSaved ? c.accent : c.muted,
-                  ),
-                );
-              },
-            ),
             TextButton.icon(
               onPressed: _resetHomeToCleanFeed,
               icon: const Icon(Icons.arrow_back_rounded, size: 17),
-              label: const Text('Feed'),
+              label: const Text('Home'),
             ),
           ],
         ),
@@ -1840,123 +1736,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  /// Complete YouTube Home Feed of saved items (multi-col grid on Desktop, 16:9 YouTube cards on Mobile).
-  Widget _buildYouTubeHomeFeed(
-    BuildContext context,
-    List<DownloadItem> feedItems, {
-    required int totalSavedCount,
-    required double maxWidth,
-  }) {
-    final c = context.ytColors;
-    final cols = maxWidth >= 1360
-        ? 4
-        : (maxWidth >= 1040 ? 3 : (maxWidth >= 700 ? 2 : 1));
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(Icons.play_circle_filled_rounded, size: 19, color: c.accent),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                totalSavedCount > 0
-                    ? 'Your Library Feed'
-                    : 'Ready to Stream & Save',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: c.ink,
-                ),
-              ),
-            ),
-            if (totalSavedCount > 0)
-              TextButton(
-                onPressed: () =>
-                    ref.read(navigationTabProvider.notifier).selectTab(2),
-                child: const Text('See all'),
-              ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        if (feedItems.isEmpty)
-          _buildStarterYouTubeCards(context, cols: cols)
-        else if (_feedFilter == _HomeFeedFilter.music)
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: feedItems.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
-            itemBuilder: (context, index) {
-              final item = feedItems[index];
-              return _CompactAudioFeedTile(
-                item: item,
-                onOpen: () => _openSavedItem(item),
-                onHide: () =>
-                    confirmAndHideDownloadToPrivate(context, ref, item),
-                onShare: () =>
-                    ref.read(downloadsProvider.notifier).shareItem(item),
-                onDelete: () => confirmAndDeleteDownload(context, ref, item),
-              );
-            },
-          )
-        else if (cols > 1)
-          LayoutBuilder(
-            builder: (context, gridConstraints) {
-              const spacing = 16.0;
-              final itemWidth =
-                  (gridConstraints.maxWidth - spacing * (cols - 1)) / cols;
-              return Wrap(
-                spacing: spacing,
-                runSpacing: 20,
-                children: [
-                  for (final item in feedItems)
-                    SizedBox(
-                      width: itemWidth,
-                      child: _YouTubeFeedDownloadCard(
-                        item: item,
-                        onOpen: () => _openSavedItem(item),
-                        onHide: () => confirmAndHideDownloadToPrivate(
-                          context,
-                          ref,
-                          item,
-                        ),
-                        onShare: () =>
-                            ref.read(downloadsProvider.notifier).shareItem(item),
-                        onDelete: () =>
-                            confirmAndDeleteDownload(context, ref, item),
-                      ),
-                    ),
-                ],
-              );
-            },
-          )
-        else
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: feedItems.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 8),
-            itemBuilder: (context, index) {
-              final item = feedItems[index];
-              return _NewPipeDownloadedRow(
-                item: item,
-                onOpen: () => _openSavedItem(item),
-                onHide: () =>
-                    confirmAndHideDownloadToPrivate(context, ref, item),
-                onShare: () =>
-                    ref.read(downloadsProvider.notifier).shareItem(item),
-                onDelete: () => confirmAndDeleteDownload(context, ref, item),
-              );
-            },
-          ),
-      ],
-    );
-  }
-
   Widget _buildStarterYouTubeCards(BuildContext context, {required int cols}) {
     final c = context.ytColors;
     final cards = [
@@ -2138,438 +1917,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _YouTubeFeedDownloadCard extends StatelessWidget {
-  final DownloadItem item;
-  final VoidCallback onOpen;
-  final VoidCallback onHide;
-  final VoidCallback onShare;
-  final VoidCallback onDelete;
-
-  const _YouTubeFeedDownloadCard({
-    required this.item,
-    required this.onOpen,
-    required this.onHide,
-    required this.onShare,
-    required this.onDelete,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.ytColors;
-    final avatarChar = item.uploader.trim().isNotEmpty
-        ? item.uploader.trim()[0].toUpperCase()
-        : 'Y';
-    final kindIcon = item.isImage
-        ? Icons.image_rounded
-        : (item.mediaKind == 'audio'
-            ? Icons.headphones_rounded
-            : Icons.play_arrow_rounded);
-
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: onOpen,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: AspectRatio(
-              aspectRatio: 16 / 9,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Container(
-                    color: c.softSurface,
-                    child: CachedMediaThumb(
-                      item: item,
-                      fallbackBuilder: (_) => _FeedFallbackArtwork(
-                        mediaKind: item.mediaKind,
-                        isImage: item.isImage,
-                        icon: kindIcon,
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    right: 8,
-                    bottom: 8,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 2.5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.84),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                      child: Text(
-                        '${item.qualityLabel} • ${item.format}',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(2, 10, 0, 4),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                CircleAvatar(
-                  radius: 17,
-                  backgroundColor: c.softSurface,
-                  child: item.mediaKind == 'audio'
-                      ? Icon(Icons.music_note_rounded, size: 17, color: c.accent)
-                      : Text(
-                          avatarChar,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w800,
-                            color: c.ink,
-                          ),
-                        ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        item.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: c.ink,
-                          height: 1.28,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        item.totalBytes > 0
-                            ? '${item.uploader} • ${Formatters.bytes(item.totalBytes)}'
-                            : item.uploader,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12, color: c.muted),
-                      ),
-                    ],
-                  ),
-                ),
-                PopupMenuButton<String>(
-                  padding: EdgeInsets.zero,
-                  icon: Icon(Icons.more_vert_rounded, size: 19, color: c.muted),
-                  onSelected: (val) {
-                    if (val == 'open') onOpen();
-                    if (val == 'hide') onHide();
-                    if (val == 'share') onShare();
-                    if (val == 'delete') onDelete();
-                  },
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: 'open', child: Text('Play / Open')),
-                    PopupMenuItem(
-                      value: 'hide',
-                      child: Text('Move to Private Folder'),
-                    ),
-                    PopupMenuItem(value: 'share', child: Text('Share / Reveal')),
-                    PopupMenuItem(value: 'delete', child: Text('Delete')),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _NewPipeDownloadedRow extends StatelessWidget {
-  final DownloadItem item;
-  final VoidCallback onOpen;
-  final VoidCallback onHide;
-  final VoidCallback onShare;
-  final VoidCallback onDelete;
-
-  const _NewPipeDownloadedRow({
-    required this.item,
-    required this.onOpen,
-    required this.onHide,
-    required this.onShare,
-    required this.onDelete,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.ytColors;
-    final kindIcon = item.isImage
-        ? Icons.image_rounded
-        : (item.mediaKind == 'audio'
-            ? Icons.headphones_rounded
-            : Icons.play_arrow_rounded);
-
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
-      onTap: onOpen,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: SizedBox(
-                width: 136,
-                height: 76,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Container(
-                      color: c.softSurface,
-                      child: CachedMediaThumb(
-                        item: item,
-                        fallbackBuilder: (_) => _FeedFallbackArtwork(
-                          mediaKind: item.mediaKind,
-                          isImage: item.isImage,
-                          icon: kindIcon,
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      right: 5,
-                      bottom: 5,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 5,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.84),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          '${item.qualityLabel} • ${item.format}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: c.ink,
-                      height: 1.25,
-                    ),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    item.totalBytes > 0
-                        ? '${item.uploader} • ${Formatters.bytes(item.totalBytes)}'
-                        : item.uploader,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11.5, color: c.muted),
-                  ),
-                ],
-              ),
-            ),
-            PopupMenuButton<String>(
-              padding: EdgeInsets.zero,
-              icon: Icon(Icons.more_vert_rounded, size: 19, color: c.muted),
-              onSelected: (val) {
-                if (val == 'open') onOpen();
-                if (val == 'hide') onHide();
-                if (val == 'share') onShare();
-                if (val == 'delete') onDelete();
-              },
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: 'open', child: Text('Play / Open')),
-                PopupMenuItem(
-                  value: 'hide',
-                  child: Text('Move to Private Folder'),
-                ),
-                PopupMenuItem(value: 'share', child: Text('Share / Reveal')),
-                PopupMenuItem(value: 'delete', child: Text('Delete')),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _CompactAudioFeedTile extends StatelessWidget {
-  final DownloadItem item;
-  final VoidCallback onOpen;
-  final VoidCallback onHide;
-  final VoidCallback onShare;
-  final VoidCallback onDelete;
-
-  const _CompactAudioFeedTile({
-    required this.item,
-    required this.onOpen,
-    required this.onHide,
-    required this.onShare,
-    required this.onDelete,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.ytColors;
-    return Card(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: onOpen,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: SizedBox(
-                  width: 54,
-                  height: 54,
-                  child: CachedMediaThumb(
-                    item: item,
-                    fallbackBuilder: (_) => Container(
-                      color: c.accent.withValues(alpha: 0.14),
-                      child: Icon(Icons.music_note_rounded, color: c.accent),
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      item.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: c.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${item.uploader} • ${item.qualityLabel} • ${item.format}'
-                      '${item.totalBytes > 0 ? ' • ${Formatters.bytes(item.totalBytes)}' : ''}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: c.muted),
-                    ),
-                  ],
-                ),
-              ),
-              IconButton(
-                tooltip: 'Play',
-                onPressed: onOpen,
-                icon: Icon(
-                  Icons.play_circle_filled_rounded,
-                  color: c.accent,
-                  size: 30,
-                ),
-              ),
-              PopupMenuButton<String>(
-                padding: EdgeInsets.zero,
-                icon: Icon(Icons.more_vert_rounded, size: 19, color: c.muted),
-                onSelected: (val) {
-                  if (val == 'open') onOpen();
-                  if (val == 'hide') onHide();
-                  if (val == 'share') onShare();
-                  if (val == 'delete') onDelete();
-                },
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'open', child: Text('Play / Open')),
-                  PopupMenuItem(
-                    value: 'hide',
-                    child: Text('Move to Private Folder'),
-                  ),
-                  PopupMenuItem(value: 'share', child: Text('Share / Reveal')),
-                  PopupMenuItem(value: 'delete', child: Text('Delete')),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _FeedFallbackArtwork extends StatelessWidget {
-  final String mediaKind;
-  final bool isImage;
-  final IconData icon;
-
-  const _FeedFallbackArtwork({
-    required this.mediaKind,
-    required this.isImage,
-    required this.icon,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final c = context.ytColors;
-    final isAudio = mediaKind == 'audio' && !isImage;
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: isAudio
-              ? [
-                  c.heroBackground,
-                  c.accent.withValues(alpha: 0.28),
-                ]
-              : [c.softSurface, c.heroBackground.withValues(alpha: 0.14)],
-        ),
-      ),
-      child: Center(
-        child: Container(
-          width: 56,
-          height: 56,
-          decoration: BoxDecoration(
-            color: isAudio ? c.accent : Colors.black.withValues(alpha: 0.35),
-            shape: BoxShape.circle,
-          ),
-          child: Icon(
-            icon,
-            size: 28,
-            color: Colors.white,
-          ),
         ),
       ),
     );

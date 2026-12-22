@@ -29,8 +29,8 @@ class AnalyzerState {
     this.activePlaylist,
     this.searchResults = const [],
     this.searchQuery,
-    this.activeKioskId = 'trending',
-    this.activeKioskTitle = 'Trending',
+    this.activeKioskId = 'home',
+    this.activeKioskTitle = 'Home',
     this.kioskResults = const [],
     this.isKioskLoading = false,
     this.kioskError,
@@ -122,6 +122,7 @@ class AnalyzerNotifier extends Notifier<AnalyzerState> {
 
   static String kioskLabelFor(String kioskId) {
     return switch (kioskId.toLowerCase()) {
+      'home' => 'Home',
       'gaming' => 'Gaming trends',
       'music' => 'Trending music',
       'movies' => 'Trending movies & shows',
@@ -132,8 +133,9 @@ class AnalyzerNotifier extends Notifier<AnalyzerState> {
   }
 
   Future<void> loadKioskFeed(String kioskId, {bool resetSearchAndVideo = true}) async {
-    final cleanId = kioskId.trim().toLowerCase().isEmpty ? 'trending' : kioskId.trim().toLowerCase();
+    final cleanId = kioskId.trim().toLowerCase().isEmpty ? 'home' : kioskId.trim().toLowerCase();
     final title = kioskLabelFor(cleanId);
+    final fetchId = cleanId == 'home' ? 'trending' : cleanId;
     state = state.copyWith(
       activeKioskId: cleanId,
       activeKioskTitle: title,
@@ -145,14 +147,14 @@ class AnalyzerNotifier extends Notifier<AnalyzerState> {
       clearPlaylist: resetSearchAndVideo,
     );
     try {
-      final result = await NativeBridge.instance.getKioskFeed(cleanId);
+      final result = await NativeBridge.instance.getKioskFeed(fetchId);
       final rawList = (result['results'] as List?) ?? const [];
       final entries = rawList
           .whereType<Map<dynamic, dynamic>>()
           .map(MediaListEntry.fromMap)
           .toList();
       state = state.copyWith(
-        activeKioskTitle: (result['query'] as String?) ?? title,
+        activeKioskTitle: cleanId == 'home' ? 'Home' : ((result['query'] as String?) ?? title),
         kioskResults: entries,
         isKioskLoading: false,
       );

@@ -7,7 +7,6 @@ import '../core/utils/formatters.dart';
 import '../models/media_analysis.dart';
 import '../providers/analyzer_provider.dart';
 import '../providers/downloads_provider.dart';
-import '../providers/library_collections_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/private_vault_provider.dart';
 import '../providers/pro_provider.dart';
@@ -175,53 +174,6 @@ class _PlaylistBatchSheetState extends ConsumerState<PlaylistBatchSheet> {
                         ),
                       ],
                     ),
-                  ),
-                  Consumer(
-                    builder: (context, ref, _) {
-                      final collections = ref.watch(libraryCollectionsProvider);
-                      final saved = collections.any(
-                        (e) => e.url == widget.playlist.url.trim(),
-                      );
-                      final label = widget.playlist.isChannel
-                          ? (saved ? 'Subscribed' : 'Subscribe')
-                          : (saved ? 'Saved' : 'Bookmark');
-                      return IconButton(
-                        tooltip: label,
-                        onPressed: () async {
-                          final added = await ref
-                              .read(libraryCollectionsProvider.notifier)
-                              .toggleItem(
-                                url: widget.playlist.url,
-                                kind: widget.playlist.isChannel
-                                    ? 'channel'
-                                    : 'playlist',
-                                title: widget.playlist.title,
-                                uploader: widget.playlist.uploader,
-                                thumbnailUrl: widget.playlist.thumbnailUrl,
-                                streamCount: widget.playlist.streamCount,
-                              );
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              SnackBar(
-                                content: Text(
-                                  added
-                                      ? (widget.playlist.isChannel
-                                          ? 'Channel added to Subscriptions'
-                                          : 'Playlist added to Bookmarks')
-                                      : 'Removed from Bookmarks',
-                                ),
-                              ),
-                            );
-                          }
-                        },
-                        icon: Icon(
-                          saved
-                              ? Icons.bookmark_rounded
-                              : Icons.bookmark_border_rounded,
-                          color: saved ? c.accent : c.ink,
-                        ),
-                      );
-                    },
                   ),
                   TextButton(
                     onPressed: () {

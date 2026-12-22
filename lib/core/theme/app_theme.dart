@@ -1,6 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 
-/// Semantic YouTube-inspired Light & True Dark palette for YT Flow.
+import '../../models/app_settings.dart';
+
+/// Semantic theme palette for YT Flow supporting BOTH Black & White (Default)
+/// and NewPipe Red styles across Light & Dark modes.
 @immutable
 class YtFlowColors extends ThemeExtension<YtFlowColors> {
   final Color ink;
@@ -11,6 +14,9 @@ class YtFlowColors extends ThemeExtension<YtFlowColors> {
   final Color heroForeground;
   final Color heroBorder;
   final Color accent;
+  final Color accentForeground;
+  final Color headerBg;
+  final Color headerFg;
   final Color success;
   final Color warning;
   final Color danger;
@@ -24,12 +30,49 @@ class YtFlowColors extends ThemeExtension<YtFlowColors> {
     required this.heroForeground,
     required this.heroBorder,
     required this.accent,
+    required this.accentForeground,
+    required this.headerBg,
+    required this.headerFg,
     required this.success,
     required this.warning,
     required this.danger,
   });
 
-  factory YtFlowColors.light() => const YtFlowColors(
+  factory YtFlowColors.blackWhiteLight() => const YtFlowColors(
+        ink: Color(0xFF0F0F0F),
+        muted: Color(0xFF606060),
+        softSurface: Color(0xFFF0F1F3),
+        cardBorder: Color(0xFFE0E2E6),
+        heroBackground: Color(0xFF111111),
+        heroForeground: Color(0xFFFFFFFF),
+        heroBorder: Color(0xFF27272A),
+        accent: Color(0xFF111111),
+        accentForeground: Color(0xFFFFFFFF),
+        headerBg: Color(0xFFFFFFFF),
+        headerFg: Color(0xFF0F0F0F),
+        success: Color(0xFF16A34A),
+        warning: Color(0xFFD97706),
+        danger: Color(0xFFDC2626),
+      );
+
+  factory YtFlowColors.blackWhiteDark() => const YtFlowColors(
+        ink: Color(0xFFF4F4F5),
+        muted: Color(0xFFA1A1AA),
+        softSurface: Color(0xFF232327),
+        cardBorder: Color(0xFF2E2E33),
+        heroBackground: Color(0xFF18181B),
+        heroForeground: Color(0xFFFFFFFF),
+        heroBorder: Color(0xFF2E2E33),
+        accent: Color(0xFFF4F4F5),
+        accentForeground: Color(0xFF0F0F0F),
+        headerBg: Color(0xFF141416),
+        headerFg: Color(0xFFF4F4F5),
+        success: Color(0xFF22C55E),
+        warning: Color(0xFFF59E0B),
+        danger: Color(0xFFEF4444),
+      );
+
+  factory YtFlowColors.newPipeRedLight() => const YtFlowColors(
         ink: Color(0xFF141414),
         muted: Color(0xFF5F6368),
         softSurface: Color(0xFFECEEF1),
@@ -38,12 +81,15 @@ class YtFlowColors extends ThemeExtension<YtFlowColors> {
         heroForeground: Color(0xFFFFFFFF),
         heroBorder: Color(0xFF7D140F),
         accent: Color(0xFFC62828),
+        accentForeground: Color(0xFFFFFFFF),
+        headerBg: Color(0xFF9B1B15),
+        headerFg: Color(0xFFFFFFFF),
         success: Color(0xFF16A34A),
         warning: Color(0xFFD97706),
         danger: Color(0xFFDC2626),
       );
 
-  factory YtFlowColors.dark() => const YtFlowColors(
+  factory YtFlowColors.newPipeRedDark() => const YtFlowColors(
         ink: Color(0xFFF2F2F2),
         muted: Color(0xFFAAAAAA),
         softSurface: Color(0xFF2B2B2B),
@@ -52,10 +98,16 @@ class YtFlowColors extends ThemeExtension<YtFlowColors> {
         heroForeground: Color(0xFFFFFFFF),
         heroBorder: Color(0xFF72140E),
         accent: Color(0xFFE53935),
+        accentForeground: Color(0xFFFFFFFF),
+        headerBg: Color(0xFF8F1B14),
+        headerFg: Color(0xFFFFFFFF),
         success: Color(0xFF22C55E),
         warning: Color(0xFFF59E0B),
         danger: Color(0xFFEF4444),
       );
+
+  factory YtFlowColors.light() => YtFlowColors.blackWhiteLight();
+  factory YtFlowColors.dark() => YtFlowColors.blackWhiteDark();
 
   @override
   YtFlowColors copyWith({
@@ -67,6 +119,9 @@ class YtFlowColors extends ThemeExtension<YtFlowColors> {
     Color? heroForeground,
     Color? heroBorder,
     Color? accent,
+    Color? accentForeground,
+    Color? headerBg,
+    Color? headerFg,
     Color? success,
     Color? warning,
     Color? danger,
@@ -80,6 +135,9 @@ class YtFlowColors extends ThemeExtension<YtFlowColors> {
       heroForeground: heroForeground ?? this.heroForeground,
       heroBorder: heroBorder ?? this.heroBorder,
       accent: accent ?? this.accent,
+      accentForeground: accentForeground ?? this.accentForeground,
+      headerBg: headerBg ?? this.headerBg,
+      headerFg: headerFg ?? this.headerFg,
       success: success ?? this.success,
       warning: warning ?? this.warning,
       danger: danger ?? this.danger,
@@ -98,6 +156,10 @@ class YtFlowColors extends ThemeExtension<YtFlowColors> {
       heroForeground: Color.lerp(heroForeground, other.heroForeground, t)!,
       heroBorder: Color.lerp(heroBorder, other.heroBorder, t)!,
       accent: Color.lerp(accent, other.accent, t)!,
+      accentForeground:
+          Color.lerp(accentForeground, other.accentForeground, t)!,
+      headerBg: Color.lerp(headerBg, other.headerBg, t)!,
+      headerFg: Color.lerp(headerFg, other.headerFg, t)!,
       success: Color.lerp(success, other.success, t)!,
       warning: Color.lerp(warning, other.warning, t)!,
       danger: Color.lerp(danger, other.danger, t)!,
@@ -109,20 +171,24 @@ extension YtFlowThemeX on BuildContext {
   YtFlowColors get ytColors => Theme.of(this).extension<YtFlowColors>()!;
 }
 
-/// NewPipe-inspired Crimson Light and Matte Dark Material 3 themes for YT Flow.
+/// Adaptive Light and Dark Material 3 themes supporting Black & White (Default)
+/// and NewPipe Red styles.
 class AppTheme {
   AppTheme._();
 
-  static const Color newPipeRedLight = Color(0xFF9B1B15);
-  static const Color newPipeRedDark = Color(0xFF8F1B14);
-
-  static ThemeData light({String? fontFamily = 'Inter'}) {
-    final ext = YtFlowColors.light();
+  static ThemeData light({
+    AppThemeStyle style = AppThemeStyle.blackWhite,
+    String? fontFamily = 'Inter',
+  }) {
+    final isRed = style == AppThemeStyle.newPipeRed;
+    final ext = isRed
+        ? YtFlowColors.newPipeRedLight()
+        : YtFlowColors.blackWhiteLight();
     final scheme = ColorScheme.light(
-      primary: newPipeRedLight,
-      onPrimary: Colors.white,
+      primary: ext.accent,
+      onPrimary: ext.accentForeground,
       secondary: ext.accent,
-      onSecondary: Colors.white,
+      onSecondary: ext.accentForeground,
       surface: Colors.white,
       onSurface: ext.ink,
       error: ext.danger,
@@ -131,24 +197,30 @@ class AppTheme {
     );
     return _buildTheme(
       brightness: Brightness.light,
+      style: style,
       scheme: scheme,
       ext: ext,
       fontFamily: fontFamily,
-      scaffoldBg: const Color(0xFFFAFAFA),
+      scaffoldBg: isRed ? const Color(0xFFFAFAFA) : const Color(0xFFF8F9FA),
       cardBg: Colors.white,
-      appBarBg: newPipeRedLight,
       navBg: Colors.white,
     );
   }
 
-  static ThemeData dark({String? fontFamily = 'Inter'}) {
-    final ext = YtFlowColors.dark();
+  static ThemeData dark({
+    AppThemeStyle style = AppThemeStyle.blackWhite,
+    String? fontFamily = 'Inter',
+  }) {
+    final isRed = style == AppThemeStyle.newPipeRed;
+    final ext = isRed
+        ? YtFlowColors.newPipeRedDark()
+        : YtFlowColors.blackWhiteDark();
     final scheme = ColorScheme.dark(
-      primary: newPipeRedDark,
-      onPrimary: Colors.white,
+      primary: ext.accent,
+      onPrimary: ext.accentForeground,
       secondary: ext.accent,
-      onSecondary: Colors.white,
-      surface: const Color(0xFF242424),
+      onSecondary: ext.accentForeground,
+      surface: isRed ? const Color(0xFF242424) : const Color(0xFF161619),
       onSurface: ext.ink,
       error: ext.danger,
       onError: Colors.white,
@@ -156,27 +228,29 @@ class AppTheme {
     );
     return _buildTheme(
       brightness: Brightness.dark,
+      style: style,
       scheme: scheme,
       ext: ext,
       fontFamily: fontFamily,
-      scaffoldBg: const Color(0xFF1D1D1D),
-      cardBg: const Color(0xFF252525),
-      appBarBg: newPipeRedDark,
-      navBg: const Color(0xFF1D1D1D),
+      scaffoldBg: isRed ? const Color(0xFF1D1D1D) : const Color(0xFF0E0E10),
+      cardBg: isRed ? const Color(0xFF252525) : const Color(0xFF17171A),
+      navBg: isRed ? const Color(0xFF1D1D1D) : const Color(0xFF121215),
     );
   }
 
   static ThemeData _buildTheme({
     required Brightness brightness,
+    required AppThemeStyle style,
     required ColorScheme scheme,
     required YtFlowColors ext,
     required String? fontFamily,
     required Color scaffoldBg,
     required Color cardBg,
-    required Color appBarBg,
     required Color navBg,
   }) {
     final isDark = brightness == Brightness.dark;
+    final isBwLight = !isDark && style == AppThemeStyle.blackWhite;
+
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
@@ -185,10 +259,10 @@ class AppTheme {
       scaffoldBackgroundColor: scaffoldBg,
       extensions: [ext],
       appBarTheme: AppBarTheme(
-        backgroundColor: appBarBg,
-        foregroundColor: Colors.white,
-        iconTheme: const IconThemeData(color: Colors.white),
-        actionsIconTheme: const IconThemeData(color: Colors.white),
+        backgroundColor: ext.headerBg,
+        foregroundColor: ext.headerFg,
+        iconTheme: IconThemeData(color: ext.headerFg),
+        actionsIconTheme: IconThemeData(color: ext.headerFg),
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
@@ -196,18 +270,18 @@ class AppTheme {
           fontFamily: fontFamily,
           fontSize: 19,
           fontWeight: FontWeight.w700,
-          color: Colors.white,
+          color: ext.headerFg,
           letterSpacing: -0.2,
         ),
       ),
-      tabBarTheme: const TabBarThemeData(
-        labelColor: Colors.white,
-        unselectedLabelColor: Color(0xB3FFFFFF),
-        indicatorColor: Colors.white,
-        dividerColor: Colors.transparent,
+      tabBarTheme: TabBarThemeData(
+        labelColor: ext.headerFg,
+        unselectedLabelColor: ext.headerFg.withValues(alpha: 0.62),
+        indicatorColor: isBwLight ? ext.ink : Colors.white,
+        dividerColor: isBwLight ? ext.cardBorder : Colors.transparent,
       ),
       drawerTheme: DrawerThemeData(
-        backgroundColor: isDark ? const Color(0xFF212121) : Colors.white,
+        backgroundColor: isDark ? const Color(0xFF18181B) : Colors.white,
       ),
       cardTheme: CardThemeData(
         color: cardBg,
@@ -226,7 +300,7 @@ class AppTheme {
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: ext.accent,
-          foregroundColor: Colors.white,
+          foregroundColor: ext.accentForeground,
           minimumSize: const Size(0, 46),
           padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
           shape: RoundedRectangleBorder(
@@ -263,7 +337,7 @@ class AppTheme {
         backgroundColor: ext.softSurface,
         selectedColor: ext.accent,
         disabledColor: ext.softSurface.withValues(alpha: 0.45),
-        checkmarkColor: Colors.white,
+        checkmarkColor: ext.accentForeground,
         side: const BorderSide(color: Colors.transparent, width: 0),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -277,7 +351,7 @@ class AppTheme {
           fontFamily: fontFamily,
           fontSize: 13,
           fontWeight: FontWeight.w700,
-          color: Colors.white,
+          color: ext.accentForeground,
         ),
       ),
       segmentedButtonTheme: SegmentedButtonThemeData(
@@ -290,7 +364,7 @@ class AppTheme {
           }),
           foregroundColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.selected)) {
-              return Colors.white;
+              return ext.accentForeground;
             }
             return ext.muted;
           }),
@@ -327,37 +401,12 @@ class AppTheme {
           borderSide: BorderSide(color: ext.accent, width: 1.5),
         ),
       ),
-      navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: navBg,
-        surfaceTintColor: Colors.transparent,
-        elevation: 0,
-        height: 66,
-        indicatorColor: isDark
-            ? Colors.white.withValues(alpha: 0.14)
-            : ext.accent.withValues(alpha: 0.10),
-        iconTheme: WidgetStateProperty.resolveWith((states) {
-          final selected = states.contains(WidgetState.selected);
-          return IconThemeData(
-            color: selected ? (isDark ? Colors.white : ext.accent) : ext.muted,
-            size: 23,
-          );
-        }),
-        labelTextStyle: WidgetStateProperty.resolveWith((states) {
-          final selected = states.contains(WidgetState.selected);
-          return TextStyle(
-            fontFamily: fontFamily,
-            fontSize: 11.5,
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            color: selected ? ext.ink : ext.muted,
-          );
-        }),
-      ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: isDark ? Colors.white : const Color(0xFF1D1D1D),
+        backgroundColor: isDark ? Colors.white : const Color(0xFF141414),
         contentTextStyle: TextStyle(
           fontFamily: fontFamily,
-          color: isDark ? const Color(0xFF1D1D1D) : Colors.white,
+          color: isDark ? const Color(0xFF141414) : Colors.white,
           fontSize: 14,
           fontWeight: FontWeight.w500,
         ),
