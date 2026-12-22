@@ -354,55 +354,39 @@ object ExtractorService {
     fun getKioskFeed(kioskIdRaw: String): Map<String, Any?> {
         ensureInitialized()
         val id = kioskIdRaw.trim().lowercase().ifBlank { "trending" }
-        val (displayTitle, candidateKioskIds, fallbackQuery) = when (id) {
-            "gaming" -> Triple("Gaming trends", listOf("trending_gaming", "Gaming", "Trending"), "Gaming trending 2026")
-            "music" -> Triple("Trending music", listOf("trending_music", "Music", "Trending"), "Trending music hits")
-            "movies" -> Triple("Trending movies & shows", listOf("trending_movies_and_shows", "Movies", "Trending"), "Official movie trailer 2026")
-            "podcasts" -> Triple("Trending podcasts", listOf("trending_podcasts_episodes", "Podcasts", "Trending"), "Popular podcasts episode")
-            "live" -> Triple("Live", listOf("live", "Live"), "Live stream today")
-            else -> Triple("Trending", listOf("Trending", "default"), "Trending videos")
+        val (displayTitle, fallbackQuery) = when (id) {
+            "gaming" -> "Gaming trends" to "Gaming trending 2026"
+            "music" -> "Trending music" to "Trending music hits"
+            "movies" -> "Trending movies & shows" to "Official movie trailer 2026"
+            "podcasts" -> "Trending podcasts" to "Popular podcasts episode"
+            "live" -> "Live" to "Live stream today"
+            else -> "Trending" to "Trending videos"
         }
 
-        val items = runCatching {
-            val kioskList = ServiceList.YouTube.kioskList
-            val available = kioskList.availableKioskIds
-            val matchedId = candidateKioskIds.firstOrNull { cand ->
-                available.any { it.equals(cand, ignoreCase = true) }
-            }
-            val ext = if (matchedId != null && id != "trending" && !matchedId.equals("Trending", true)) {
-                kioskList.getExtractorById(matchedId, null)
-            } else if (id == "trending") {
-                kioskList.defaultKioskExtractor
-            } else if (matchedId != null) {
-                kioskList.getExtractorById(matchedId, null)
-            } else {
-                null
-            }
-            if (ext != null) {
+        if (id == "trending") {
+            val items = runCatching {
+                val ext = ServiceList.YouTube.kioskList.defaultKioskExtractor
                 ext.fetchPage()
-                val allowLive = id == "live"
                 ext.initialPage.items
                     .filterIsInstance<StreamInfoItem>()
                     .filter {
-                        allowLive ||
-                            (it.streamType != StreamType.LIVE_STREAM &&
-                                it.streamType != StreamType.AUDIO_LIVE_STREAM)
+                        it.streamType != StreamType.LIVE_STREAM &&
+                            it.streamType != StreamType.AUDIO_LIVE_STREAM
                     }
                     .take(24)
                     .map { mapStreamInfoItem(it) }
-            } else {
-                emptyList()
-            }
-        }.getOrDefault(emptyList())
+            }.getOrDefault(emptyList())
 
-        if (items.isNotEmpty()) {
-            return mapOf(
-                "kind" to "search",
-                "kioskId" to id,
-                "query" to displayTitle,
-                "results" to items,
-            )
+            if (items.isNotEmpty()) {
+                return mapOf(
+                    "kind" to "search",
+                    "kioskId" to id,
+                    "query" to displayTitle,
+                    "results" to items,
+                )
+            }
         }
+
         val searched = searchYouTube(fallbackQuery).toMutableMap()
         searched["kioskId"] = id
         searched["query"] = displayTitle
