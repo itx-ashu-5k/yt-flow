@@ -508,6 +508,7 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
             ),
           ),
         ),
+        ),
 
         if (shouldShowHistory) ...[
           const SizedBox(height: 8),
