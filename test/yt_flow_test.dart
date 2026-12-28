@@ -1832,6 +1832,9 @@ void main() {
       await tester.tap(find.byIcon(Icons.search_rounded).first);
       await tester.pumpAndSettle();
       expect(find.byType(NewPipeSearchScreen), findsOneWidget);
+      // B&W Light default AppBar uses visible dark headerFg instead of white-on-white text
+      final searchField = tester.widget<TextField>(find.byType(TextField));
+      expect(searchField.style?.color, isNot(const Color(0xFFFFFFFF)));
       expect(find.text('lofi chill beats'), findsOneWidget);
       expect(find.byIcon(Icons.north_west_rounded), findsNWidgets(2));
 
@@ -1839,14 +1842,18 @@ void main() {
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
 
-      // 2. Desktop wide window (1280x800): Persistent Left Sidebar Rail renders
+      // 2. Desktop wide window (1280x800): Persistent Left Sidebar Rail renders all categories & compact top bar
       tester.view.physicalSize = const Size(1280, 800);
       await tester.pumpAndSettle();
       expect(find.text('Home'), findsAtLeastNWidgets(1));
       expect(find.text('Downloads'), findsOneWidget);
       expect(find.text('History & Files'), findsOneWidget);
+      expect(find.text('Trending movies'), findsOneWidget);
+      expect(find.text('Live'), findsOneWidget);
       expect(find.text('Private Folder'), findsOneWidget);
       expect(find.text('Settings'), findsOneWidget);
+      // Unfocused compactDesktopBar must not expand inline search history inside the top bar
+      expect(find.text('Search History'), findsNothing);
     });
 
     testWidgets('Double-tapping Home tab clears search results and returns to clean Home feed', (tester) async {
@@ -2087,6 +2094,81 @@ void main() {
       final redTheme = AppTheme.dark(style: AppThemeStyle.newPipeRed);
       expect(lightTheme.extension<YtFlowColors>()!.headerBg, bwLight.headerBg);
       expect(redTheme.extension<YtFlowColors>()!.accent, redDark.accent);
+    });
+
+    test('resolveOnlinePlayableUrl selects combined progressive video or HTTPS audio stream cleanly', () {
+      const vid = AnalyzedVideo(
+        id: 'abc123',
+        title: 'Stream Demo',
+        url: 'https://youtu.be/abc123',
+        uploader: 'YT Flow',
+        durationSeconds: 180,
+        thumbnailUrl: '',
+        viewCount: 1000,
+        videoOptions: [
+          VideoStreamOption(
+            resolution: 1080,
+            qualityLabel: '1080p',
+            format: 'MP4',
+            codec: 'avc1',
+            fps: 60,
+            bitrateBps: 4000000,
+            estimatedBytes: 90000000,
+            isEstimatedSize: false,
+            needsMuxing: true,
+            videoUrl: 'https://example.com/1080_video_only.mp4',
+            audioUrl: 'https://example.com/audio.m4a',
+            videoItag: 137,
+            audioItag: 140,
+          ),
+          VideoStreamOption(
+            resolution: 720,
+            qualityLabel: '720p',
+            format: 'MP4',
+            codec: 'avc1',
+            fps: 30,
+            bitrateBps: 1800000,
+            estimatedBytes: 40000000,
+            isEstimatedSize: false,
+            needsMuxing: false,
+            videoUrl: 'https://example.com/720_progressive.mp4',
+            audioUrl: '',
+            videoItag: 22,
+            audioItag: -1,
+          ),
+        ],
+        audioOptions: [
+          AudioStreamOption(
+            format: 'M4A',
+            bitrateKbps: 128,
+            qualityLabel: '128 kbps',
+            codec: 'aac',
+            estimatedBytes: 3000000,
+            isEstimatedSize: false,
+            needsTranscode: false,
+            audioUrl: 'https://example.com/audio.m4a',
+            audioItag: 140,
+            sourceMime: 'audio/mp4',
+          ),
+        ],
+      );
+
+      expect(
+        MediaPlayerNotifier.resolveOnlinePlayableUrl(
+          vid,
+          audioOnly: false,
+          preferredVideo: vid.videoOptions.first,
+        ),
+        'https://example.com/720_progressive.mp4',
+      );
+      expect(
+        MediaPlayerNotifier.resolveOnlinePlayableUrl(
+          vid,
+          audioOnly: true,
+          preferredAudio: vid.audioOptions.first,
+        ),
+        'https://example.com/audio.m4a',
+      );
     });
   });
 }

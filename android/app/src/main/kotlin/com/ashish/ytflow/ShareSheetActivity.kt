@@ -1118,7 +1118,7 @@ class ShareSheetActivity : Activity() {
                     "${cur["format"]} • ${cur["qualityLabel"]}$trackSuffix • ${formatBytes(bytes, est)}"
                 }
                 downloadBtn.text = if (trackLocked) {
-                    "Unlock Pro (${activeTrack?.get("label")})"
+                    "Unlock Pro (${activeTrack["label"]})"
                 } else {
                     "Download ${cur["format"]} (${cur["qualityLabel"]})$trackSuffix"
                 }

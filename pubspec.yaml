@@ -1,7 +1,7 @@
 name: yt_flow
 description: "YT Flow - Lightweight Video, Reels, Photo & Audio Downloader built with Flutter."
 publish_to: 'none'
-version: 1.11.1+5036
+version: 1.11.2+5037
 
 environment:
   sdk: ^3.13.0

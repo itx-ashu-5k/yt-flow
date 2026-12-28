@@ -67,12 +67,15 @@ class WinMediaPlayer {
     _videoHeight = 0;
     _isPlaying = false;
 
-    if (uri.isEmpty || !File(uri).existsSync()) {
+    final isRemote = uri.startsWith('https://') || uri.startsWith('http://');
+    if (uri.isEmpty || (!isRemote && !File(uri).existsSync())) {
       _emitError('Media file does not exist on disk.');
       return {'ok': false};
     }
 
-    await _probeMetadata(uri);
+    if (!isRemote) {
+      await _probeMetadata(uri);
+    }
 
     _emitState(type: 'prepared');
     await _startProcessAt(_positionMs);
@@ -167,7 +170,12 @@ class WinMediaPlayer {
   }
 
   Future<Uint8List?> getArtwork(String uri) async {
-    if (uri.isEmpty || !File(uri).existsSync()) return null;
+    if (uri.isEmpty ||
+        uri.startsWith('http://') ||
+        uri.startsWith('https://') ||
+        !File(uri).existsSync()) {
+      return null;
+    }
     try {
       final ffmpeg = WinStorage.findBundledExecutable('ffmpeg.exe') ?? 'ffmpeg.exe';
       final proc = await Process.start(ffmpeg, [
@@ -229,14 +237,19 @@ class WinMediaPlayer {
     final volStr = _volume.toStringAsFixed(2);
     final speedStr = _speed.toStringAsFixed(2);
 
+    final isRemote =
+        _currentUri.startsWith('https://') || _currentUri.startsWith('http://');
     final args = <String>[
       '-autoexit',
       '-loglevel',
       'error',
+      if (isRemote) ...[
+        '-user_agent',
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0',
+      ],
       if (!_isVideo) '-nodisp',
       if (_isVideo) ...['-window_title', 'YT Flow Player - $_title'],
-      '-ss',
-      posSec,
+      if (startMs > 0) ...['-ss', posSec],
       if (_isVideo && (_speed - 1.0).abs() > 0.01) ...[
         '-vf',
         'setpts=PTS/$speedStr',

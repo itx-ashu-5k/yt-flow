@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/utils/formatters.dart';
 import '../models/download_item.dart';
+import '../models/media_analysis.dart';
 import '../services/native_bridge.dart';
 
 enum PlayerDisplayMode { closed, mini, expanded, fullscreen }
@@ -365,10 +366,120 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
       return false;
     }
 
-    if (!isVideoItem) {
+    if (!isVideoItem && !item.savedUri.startsWith('http')) {
       unawaited(_loadAudioArtwork(item.savedUri, gen));
     }
     return true;
+  }
+
+  /// Resolves the best directly playable progressive HTTPS stream URL for
+  /// watching or listening before downloading.
+  static String resolveOnlinePlayableUrl(
+    AnalyzedVideo video, {
+    bool audioOnly = false,
+    VideoStreamOption? preferredVideo,
+    AudioStreamOption? preferredAudio,
+    AudioTrackOption? audioTrack,
+  }) {
+    if (audioOnly) {
+      if (audioTrack != null && audioTrack.isOriginal) {
+        final trackUrl = audioTrack.audioUrlForContainer(
+          preferredAudio?.format ?? 'M4A',
+        );
+        if (trackUrl.startsWith('https://')) return trackUrl;
+      }
+      if (preferredAudio != null &&
+          preferredAudio.audioUrl.startsWith('https://')) {
+        return preferredAudio.audioUrl;
+      }
+      for (final a in video.audioOptions) {
+        if (a.audioUrl.startsWith('https://')) return a.audioUrl;
+      }
+      return '';
+    }
+
+    if (preferredVideo != null &&
+        !preferredVideo.needsMuxing &&
+        preferredVideo.videoUrl.startsWith('https://')) {
+      return preferredVideo.videoUrl;
+    }
+    for (final v in video.videoOptions) {
+      if (!v.needsMuxing &&
+          v.format.toUpperCase() == 'MP4' &&
+          v.videoUrl.startsWith('https://')) {
+        return v.videoUrl;
+      }
+    }
+    for (final v in video.videoOptions) {
+      if (!v.needsMuxing && v.videoUrl.startsWith('https://')) {
+        return v.videoUrl;
+      }
+    }
+    if (preferredVideo != null &&
+        preferredVideo.videoUrl.startsWith('https://')) {
+      return preferredVideo.videoUrl;
+    }
+    for (final v in video.videoOptions) {
+      if (v.videoUrl.startsWith('https://')) return v.videoUrl;
+    }
+    return '';
+  }
+
+  /// Streams an extracted [AnalyzedVideo] online directly in YT Flow's built-in
+  /// player without saving or polluting local downloads.
+  Future<bool> openOnlineStream(
+    AnalyzedVideo video, {
+    bool audioOnly = false,
+    VideoStreamOption? preferredVideo,
+    AudioStreamOption? preferredAudio,
+    AudioTrackOption? audioTrack,
+  }) async {
+    final streamUrl = resolveOnlinePlayableUrl(
+      video,
+      audioOnly: audioOnly,
+      preferredVideo: preferredVideo,
+      preferredAudio: preferredAudio,
+      audioTrack: audioTrack,
+    );
+    if (streamUrl.isEmpty) return false;
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final item = DownloadItem(
+      id: 'stream_${video.id}_$nowMs',
+      title: video.title,
+      uploader: video.uploader,
+      pageUrl: video.url,
+      thumbnailUrl: video.thumbnailUrl,
+      mediaKind: audioOnly ? 'audio' : 'video',
+      format: audioOnly
+          ? (preferredAudio?.format ?? 'M4A')
+          : (preferredVideo?.format ?? 'MP4'),
+      qualityLabel: audioOnly
+          ? (preferredAudio?.qualityLabel ?? 'Stream')
+          : 'Online Stream',
+      resolution: audioOnly ? 0 : (preferredVideo?.resolution ?? 720),
+      bitrateKbps: audioOnly ? (preferredAudio?.bitrateKbps ?? 128) : 0,
+      videoUrl: audioOnly ? '' : streamUrl,
+      audioUrl: audioOnly ? streamUrl : '',
+      needsMuxing: false,
+      needsTranscode: false,
+      videoItag: -1,
+      audioItag: -1,
+      status: DownloadStatus.completed,
+      progress: 1.0,
+      downloadedBytes: 0,
+      totalBytes: 0,
+      speedBps: 0,
+      phaseText: 'Streaming',
+      savedUri: streamUrl,
+      displayPath: 'Online Stream',
+      mimeType: audioOnly ? 'audio/mp4' : 'video/mp4',
+      errorMessage: '',
+      createdAtMs: nowMs,
+      updatedAtMs: nowMs,
+      isPrivate: false,
+    );
+    return openItem(item, [item]);
   }
 
   Future<void> _loadAudioArtwork(String uri, int gen) async {

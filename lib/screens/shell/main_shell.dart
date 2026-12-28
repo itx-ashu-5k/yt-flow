@@ -816,10 +816,24 @@ class _DesktopSidebarRail extends StatelessWidget {
             ),
             _railButton(
               context,
+              icon: Icons.movie_rounded,
+              label: 'Trending movies',
+              selected: selectedIndex == 0 && activeKioskId == 'movies',
+              onTap: () => onSelectKiosk('movies'),
+            ),
+            _railButton(
+              context,
               icon: Icons.podcasts_rounded,
               label: 'Podcasts',
               selected: selectedIndex == 0 && activeKioskId == 'podcasts',
               onTap: () => onSelectKiosk('podcasts'),
+            ),
+            _railButton(
+              context,
+              icon: Icons.live_tv_rounded,
+              label: 'Live',
+              selected: selectedIndex == 0 && activeKioskId == 'live',
+              onTap: () => onSelectKiosk('live'),
             ),
           ],
           const Divider(height: 16),
@@ -829,6 +843,13 @@ class _DesktopSidebarRail extends StatelessWidget {
             label: 'Private Folder',
             selected: false,
             onTap: onOpenPrivateFolder,
+          ),
+          _railButton(
+            context,
+            icon: isPro ? Icons.verified_rounded : Icons.workspace_premium_rounded,
+            label: isPro ? 'Pro Active' : 'YT Flow Pro',
+            selected: false,
+            onTap: onOpenPro,
           ),
           _railButton(
             context,

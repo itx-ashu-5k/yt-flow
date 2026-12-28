@@ -3,8 +3,8 @@ class AppConstants {
   AppConstants._();
 
   static const String appName = 'YT Flow';
-  static const String appVersion = '1.11.1';
-  static const int appBuildNumber = 5036;
+  static const String appVersion = '1.11.2';
+  static const int appBuildNumber = 5037;
   static const String developerName = 'Ashish';
   static const String landingPageUrl = 'https://itx-ashu-5k.github.io/yt-flow/';
   static const String developerWebsite = 'https://itx-ashu-5k.github.io/CV/';

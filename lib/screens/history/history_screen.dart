@@ -471,12 +471,12 @@ class _FilesSummaryBanner extends StatelessWidget {
               width: 44,
               height: 44,
               decoration: BoxDecoration(
-                color: c.accent.withValues(alpha: 0.18),
+                color: c.heroForeground.withValues(alpha: 0.14),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Icon(
                 Icons.folder_copy_rounded,
-                color: c.accent,
+                color: c.heroForeground,
               ),
             ),
             const SizedBox(width: 14),

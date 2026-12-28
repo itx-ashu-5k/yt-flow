@@ -515,6 +515,7 @@ object ExtractorService {
         )
     }
 
+    @Suppress("DEPRECATION")
     private fun toNormalizedBundle(info: StreamInfo): NormalizedMediaBundle {
         val durationSec = info.duration.coerceAtLeast(0L)
         val thumbnailUrl = pickThumbnailUrl(info.thumbnails)

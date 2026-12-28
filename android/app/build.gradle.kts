@@ -81,6 +81,20 @@ android {
             )
         }
     }
+
+    packaging {
+        resources {
+            excludes += listOf(
+                "google/protobuf/*.proto",
+                "META-INF/androidx/**/LICENSE.txt",
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "org/mozilla/javascript/resources/Messages_fr.properties",
+                "org/mozilla/javascript/resources/Messages_zh_CN.properties",
+                "DebugProbesKt.bin",
+            )
+        }
+    }
 }
 
 kotlin {

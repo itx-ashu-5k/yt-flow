@@ -77,20 +77,23 @@ class _NewPipeSearchScreenState extends ConsumerState<NewPipeSearchScreen> {
           controller: _controller,
           focusNode: _focusNode,
           textInputAction: TextInputAction.search,
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: c.headerFg,
             fontSize: 16.5,
             fontWeight: FontWeight.w500,
           ),
-          cursorColor: Colors.white,
-          decoration: const InputDecoration(
+          cursorColor: c.headerFg,
+          decoration: InputDecoration(
             hintText: 'Search YouTube or paste link...',
-            hintStyle: TextStyle(color: Color(0xB3FFFFFF), fontSize: 16),
+            hintStyle: TextStyle(
+              color: c.headerFg.withValues(alpha: 0.62),
+              fontSize: 16,
+            ),
             filled: false,
             border: InputBorder.none,
             enabledBorder: InputBorder.none,
             focusedBorder: InputBorder.none,
-            contentPadding: EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+            contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
           ),
           onChanged: (_) => setState(() {}),
           onSubmitted: _submit,

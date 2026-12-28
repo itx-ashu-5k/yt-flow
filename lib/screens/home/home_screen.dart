@@ -9,6 +9,7 @@ import '../../core/utils/formatters.dart';
 import '../../models/media_analysis.dart';
 import '../../providers/analyzer_provider.dart';
 import '../../providers/downloads_provider.dart';
+import '../../providers/media_player_provider.dart';
 import '../../providers/navigation_provider.dart';
 import '../../providers/private_vault_provider.dart';
 import '../../providers/pro_provider.dart';
@@ -318,6 +319,29 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         context,
         title: video.title,
         isPrivate: isPrivate,
+      );
+    }
+  }
+
+  Future<void> _watchOnline(
+    AnalyzedVideo video, {
+    required bool audioOnly,
+    VideoStreamOption? preferredVideo,
+    AudioStreamOption? preferredAudio,
+    AudioTrackOption? audioTrack,
+  }) async {
+    final ok = await ref.read(mediaPlayerProvider.notifier).openOnlineStream(
+          video,
+          audioOnly: audioOnly,
+          preferredVideo: preferredVideo,
+          preferredAudio: preferredAudio,
+          audioTrack: audioTrack,
+        );
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No direct stream available for online playback.'),
+        ),
       );
     }
   }
@@ -1104,6 +1128,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final selectedAudioOpt = _currentAudioOption(video);
     final selectedTrack =
         video.audioTracks.length > 1 ? _currentAudioTrack(video) : null;
+    final canWatchOnline = !isPhotoOrCarousel &&
+        MediaPlayerNotifier.resolveOnlinePlayableUrl(
+          video,
+          audioOnly: _selectedKind == 'audio',
+          preferredVideo: selectedVideoOpt,
+          preferredAudio: selectedAudioOpt,
+          audioTrack: selectedTrack,
+        ).isNotEmpty;
+    final canPlayVideoStage = !isPhotoOrCarousel &&
+        MediaPlayerNotifier.resolveOnlinePlayableUrl(
+          video,
+          audioOnly: false,
+          preferredVideo: selectedVideoOpt,
+        ).isNotEmpty;
     final trackSuffix = (selectedTrack != null && !selectedTrack.isOriginal)
         ? ' • ${selectedTrack.label}'
         : '';
@@ -1134,6 +1172,51 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                   ),
                 ),
+                if (canPlayVideoStage)
+                  Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: () => _watchOnline(
+                        video,
+                        audioOnly: false,
+                        preferredVideo: selectedVideoOpt,
+                      ),
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.72),
+                            borderRadius: BorderRadius.circular(32),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.35),
+                            ),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.play_arrow_rounded,
+                                color: Colors.white,
+                                size: 22,
+                              ),
+                              SizedBox(width: 6),
+                              Text(
+                                'Watch Online',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 Positioned(
                   left: 10,
                   bottom: 10,
@@ -1488,22 +1571,49 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 onChanged: (v) => setState(() => _saveToPrivateFolder = v),
                 margin: const EdgeInsets.only(bottom: 12),
               ),
-              FilledButton.icon(
-                onPressed: (_selectedKind == 'video'
-                        ? selectedVideoOpt == null
-                        : selectedAudioOpt == null)
-                    ? null
-                    : () => _startDownload(video),
-                icon: const Icon(Icons.download_rounded, size: 19),
-                label: Text(
-                  _selectedKind == 'video'
-                      ? (selectedVideoOpt == null
-                          ? 'Unavailable'
-                          : 'Download ${selectedVideoOpt.qualityLabel} (${selectedVideoOpt.format})$trackSuffix')
-                      : (selectedAudioOpt == null
-                          ? 'Unavailable'
-                          : 'Download ${selectedAudioOpt.format} (${selectedAudioOpt.qualityLabel})$trackSuffix'),
-                ),
+              Row(
+                children: [
+                  if (canWatchOnline) ...[
+                    OutlinedButton.icon(
+                      onPressed: () => _watchOnline(
+                        video,
+                        audioOnly: _selectedKind == 'audio',
+                        preferredVideo: selectedVideoOpt,
+                        preferredAudio: selectedAudioOpt,
+                        audioTrack: selectedTrack,
+                      ),
+                      icon: Icon(
+                        _selectedKind == 'audio'
+                            ? Icons.headphones_rounded
+                            : Icons.play_arrow_rounded,
+                        size: 19,
+                      ),
+                      label: Text(_selectedKind == 'audio' ? 'Listen' : 'Watch'),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: (_selectedKind == 'video'
+                              ? selectedVideoOpt == null
+                              : selectedAudioOpt == null)
+                          ? null
+                          : () => _startDownload(video),
+                      icon: const Icon(Icons.download_rounded, size: 19),
+                      label: Text(
+                        _selectedKind == 'video'
+                            ? (selectedVideoOpt == null
+                                ? 'Unavailable'
+                                : 'Download ${selectedVideoOpt.qualityLabel} (${selectedVideoOpt.format})$trackSuffix')
+                            : (selectedAudioOpt == null
+                                ? 'Unavailable'
+                                : 'Download ${selectedAudioOpt.format} (${selectedAudioOpt.qualityLabel})$trackSuffix'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ],
@@ -1783,7 +1893,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 child: Stack(
                   children: [
                     Center(
-                      child: Icon(entry.icon, size: 46, color: c.accent),
+                      child: Icon(
+                        entry.icon,
+                        size: 46,
+                        color: c.heroForeground,
+                      ),
                     ),
                     Positioned(
                       right: 0,

@@ -39,6 +39,8 @@ class UrlAnalyzerCard extends StatefulWidget {
 class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
   late final TextEditingController _controller;
   late final FocusNode _focusNode;
+  final LayerLink _pillLink = LayerLink();
+  OverlayEntry? _historyOverlay;
   String _previousText = '';
   String _lastAutoTriggeredUrl = '';
   bool _showAllHistory = false;
@@ -52,9 +54,15 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
   }
 
   void _handleFocusChange() {
-    if (mounted) {
-      setState(() {});
+    if (!mounted) return;
+    if (widget.compactDesktopBar) {
+      if (_focusNode.hasFocus) {
+        _showDesktopHistoryOverlay();
+      } else {
+        _removeDesktopHistoryOverlay();
+      }
     }
+    setState(() {});
   }
 
   @override
@@ -68,14 +76,175 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
         offset: _controller.text.length,
       );
     }
+    if (widget.compactDesktopBar && _focusNode.hasFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showDesktopHistoryOverlay();
+      });
+    } else if (!widget.compactDesktopBar || !_focusNode.hasFocus) {
+      _removeDesktopHistoryOverlay();
+    }
   }
 
   @override
   void dispose() {
+    _removeDesktopHistoryOverlay();
     _focusNode.removeListener(_handleFocusChange);
     _focusNode.dispose();
     _controller.dispose();
     super.dispose();
+  }
+
+  void _removeDesktopHistoryOverlay() {
+    _historyOverlay?.remove();
+    _historyOverlay = null;
+  }
+
+  List<String> _matchingHistory() {
+    final queryFilter = _controller.text.trim().toLowerCase();
+    return widget.searchHistory.where((entry) {
+      if (queryFilter.isEmpty) return true;
+      return entry.toLowerCase().contains(queryFilter);
+    }).toList();
+  }
+
+  void _showDesktopHistoryOverlay() {
+    _removeDesktopHistoryOverlay();
+    if (!mounted || !widget.compactDesktopBar || !_focusNode.hasFocus) return;
+    final matches = _matchingHistory();
+    if (matches.isEmpty) return;
+    final overlay = Overlay.maybeOf(context);
+    final box = context.findRenderObject() as RenderBox?;
+    if (overlay == null || box == null || !box.hasSize) return;
+    final width = box.size.width;
+    final visible = matches.take(6).toList();
+
+    _historyOverlay = OverlayEntry(
+      builder: (overlayCtx) {
+        final c = overlayCtx.ytColors;
+        return Positioned(
+          width: width,
+          child: CompositedTransformFollower(
+            link: _pillLink,
+            showWhenUnlinked: false,
+            offset: const Offset(0, 52),
+            child: Material(
+              elevation: 8,
+              borderRadius: BorderRadius.circular(14),
+              color: Theme.of(overlayCtx).cardTheme.color ?? c.softSurface,
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: c.cardBorder),
+                ),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.history_rounded, size: 15, color: c.muted),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Recent Searches',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: c.muted,
+                          ),
+                        ),
+                        const Spacer(),
+                        if (widget.onClearHistory != null)
+                          TextButton(
+                            onPressed: () {
+                              widget.onClearHistory!();
+                              _removeDesktopHistoryOverlay();
+                            },
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(0, 26),
+                              padding: const EdgeInsets.symmetric(horizontal: 8),
+                            ),
+                            child: Text(
+                              'Clear all',
+                              style: TextStyle(fontSize: 11.5, color: c.danger),
+                            ),
+                          ),
+                      ],
+                    ),
+                    for (final item in visible)
+                      InkWell(
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: () {
+                          _controller.text = item;
+                          _submitQuery(item);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 5,
+                          ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                Formatters.looksLikeSupportedUrl(item)
+                                    ? Icons.link_rounded
+                                    : Icons.history_rounded,
+                                size: 16,
+                                color: c.muted,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  item,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w500,
+                                    color: c.ink,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Insert into search',
+                                onPressed: () => _fillQueryWithoutSubmit(item),
+                                icon: Icon(
+                                  Icons.north_west_rounded,
+                                  size: 15,
+                                  color: c.muted,
+                                ),
+                                visualDensity: VisualDensity.compact,
+                              ),
+                              if (widget.onRemoveHistoryItem != null)
+                                IconButton(
+                                  tooltip: 'Remove from search history',
+                                  onPressed: () {
+                                    widget.onRemoveHistoryItem!(item);
+                                    WidgetsBinding.instance
+                                        .addPostFrameCallback((_) {
+                                      if (mounted) _showDesktopHistoryOverlay();
+                                    });
+                                  },
+                                  icon: Icon(
+                                    Icons.close_rounded,
+                                    size: 15,
+                                    color: c.muted,
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+    overlay.insert(_historyOverlay!);
   }
 
   void _triggerAutoAnalyzeIfPastedUrl(String newValue) {
@@ -124,6 +293,7 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
   }
 
   void _submitQuery(String q) {
+    _removeDesktopHistoryOverlay();
     _focusNode.unfocus();
     widget.onAnalyze(q);
   }
@@ -131,21 +301,20 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
   @override
   Widget build(BuildContext context) {
     final c = context.ytColors;
-    final clipUrl = widget.clipboardCandidate;
+    final clipUrl = widget.compactDesktopBar ? null : widget.clipboardCandidate;
     final queryFilter = _controller.text.trim().toLowerCase();
 
-    final matchingHistory = widget.searchHistory.where((entry) {
-      if (queryFilter.isEmpty) return true;
-      return entry.toLowerCase().contains(queryFilter);
-    }).toList();
+    final matchingHistory = _matchingHistory();
 
-    final shouldShowHistory = matchingHistory.isNotEmpty &&
+    final shouldShowHistory = !widget.compactDesktopBar &&
+        matchingHistory.isNotEmpty &&
         (_focusNode.hasFocus || _showAllHistory || queryFilter.isEmpty);
     final visibleHistory = _showAllHistory || _focusNode.hasFocus
         ? matchingHistory.take(8).toList()
         : matchingHistory.take(4).toList();
 
     return Column(
+      mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (clipUrl != null && clipUrl.isNotEmpty) ...[
@@ -212,8 +381,10 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
         ],
 
         // Iconic YouTube Connected Pill: [ TextField (Paste/Clear) | Search Cap ]
-        Container(
-          height: 46,
+        CompositedTransformTarget(
+          link: _pillLink,
+          child: Container(
+            height: 46,
           decoration: BoxDecoration(
             color: c.softSurface,
             borderRadius: BorderRadius.circular(24),
@@ -241,6 +412,9 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
                     onSubmitted: _submitQuery,
                     onChanged: (val) {
                       setState(() {});
+                      if (widget.compactDesktopBar && _focusNode.hasFocus) {
+                        _showDesktopHistoryOverlay();
+                      }
                       _triggerAutoAnalyzeIfPastedUrl(val);
                     },
                     style: TextStyle(fontSize: 14, color: c.ink),
@@ -448,7 +622,9 @@ class _UrlAnalyzerCardState extends State<UrlAnalyzerCard> {
           ),
         ],
 
-        if (widget.errorText != null && widget.errorText!.isNotEmpty) ...[
+        if (!widget.compactDesktopBar &&
+            widget.errorText != null &&
+            widget.errorText!.isNotEmpty) ...[
           const SizedBox(height: 8),
           Container(
             padding: const EdgeInsets.all(11),

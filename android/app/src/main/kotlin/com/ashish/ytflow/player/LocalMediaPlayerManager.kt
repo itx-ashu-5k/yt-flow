@@ -222,7 +222,12 @@ class LocalMediaPlayerManager(
             assignedTextureId = entry.id()
         }
 
-        if (uriOrPath.startsWith("content://")) {
+        if (uriOrPath.startsWith("https://", ignoreCase = true)) {
+            val headers = mapOf(
+                "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0",
+            )
+            mp.setDataSource(context, Uri.parse(uriOrPath), headers)
+        } else if (uriOrPath.startsWith("content://")) {
             mp.setDataSource(context, Uri.parse(uriOrPath))
         } else {
             val file = File(uriOrPath)
@@ -376,7 +381,12 @@ class LocalMediaPlayerManager(
     }
 
     fun extractArtworkBytes(uriOrPath: String): ByteArray? {
-        if (uriOrPath.isBlank()) return null
+        if (uriOrPath.isBlank() ||
+            uriOrPath.startsWith("http://", ignoreCase = true) ||
+            uriOrPath.startsWith("https://", ignoreCase = true)
+        ) {
+            return null
+        }
         val retriever = MediaMetadataRetriever()
         return try {
             if (uriOrPath.startsWith("content://")) {
@@ -472,7 +482,7 @@ class LocalMediaPlayerManager(
     private fun applyPlaybackSpeed(mp: MediaPlayer, speed: Float) {
         val wasPlaying = runCatching { mp.isPlaying }.getOrDefault(false)
         runCatching {
-            val params: PlaybackParams = mp.playbackParams ?: PlaybackParams()
+            val params: PlaybackParams = mp.playbackParams
             params.speed = speed
             mp.playbackParams = params
             if (!wasPlaying && runCatching { mp.isPlaying }.getOrDefault(false)) {
