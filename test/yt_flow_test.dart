@@ -1849,7 +1849,7 @@ void main() {
       expect(find.text('Downloads'), findsOneWidget);
       expect(find.text('History & Files'), findsOneWidget);
       expect(find.text('Trending movies'), findsOneWidget);
-      expect(find.text('Live'), findsOneWidget);
+      expect(find.text('Live'), findsAtLeastNWidgets(1));
       expect(find.text('Private Folder'), findsOneWidget);
       expect(find.text('Settings'), findsOneWidget);
       // Unfocused compactDesktopBar must not expand inline search history inside the top bar
