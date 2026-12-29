@@ -2226,7 +2226,7 @@ void main() {
     testWidgets('BuiltInPlayerOverlay renders stream error with Retry/Close even when textureId is allocated', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
-      final sample = DownloadItem(
+      const sample = DownloadItem(
         id: 'stream_test',
         title: 'Online Video',
         uploader: 'YT Flow',
@@ -2374,6 +2374,7 @@ class _FakeMediaPlayerNotifier extends MediaPlayerNotifier {
     DownloadItem item,
     List<DownloadItem> allDownloads, {
     bool openExpanded = true,
+    int initialDurationMs = 0,
     int? textureId,
     int videoWidth = 0,
     int videoHeight = 0,
