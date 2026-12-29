@@ -238,6 +238,9 @@ class AnalyzedVideo {
   final int durationSeconds;
   final String thumbnailUrl;
   final int viewCount;
+  final String streamUrl;
+  final String description;
+  final List<MediaListEntry> relatedVideos;
   final List<VideoStreamOption> videoOptions;
   final List<AudioStreamOption> audioOptions;
   final List<AudioTrackOption> audioTracks;
@@ -253,6 +256,9 @@ class AnalyzedVideo {
     required this.durationSeconds,
     required this.thumbnailUrl,
     required this.viewCount,
+    this.streamUrl = '',
+    this.description = '',
+    this.relatedVideos = const [],
     required this.videoOptions,
     required this.audioOptions,
     this.audioTracks = const [],
@@ -280,6 +286,7 @@ class AnalyzedVideo {
     final rawAudios = (map['audioOptions'] as List?) ?? const [];
     final rawTracks = (map['audioTracks'] as List?) ?? const [];
     final rawPostItems = (map['postItems'] as List?) ?? const [];
+    final rawRelated = (map['relatedVideos'] as List?) ?? const [];
     return AnalyzedVideo(
       id: (map['id'] as String?) ?? '',
       platform: (map['platform'] as String?) ?? 'youtube',
@@ -290,6 +297,12 @@ class AnalyzedVideo {
       durationSeconds: (map['durationSeconds'] as num?)?.toInt() ?? 0,
       thumbnailUrl: (map['thumbnailUrl'] as String?) ?? '',
       viewCount: (map['viewCount'] as num?)?.toInt() ?? 0,
+      streamUrl: (map['streamUrl'] as String?) ?? '',
+      description: (map['description'] as String?) ?? '',
+      relatedVideos: rawRelated
+          .whereType<Map<dynamic, dynamic>>()
+          .map(MediaListEntry.fromMap)
+          .toList(),
       videoOptions: rawVideos
           .whereType<Map<dynamic, dynamic>>()
           .map(VideoStreamOption.fromMap)

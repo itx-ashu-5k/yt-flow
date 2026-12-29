@@ -81,11 +81,19 @@ class NativeBridge {
     return result ?? const {};
   }
 
-  Future<Map<dynamic, dynamic>> getKioskFeed(String kioskId) async {
-    if (_isWindows) return WinNativeBridge.instance.getKioskFeed(kioskId);
+  Future<Map<dynamic, dynamic>> getKioskFeed(
+    String kioskId, {
+    String? region,
+  }) async {
+    if (_isWindows) {
+      return WinNativeBridge.instance.getKioskFeed(kioskId, region: region);
+    }
     final result = await _channel.invokeMethod<Map<dynamic, dynamic>>(
       'getKioskFeed',
-      {'kioskId': kioskId},
+      {
+        'kioskId': kioskId,
+        if (region != null && region.trim().isNotEmpty) 'region': region.trim(),
+      },
     );
     return result ?? const {};
   }

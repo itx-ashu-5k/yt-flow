@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
+import '../../models/app_settings.dart';
 import '../../models/media_analysis.dart';
 import '../../providers/analyzer_provider.dart';
 import '../../providers/downloads_provider.dart';
@@ -44,6 +45,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   String _selectedAudioTrackKey = '';
   final Set<int> _selectedSlideIndices = {};
   bool _saveToPrivateFolder = false;
+  bool _showDescription = false;
   _SearchTypeFilter _searchFilter = _SearchTypeFilter.all;
   String? _quickDownloadingUrl;
 
@@ -148,6 +150,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _lastVideoUrl = video.url;
     _selectedKind = 'video';
     _saveToPrivateFolder = false;
+    _showDescription = false;
     _selectedSlideIndices
       ..clear()
       ..addAll(List.generate(video.postItems.length, (i) => i));
@@ -574,6 +577,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     required double maxWidth,
   }) {
     final c = context.ytColors;
+    final regionCode = ref.watch(settingsProvider).kioskRegion;
     final cols = maxWidth >= 1360
         ? 4
         : (maxWidth >= 1040 ? 3 : (maxWidth >= 700 ? 2 : 1));
@@ -595,6 +599,57 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           child: ListView(
             scrollDirection: Axis.horizontal,
             children: [
+              PopupMenuButton<String>(
+                tooltip: 'Trending Region',
+                onSelected: (code) async {
+                  await ref.read(settingsProvider.notifier).setKioskRegion(code);
+                  await ref
+                      .read(analyzerProvider.notifier)
+                      .loadKioskFeed(analyzer.activeKioskId, regionOverride: code);
+                },
+                itemBuilder: (_) => AppSettings.supportedRegions
+                    .map(
+                      (r) => PopupMenuItem<String>(
+                        value: r.code,
+                        child: Row(
+                          children: [
+                            if (r.code == regionCode)
+                              Icon(Icons.check_rounded, size: 17, color: c.ink)
+                            else
+                              const SizedBox(width: 17),
+                            const SizedBox(width: 8),
+                            Text('${r.code} • ${r.name}'),
+                          ],
+                        ),
+                      ),
+                    )
+                    .toList(),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                  decoration: BoxDecoration(
+                    color: c.softSurface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: c.cardBorder),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.public_rounded, size: 15, color: c.ink),
+                      const SizedBox(width: 5),
+                      Text(
+                        regionCode,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w700,
+                          color: c.ink,
+                        ),
+                      ),
+                      Icon(Icons.arrow_drop_down_rounded, size: 16, color: c.muted),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
               for (int i = 0; i < kioskChips.length; i++) ...[
                 if (i > 0) const SizedBox(width: 8),
                 ChoiceChip(
@@ -1621,23 +1676,106 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ),
     );
 
-    if (isDesktopWatch) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(flex: 7, child: heroStage),
-          const SizedBox(width: 22),
-          Expanded(flex: 5, child: optionsPanel),
-        ],
-      );
+    final watchLayout = isDesktopWatch
+        ? Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(flex: 7, child: heroStage),
+              const SizedBox(width: 22),
+              Expanded(flex: 5, child: optionsPanel),
+            ],
+          )
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              heroStage,
+              const SizedBox(height: 14),
+              optionsPanel,
+            ],
+          );
+
+    if (video.description.isEmpty && video.relatedVideos.isEmpty) {
+      return watchLayout;
     }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        heroStage,
-        const SizedBox(height: 14),
-        optionsPanel,
+        watchLayout,
+        if (video.description.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          Card(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => setState(() => _showDescription = !_showDescription),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          'Description',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: c.ink,
+                          ),
+                        ),
+                        const Spacer(),
+                        Text(
+                          _showDescription ? 'Show less' : 'Show more',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: c.accent,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      video.description,
+                      maxLines: _showDescription ? null : 2,
+                      overflow: _showDescription
+                          ? TextOverflow.visible
+                          : TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: c.muted,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+        if (video.relatedVideos.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              Icon(Icons.playlist_play_rounded, size: 20, color: c.accent),
+              const SizedBox(width: 6),
+              Text(
+                'Up Next (${video.relatedVideos.length})',
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w800,
+                  color: c.ink,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          _buildNewPipeEntryList(
+            context,
+            entries: video.relatedVideos,
+            maxWidth: maxWidth,
+          ),
+        ],
       ],
     );
   }

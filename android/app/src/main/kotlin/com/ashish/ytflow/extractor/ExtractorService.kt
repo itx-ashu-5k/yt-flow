@@ -351,8 +351,17 @@ object ExtractorService {
         return searchYouTube("Trending")
     }
 
-    fun getKioskFeed(kioskIdRaw: String): Map<String, Any?> {
+    fun setContentRegion(regionCode: String?) {
+        val code = regionCode?.trim()?.uppercase()?.takeIf { it.length == 2 } ?: return
         ensureInitialized()
+        runCatching {
+            NewPipe.setPreferredContentCountry(ContentCountry(code))
+        }
+    }
+
+    fun getKioskFeed(kioskIdRaw: String, regionCode: String? = null): Map<String, Any?> {
+        ensureInitialized()
+        setContentRegion(regionCode)
         val id = kioskIdRaw.trim().lowercase().ifBlank { "trending" }
         val (displayTitle, fallbackQuery) = when (id) {
             "gaming" -> "Gaming trends" to "Gaming trending 2026"
@@ -600,6 +609,35 @@ object ExtractorService {
                 )
             }
 
+        val cleanDescription = runCatching {
+            val raw = info.description?.content?.trim().orEmpty()
+            val plain = if (raw.contains("<")) {
+                raw
+                    .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
+                    .replace(Regex("<[^>]+>"), "")
+                    .replace("&amp;", "&")
+                    .replace("&quot;", "\"")
+                    .replace("&#39;", "'")
+                    .replace("&lt;", "<")
+                    .replace("&gt;", ">")
+                    .trim()
+            } else {
+                raw
+            }
+            if (plain.length > 4000) plain.substring(0, 4000) else plain
+        }.getOrDefault("")
+
+        val related = runCatching {
+            info.relatedItems
+                .filterIsInstance<StreamInfoItem>()
+                .filter {
+                    it.streamType != StreamType.LIVE_STREAM &&
+                        it.streamType != StreamType.AUDIO_LIVE_STREAM
+                }
+                .take(12)
+                .map { mapStreamInfoItem(it) }
+        }.getOrDefault(emptyList())
+
         return NormalizedMediaBundle(
             id = info.id.orEmpty(),
             title = info.name?.takeIf { it.isNotBlank() } ?: "YouTube Video",
@@ -610,6 +648,8 @@ object ExtractorService {
             viewCount = info.viewCount.coerceAtLeast(0L),
             videos = videos,
             audios = audios,
+            description = cleanDescription,
+            relatedVideos = related,
         )
     }
 
@@ -642,6 +682,15 @@ object ExtractorService {
             fallbackAnyAudio = fallbackAnyAudio,
         )
 
+        val progressiveStreamUrl = (bundle.videos
+            .filter { !it.isVideoOnly && it.formatName == "MP4" && it.url.startsWith("https://", ignoreCase = true) }
+            .maxByOrNull { it.height }
+            ?: bundle.videos
+                .filter { !it.isVideoOnly && it.url.startsWith("https://", ignoreCase = true) }
+                .maxByOrNull { it.height })
+            ?.url
+            ?: ""
+
         return mapOf(
             "kind" to "video",
             "id" to bundle.id,
@@ -653,6 +702,9 @@ object ExtractorService {
             "durationSeconds" to bundle.durationSeconds,
             "thumbnailUrl" to bundle.thumbnailUrl,
             "viewCount" to bundle.viewCount,
+            "streamUrl" to progressiveStreamUrl,
+            "description" to bundle.description,
+            "relatedVideos" to bundle.relatedVideos,
             "videoOptions" to videoOptions,
             "audioOptions" to audioOptions,
             "audioTracks" to audioTracks,

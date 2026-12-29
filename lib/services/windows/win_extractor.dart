@@ -121,8 +121,14 @@ class WinExtractor {
     return searchYouTube('Trending music videos');
   }
 
-  static Future<Map<String, dynamic>> getKioskFeed(String kioskIdRaw) async {
+  static Future<Map<String, dynamic>> getKioskFeed(
+    String kioskIdRaw, {
+    String? region,
+  }) async {
     final id = kioskIdRaw.trim().toLowerCase();
+    final geoCode = (region != null && region.trim().length == 2)
+        ? region.trim().toUpperCase()
+        : null;
     final (title, feedUrl, fallbackQuery) = switch (id) {
       'gaming' => (
           'Gaming trends',
@@ -166,6 +172,10 @@ class WinExtractor {
         '--playlist-end',
         '24',
         '--dump-single-json',
+        if (geoCode != null) ...[
+          '--geo-bypass-country',
+          geoCode,
+        ],
         if (cookiePath != null) ...['--cookies', cookiePath],
         feedUrl,
       ]);
@@ -537,6 +547,21 @@ class WinExtractor {
     // Audio tracks grouping by language
     final audioTracks = _buildAudioTracks(audioFormats, duration);
 
+    // Best combined audio+video HTTPS stream for instant online playback
+    final progressiveMatches = videoFormats.where((f) {
+      final ac = '${f['acodec'] ?? 'none'}';
+      final url = '${f['url'] ?? ''}';
+      return ac != 'none' && url.startsWith('https://');
+    }).toList()
+      ..sort((a, b) =>
+          ((b['height'] as num?)?.toInt() ?? 0).compareTo((a['height'] as num?)?.toInt() ?? 0));
+    final progressiveUrl = progressiveMatches.isNotEmpty
+        ? '${progressiveMatches.first['url']}'
+        : (videoOptions.isNotEmpty ? '${videoOptions.first['videoUrl'] ?? ''}' : '');
+
+    final rawDesc = '${info['description'] ?? ''}'.trim();
+    final cleanDesc = rawDesc.length > 4000 ? rawDesc.substring(0, 4000) : rawDesc;
+
     return {
       'kind': 'video',
       'id': id,
@@ -548,6 +573,9 @@ class WinExtractor {
       'durationSeconds': duration,
       'thumbnailUrl': thumbUrl,
       'viewCount': (info['view_count'] as num?)?.toInt() ?? 0,
+      'streamUrl': progressiveUrl,
+      'description': cleanDesc,
+      'relatedVideos': const <dynamic>[],
       'videoOptions': videoOptions,
       'audioOptions': audioOptions,
       'audioTracks': audioTracks,

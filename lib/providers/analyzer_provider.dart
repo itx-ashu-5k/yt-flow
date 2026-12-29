@@ -4,6 +4,7 @@ import '../core/utils/formatters.dart';
 import '../models/media_analysis.dart';
 import '../services/native_bridge.dart';
 import 'search_history_provider.dart';
+import 'settings_provider.dart';
 
 /// State for URL analysis, playlist extraction, live NewPipe Kiosk feeds, and search.
 class AnalyzerState {
@@ -132,10 +133,22 @@ class AnalyzerNotifier extends Notifier<AnalyzerState> {
     };
   }
 
-  Future<void> loadKioskFeed(String kioskId, {bool resetSearchAndVideo = true}) async {
+  Future<void> loadKioskFeed(
+    String kioskId, {
+    bool resetSearchAndVideo = true,
+    String? regionOverride,
+  }) async {
     final cleanId = kioskId.trim().toLowerCase().isEmpty ? 'home' : kioskId.trim().toLowerCase();
     final title = kioskLabelFor(cleanId);
     final fetchId = cleanId == 'home' ? 'trending' : cleanId;
+    var activeRegion = regionOverride;
+    if (activeRegion == null || activeRegion.isEmpty) {
+      try {
+        activeRegion = ref.read(settingsProvider).kioskRegion;
+      } catch (_) {
+        activeRegion = null;
+      }
+    }
     state = state.copyWith(
       activeKioskId: cleanId,
       activeKioskTitle: title,
@@ -147,7 +160,10 @@ class AnalyzerNotifier extends Notifier<AnalyzerState> {
       clearPlaylist: resetSearchAndVideo,
     );
     try {
-      final result = await NativeBridge.instance.getKioskFeed(fetchId);
+      final result = await NativeBridge.instance.getKioskFeed(
+        fetchId,
+        region: activeRegion,
+      );
       final rawList = (result['results'] as List?) ?? const [];
       final entries = rawList
           .whereType<Map<dynamic, dynamic>>()

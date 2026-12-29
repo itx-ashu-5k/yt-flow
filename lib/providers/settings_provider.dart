@@ -30,6 +30,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
   static const _kMaxConcurrent = 'ytf_max_concurrent_downloads';
   static const _kFontOption = 'ytf_font_option';
   static const _kThemeStyle = 'ytf_theme_style';
+  static const _kKioskRegion = 'ytf_kiosk_region';
 
   static String generateRandomReferralCode() {
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -74,6 +75,7 @@ class SettingsNotifier extends Notifier<AppSettings> {
       maxConcurrentDownloads: _prefs.getInt(_kMaxConcurrent) ?? 3,
       fontOption: AppFontOption.fromKey(_prefs.getString(_kFontOption)),
       themeStyle: AppThemeStyle.fromKey(_prefs.getString(_kThemeStyle)),
+      kioskRegion: _prefs.getString(_kKioskRegion) ?? 'IN',
     );
     Future.microtask(() async {
       if (storedRef.isEmpty) {
@@ -181,6 +183,13 @@ class SettingsNotifier extends Notifier<AppSettings> {
   Future<void> setThemeStyle(AppThemeStyle style) async {
     state = state.copyWith(themeStyle: style);
     await _prefs.setString(_kThemeStyle, style.key);
+  }
+
+  Future<void> setKioskRegion(String regionCode) async {
+    final norm = regionCode.trim().toUpperCase();
+    if (norm.length != 2) return;
+    state = state.copyWith(kioskRegion: norm);
+    await _prefs.setString(_kKioskRegion, norm);
   }
 
   Future<void> _syncServicePrefs(AppSettings s) async {

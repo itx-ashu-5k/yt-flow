@@ -7,6 +7,7 @@ import '../../core/utils/formatters.dart';
 import '../../models/download_item.dart';
 import '../../providers/downloads_provider.dart';
 import '../../providers/media_player_provider.dart';
+import '../../providers/private_vault_provider.dart';
 import '../../services/native_bridge.dart';
 import '../../widgets/cached_media_thumb.dart';
 import '../../widgets/delete_download_dialog.dart';
@@ -32,6 +33,8 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
   _FilesCategory _category = _FilesCategory.all;
   String _searchQuery = '';
   StorageInfo? _storageInfo;
+  bool _selectionMode = false;
+  final Set<String> _selectedIds = {};
 
   @override
   void initState() {
@@ -44,6 +47,118 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
       final info = await NativeBridge.instance.getStorageInfo();
       if (mounted) setState(() => _storageInfo = info);
     } catch (_) {}
+  }
+
+  void _toggleSelectionMode({String? initialId}) {
+    setState(() {
+      if (initialId != null) {
+        _selectionMode = true;
+        if (_selectedIds.contains(initialId)) {
+          _selectedIds.remove(initialId);
+          if (_selectedIds.isEmpty) _selectionMode = false;
+        } else {
+          _selectedIds.add(initialId);
+        }
+      } else {
+        _selectionMode = !_selectionMode;
+        if (!_selectionMode) _selectedIds.clear();
+      }
+    });
+  }
+
+  Future<void> _batchHideSelected(List<DownloadItem> items) async {
+    if (items.isEmpty) return;
+    var status = ref.read(privateVaultProvider);
+    if (!status.hasPin) {
+      status = await ref.read(privateVaultProvider.notifier).refresh();
+    }
+    if (!status.hasPin && mounted) {
+      final setupOk = await showVaultSetupPinDialog(context, ref);
+      if (!setupOk) return;
+    }
+    if (!mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hide Selected Files?'),
+        content: Text(
+          'Move ${items.length} file${items.length == 1 ? '' : 's'} into your 4-digit PIN-locked Private Folder?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            icon: const Icon(Icons.lock_rounded, size: 17),
+            label: const Text('Hide All'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final notifier = ref.read(downloadsProvider.notifier);
+    final activeId = ref.read(mediaPlayerProvider).currentItem?.id;
+    int moved = 0;
+    for (final item in items) {
+      if (activeId == item.id) {
+        await ref.read(mediaPlayerProvider.notifier).close();
+      }
+      try {
+        await notifier.movePublicItemToPrivate(item);
+        moved++;
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() {
+      _selectionMode = false;
+      _selectedIds.clear();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Moved $moved file${moved == 1 ? '' : 's'} to Private Folder',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _batchDeleteSelected(List<DownloadItem> items) async {
+    if (items.isEmpty) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete Selected Files?'),
+        content: Text(
+          'Delete ${items.length} selected file${items.length == 1 ? '' : 's'} from YT Flow and device storage?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final notifier = ref.read(downloadsProvider.notifier);
+    final activeId = ref.read(mediaPlayerProvider).currentItem?.id;
+    for (final item in items) {
+      if (activeId == item.id) {
+        await ref.read(mediaPlayerProvider.notifier).close();
+      }
+      await notifier.deleteItem(item, deleteFromDevice: true);
+    }
+    if (!mounted) return;
+    setState(() {
+      _selectionMode = false;
+      _selectedIds.clear();
+    });
   }
 
   Future<void> _confirmClearFiles() async {
@@ -194,6 +309,17 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                       if (completed.isNotEmpty) ...[
                         const SizedBox(width: 8),
                         IconButton.outlined(
+                          tooltip: _selectionMode ? 'Done selecting' : 'Select files',
+                          onPressed: () => _toggleSelectionMode(),
+                          icon: Icon(
+                            _selectionMode
+                                ? Icons.close_rounded
+                                : Icons.checklist_rounded,
+                            size: 19,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        IconButton.outlined(
                           tooltip: 'Clear history',
                           onPressed: _confirmClearFiles,
                           icon: const Icon(
@@ -204,6 +330,83 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                       ],
                     ],
                   ),
+                  if (_selectionMode) ...[
+                    const SizedBox(height: 10),
+                    Builder(
+                      builder: (ctx) {
+                        final visiblePool = switch (_category) {
+                          _FilesCategory.all => searched,
+                          _FilesCategory.videos => videos,
+                          _FilesCategory.music => music,
+                          _FilesCategory.photos => photos,
+                        };
+                        final selectedItems = completed
+                            .where((e) => _selectedIds.contains(e.id))
+                            .toList();
+                        final allVisibleSelected = visiblePool.isNotEmpty &&
+                            visiblePool.every((e) => _selectedIds.contains(e.id));
+                        return Card(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 8,
+                            ),
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  '${selectedItems.length} selected',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: c.ink,
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: () {
+                                    setState(() {
+                                      if (allVisibleSelected) {
+                                        for (final e in visiblePool) {
+                                          _selectedIds.remove(e.id);
+                                        }
+                                      } else {
+                                        for (final e in visiblePool) {
+                                          _selectedIds.add(e.id);
+                                        }
+                                      }
+                                    });
+                                  },
+                                  child: Text(
+                                    allVisibleSelected ? 'Deselect All' : 'Select All',
+                                  ),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: selectedItems.isEmpty
+                                      ? null
+                                      : () => _batchHideSelected(selectedItems),
+                                  icon: const Icon(Icons.lock_outline_rounded, size: 16),
+                                  label: const Text('Hide'),
+                                ),
+                                FilledButton.icon(
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: c.danger,
+                                    foregroundColor: Colors.white,
+                                  ),
+                                  onPressed: selectedItems.isEmpty
+                                      ? null
+                                      : () => _batchDeleteSelected(selectedItems),
+                                  icon: const Icon(Icons.delete_outline_rounded, size: 16),
+                                  label: const Text('Delete'),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   _FilesSummaryBanner(
                     completedCount: completed.length,
@@ -300,8 +503,13 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                                     width: itemWidth,
                                     child: _VideoFileCard(
                                       item: item,
-                                      onOpen: () =>
-                                          _openMediaItem(item, completed),
+                                      selectionMode: _selectionMode,
+                                      selected: _selectedIds.contains(item.id),
+                                      onLongPress: () =>
+                                          _toggleSelectionMode(initialId: item.id),
+                                      onOpen: () => _selectionMode
+                                          ? _toggleSelectionMode(initialId: item.id)
+                                          : _openMediaItem(item, completed),
                                       onHide: () =>
                                           confirmAndHideDownloadToPrivate(
                                         context,
@@ -329,7 +537,13 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                             padding: const EdgeInsets.only(bottom: 12),
                             child: _VideoFileCard(
                               item: item,
-                              onOpen: () => _openMediaItem(item, completed),
+                              selectionMode: _selectionMode,
+                              selected: _selectedIds.contains(item.id),
+                              onLongPress: () =>
+                                  _toggleSelectionMode(initialId: item.id),
+                              onOpen: () => _selectionMode
+                                  ? _toggleSelectionMode(initialId: item.id)
+                                  : _openMediaItem(item, completed),
                               onHide: () => confirmAndHideDownloadToPrivate(
                                 context,
                                 ref,
@@ -371,7 +585,13 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                           padding: const EdgeInsets.only(bottom: 10),
                           child: _MusicTrackTile(
                             item: item,
-                            onPlay: () => _openMediaItem(item, completed),
+                            selectionMode: _selectionMode,
+                            selected: _selectedIds.contains(item.id),
+                            onLongPress: () =>
+                                _toggleSelectionMode(initialId: item.id),
+                            onPlay: () => _selectionMode
+                                ? _toggleSelectionMode(initialId: item.id)
+                                : _openMediaItem(item, completed),
                             onHide: () => confirmAndHideDownloadToPrivate(
                               context,
                               ref,
@@ -419,7 +639,13 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                           final item = photos[idx];
                           return _PhotoGridTile(
                             item: item,
-                            onOpen: () => _openMediaItem(item, completed),
+                            selectionMode: _selectionMode,
+                            selected: _selectedIds.contains(item.id),
+                            onLongPress: () =>
+                                _toggleSelectionMode(initialId: item.id),
+                            onOpen: () => _selectionMode
+                                ? _toggleSelectionMode(initialId: item.id)
+                                : _openMediaItem(item, completed),
                             onHide: () => confirmAndHideDownloadToPrivate(
                               context,
                               ref,
@@ -576,6 +802,9 @@ class _CategorySectionHeader extends StatelessWidget {
 
 class _VideoFileCard extends StatelessWidget {
   final DownloadItem item;
+  final bool selectionMode;
+  final bool selected;
+  final VoidCallback? onLongPress;
   final VoidCallback onOpen;
   final VoidCallback onHide;
   final VoidCallback onShare;
@@ -583,6 +812,9 @@ class _VideoFileCard extends StatelessWidget {
 
   const _VideoFileCard({
     required this.item,
+    this.selectionMode = false,
+    this.selected = false,
+    this.onLongPress,
     required this.onOpen,
     required this.onHide,
     required this.onShare,
@@ -594,8 +826,15 @@ class _VideoFileCard extends StatelessWidget {
     final c = context.ytColors;
     return Card(
       clipBehavior: Clip.antiAlias,
+      shape: selected
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: c.accent, width: 2),
+            )
+          : null,
       child: InkWell(
         onTap: onOpen,
+        onLongPress: onLongPress,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -630,6 +869,18 @@ class _VideoFileCard extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (selectionMode)
+                    Positioned(
+                      right: 10,
+                      top: 10,
+                      child: Icon(
+                        selected
+                            ? Icons.check_circle_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                        color: selected ? c.accent : Colors.white,
+                        size: 24,
+                      ),
+                    ),
                   Positioned(
                     left: 10,
                     bottom: 10,
@@ -719,6 +970,9 @@ class _VideoFileCard extends StatelessWidget {
 
 class _MusicTrackTile extends StatelessWidget {
   final DownloadItem item;
+  final bool selectionMode;
+  final bool selected;
+  final VoidCallback? onLongPress;
   final VoidCallback onPlay;
   final VoidCallback onHide;
   final VoidCallback onShare;
@@ -726,6 +980,9 @@ class _MusicTrackTile extends StatelessWidget {
 
   const _MusicTrackTile({
     required this.item,
+    this.selectionMode = false,
+    this.selected = false,
+    this.onLongPress,
     required this.onPlay,
     required this.onHide,
     required this.onShare,
@@ -736,9 +993,16 @@ class _MusicTrackTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.ytColors;
     return Card(
+      shape: selected
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: c.accent, width: 2),
+            )
+          : null,
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
         onTap: onPlay,
+        onLongPress: onLongPress,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 8, 6),
           child: Column(
@@ -785,12 +1049,18 @@ class _MusicTrackTile extends StatelessWidget {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'Play',
+                    tooltip: selectionMode ? 'Select' : 'Play',
                     onPressed: onPlay,
                     icon: Icon(
-                      Icons.play_circle_filled_rounded,
-                      color: c.accent,
-                      size: 30,
+                      selectionMode
+                          ? (selected
+                              ? Icons.check_circle_rounded
+                              : Icons.radio_button_unchecked_rounded)
+                          : Icons.play_circle_filled_rounded,
+                      color: selectionMode
+                          ? (selected ? c.accent : c.muted)
+                          : c.accent,
+                      size: 28,
                     ),
                   ),
                 ],
@@ -836,6 +1106,9 @@ class _MusicTrackTile extends StatelessWidget {
 
 class _PhotoGridTile extends StatefulWidget {
   final DownloadItem item;
+  final bool selectionMode;
+  final bool selected;
+  final VoidCallback? onLongPress;
   final VoidCallback onOpen;
   final VoidCallback onHide;
   final VoidCallback onShare;
@@ -843,6 +1116,9 @@ class _PhotoGridTile extends StatefulWidget {
 
   const _PhotoGridTile({
     required this.item,
+    this.selectionMode = false,
+    this.selected = false,
+    this.onLongPress,
     required this.onOpen,
     required this.onHide,
     required this.onShare,
@@ -893,8 +1169,15 @@ class _PhotoGridTileState extends State<_PhotoGridTile> {
     final item = widget.item;
     return Card(
       clipBehavior: Clip.antiAlias,
+      shape: widget.selected
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: c.accent, width: 2),
+            )
+          : null,
       child: InkWell(
         onTap: widget.onOpen,
+        onLongPress: widget.onLongPress,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -922,6 +1205,18 @@ class _PhotoGridTileState extends State<_PhotoGridTile> {
                     top: 8,
                     child: _DarkBadge(label: item.format),
                   ),
+                  if (widget.selectionMode)
+                    Positioned(
+                      right: 8,
+                      top: 8,
+                      child: Icon(
+                        widget.selected
+                            ? Icons.check_circle_rounded
+                            : Icons.radio_button_unchecked_rounded,
+                        color: widget.selected ? c.accent : Colors.white,
+                        size: 22,
+                      ),
+                    ),
                 ],
               ),
             ),

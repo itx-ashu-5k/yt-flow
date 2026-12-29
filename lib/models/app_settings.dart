@@ -108,6 +108,16 @@ class AppSettings {
   final int maxConcurrentDownloads;
   final AppFontOption fontOption;
   final AppThemeStyle themeStyle;
+  final String kioskRegion;
+
+  static const List<({String code, String name})> supportedRegions = [
+    (code: 'IN', name: 'India'),
+    (code: 'US', name: 'United States'),
+    (code: 'GB', name: 'United Kingdom'),
+    (code: 'CA', name: 'Canada'),
+    (code: 'AU', name: 'Australia'),
+    (code: 'JP', name: 'Japan'),
+  ];
 
   const AppSettings({
     this.themeMode = ThemeMode.system,
@@ -126,7 +136,15 @@ class AppSettings {
     this.maxConcurrentDownloads = 3,
     this.fontOption = AppFontOption.inter,
     this.themeStyle = AppThemeStyle.blackWhite,
+    this.kioskRegion = 'IN',
   });
+
+  String get regionLabel {
+    for (final r in supportedRegions) {
+      if (r.code == kioskRegion) return '${r.code} • ${r.name}';
+    }
+    return kioskRegion;
+  }
 
   String get concurrentDownloadsLabel => maxConcurrentDownloads <= 0
       ? 'Unlimited (All at once)'
@@ -149,6 +167,7 @@ class AppSettings {
     int? maxConcurrentDownloads,
     AppFontOption? fontOption,
     AppThemeStyle? themeStyle,
+    String? kioskRegion,
   }) {
     return AppSettings(
       themeMode: themeMode ?? this.themeMode,
@@ -169,6 +188,7 @@ class AppSettings {
           maxConcurrentDownloads ?? this.maxConcurrentDownloads,
       fontOption: fontOption ?? this.fontOption,
       themeStyle: themeStyle ?? this.themeStyle,
+      kioskRegion: kioskRegion ?? this.kioskRegion,
     );
   }
 }

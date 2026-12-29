@@ -183,69 +183,116 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
   }
 
   Widget _buildVideoActualRatioCanvas(MediaPlayerState ps) {
-    final texId = ps.textureId;
-    if (texId == null) {
+    final notifier = ref.read(mediaPlayerProvider.notifier);
+    if (ps.errorMessage != null) {
       return ColoredBox(
         color: Colors.black,
         child: Center(
-          child: ps.errorMessage != null
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  Icons.error_outline_rounded,
+                  color: Colors.white70,
+                  size: 40,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  ps.errorMessage!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: Colors.white70, fontSize: 13.5),
+                ),
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white30),
+                      ),
+                      onPressed: () => notifier.close(),
+                      icon: const Icon(Icons.close_rounded, size: 18),
+                      label: const Text('Close'),
+                    ),
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: Colors.black,
+                      ),
+                      onPressed: () => notifier.retryCurrent(),
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: const Text('Retry'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final texId = ps.textureId;
+    if (texId == null) {
+      final isRemote = ps.currentItem?.savedUri.startsWith('http') ?? false;
+      return ColoredBox(
+        color: Colors.black,
+        child: Center(
+          child: (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows)
               ? Padding(
                   padding: const EdgeInsets.all(24),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(
-                        Icons.error_outline_rounded,
+                      Icon(
+                        ps.isPlaying
+                            ? Icons.desktop_windows_rounded
+                            : Icons.play_circle_outline_rounded,
                         color: Colors.white70,
-                        size: 36,
+                        size: 52,
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 12),
                       Text(
-                        ps.errorMessage!,
+                        ps.isPlaying
+                            ? 'Playing in YT Flow Video Window'
+                            : 'Desktop Video Paused',
                         textAlign: TextAlign.center,
-                        style: const TextStyle(color: Colors.white70, fontSize: 13),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Use the playback controls below to Play, Pause, Seek, Adjust Speed, or set a Sleep Timer.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.white60, fontSize: 12),
                       ),
                     ],
                   ),
                 )
-              : (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows)
-                  ? Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            ps.isPlaying
-                                ? Icons.desktop_windows_rounded
-                                : Icons.play_circle_outline_rounded,
-                            color: Colors.white70,
-                            size: 52,
-                          ),
-                          const SizedBox(height: 12),
-                          Text(
-                            ps.isPlaying
-                                ? 'Playing in YT Flow Video Window'
-                                : 'Desktop Video Paused',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          const Text(
-                            'Use the playback controls below to Play, Pause, Seek, Adjust Speed, or set a Sleep Timer.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: Colors.white60, fontSize: 12),
-                          ),
-                        ],
-                      ),
-                    )
-                  : const CircularProgressIndicator(
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const CircularProgressIndicator(
                       strokeWidth: 2.5,
                       color: Colors.white,
                     ),
+                    if (isRemote) ...[
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Connecting stream...',
+                        style: TextStyle(color: Colors.white70, fontSize: 12.5),
+                      ),
+                    ],
+                  ],
+                ),
         ),
       );
     }
@@ -267,10 +314,36 @@ class _BuiltInPlayerOverlayState extends ConsumerState<BuiltInPlayerOverlay> {
     return SizedBox.expand(
       child: ColoredBox(
         color: Colors.black,
-        child: FittedBox(
-          fit: BoxFit.contain,
-          alignment: Alignment.center,
-          child: sizedTexture,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            FittedBox(
+              fit: BoxFit.contain,
+              alignment: Alignment.center,
+              child: sizedTexture,
+            ),
+            if (ps.isLoading && !ps.isPlaying)
+              Container(
+                color: Colors.black45,
+                alignment: Alignment.center,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: Colors.white,
+                    ),
+                    if (ps.currentItem?.savedUri.startsWith('http') ?? false) ...[
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Buffering stream...',
+                        style: TextStyle(color: Colors.white70, fontSize: 12.5),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+          ],
         ),
       ),
     );

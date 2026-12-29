@@ -5,6 +5,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/formatters.dart';
 import '../../models/app_settings.dart';
+import '../../providers/analyzer_provider.dart';
 import '../../providers/downloads_provider.dart';
 import '../../providers/pro_provider.dart';
 import '../../providers/settings_provider.dart';
@@ -225,6 +226,15 @@ class SettingsScreen extends ConsumerWidget {
                         ),
                         trailing: const Icon(Icons.chevron_right_rounded),
                         onTap: () => _pickFontOption(context, ref, settings),
+                      ),
+                      const Divider(),
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.public_rounded),
+                        title: const Text('Trending Region'),
+                        subtitle: Text(settings.regionLabel),
+                        trailing: const Icon(Icons.chevron_right_rounded),
+                        onTap: () => _pickRegionOption(context, ref, settings),
                       ),
                     ],
                   ),
@@ -642,6 +652,39 @@ class SettingsScreen extends ConsumerWidget {
     );
     if (chosen != null) {
       await ref.read(settingsProvider.notifier).setDownloadLocation(chosen);
+    }
+  }
+
+  Future<void> _pickRegionOption(
+    BuildContext context,
+    WidgetRef ref,
+    AppSettings settings,
+  ) async {
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Trending Region'),
+        children: AppSettings.supportedRegions.map((r) {
+          final selected = settings.kioskRegion == r.code;
+          return ListTile(
+            title: Text(r.name),
+            subtitle: Text(r.code),
+            trailing: Icon(
+              selected
+                  ? Icons.check_circle_rounded
+                  : Icons.radio_button_unchecked_rounded,
+            ),
+            onTap: () => Navigator.of(ctx).pop(r.code),
+          );
+        }).toList(),
+      ),
+    );
+    if (chosen != null && chosen != settings.kioskRegion) {
+      await ref.read(settingsProvider.notifier).setKioskRegion(chosen);
+      final activeKiosk = ref.read(analyzerProvider).activeKioskId;
+      await ref
+          .read(analyzerProvider.notifier)
+          .loadKioskFeed(activeKiosk, regionOverride: chosen);
     }
   }
 

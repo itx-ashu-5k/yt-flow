@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.PlaybackParams
@@ -17,10 +18,16 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Surface
 import androidx.core.content.ContextCompat
+import com.ashish.ytflow.extractor.CookieStore
+import com.ashish.ytflow.extractor.YoutubeDownloaderImpl
 import io.flutter.plugin.common.EventChannel
 import io.flutter.view.TextureRegistry
+import okhttp3.Call
+import okhttp3.Request
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.net.URI
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -76,6 +83,7 @@ class LocalMediaPlayerManager(
     private var eventSink: EventChannel.EventSink? = null
 
     private var mediaPlayer: MediaPlayer? = null
+    private var activeDataSource: OkHttpMediaDataSource? = null
     private var textureEntry: TextureRegistry.SurfaceTextureEntry? = null
     private var videoSurface: Surface? = null
     private var focusRequest: AudioFocusRequest? = null
@@ -223,10 +231,14 @@ class LocalMediaPlayerManager(
         }
 
         if (uriOrPath.startsWith("https://", ignoreCase = true)) {
-            val headers = mapOf(
-                "User-Agent" to "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0",
-            )
-            mp.setDataSource(context, Uri.parse(uriOrPath), headers)
+            if (uriOrPath.contains(".m3u8", ignoreCase = true)) {
+                val headers = buildStreamHeaders(uriOrPath)
+                mp.setDataSource(context, Uri.parse(uriOrPath), headers)
+            } else {
+                val ds = OkHttpMediaDataSource(uriOrPath)
+                activeDataSource = ds
+                mp.setDataSource(ds)
+            }
         } else if (uriOrPath.startsWith("content://")) {
             mp.setDataSource(context, Uri.parse(uriOrPath))
         } else {
@@ -544,6 +556,9 @@ class LocalMediaPlayerManager(
             runCatching { mp.reset() }
             runCatching { mp.release() }
         }
+        val ds = activeDataSource
+        activeDataSource = null
+        ds?.let { runCatching { it.close() } }
         videoSurface?.let { runCatching { it.release() } }
         videoSurface = null
         textureEntry?.let { runCatching { it.release() } }
@@ -601,6 +616,131 @@ class LocalMediaPlayerManager(
             "videoHeight" to cachedHeight,
             "speed" to currentSpeed.toDouble(),
         )
+    }
+
+    private fun buildStreamHeaders(url: String): Map<String, String> {
+        val headers = linkedMapOf(
+            "User-Agent" to YoutubeDownloaderImpl.DESKTOP_USER_AGENT,
+        )
+        val host = runCatching { URI(url).host?.lowercase() }.getOrNull().orEmpty()
+        if (host.isNotEmpty()) {
+            val cookie = runCatching { CookieStore.getCookieHeaderForHost(host) }.getOrNull()
+            if (!cookie.isNullOrBlank()) {
+                headers["Cookie"] = cookie
+            }
+        }
+        return headers
+    }
+
+    private inner class OkHttpMediaDataSource(
+        private val url: String,
+    ) : MediaDataSource() {
+        private val chunkSize = 512 * 1024 // 512 KiB rolling read cache
+        private var cachedStart: Long = -1L
+        private var cachedData: ByteArray = ByteArray(0)
+        private var totalSize: Long = -1L
+        private var closed = false
+        private var activeCall: Call? = null
+
+        @Synchronized
+        override fun getSize(): Long {
+            if (closed) return -1L
+            if (totalSize >= 0L) return totalSize
+            fetchWindow(0L)
+            return totalSize
+        }
+
+        @Synchronized
+        override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+            if (closed || size <= 0 || position < 0L) return if (closed) -1 else 0
+            if (totalSize >= 0L && position >= totalSize) return -1
+
+            val needsFetch = cachedStart < 0L ||
+                position < cachedStart ||
+                position >= cachedStart + cachedData.size
+            if (needsFetch) {
+                if (!fetchWindow(position)) {
+                    return -1
+                }
+                if (cachedData.isEmpty() || position >= cachedStart + cachedData.size) {
+                    return -1
+                }
+            }
+
+            val localOffset = (position - cachedStart).toInt()
+            val available = (cachedData.size - localOffset).coerceAtLeast(0)
+            if (available <= 0) return -1
+            val toCopy = min(size, min(available, buffer.size - offset))
+            if (toCopy <= 0) return 0
+            System.arraycopy(cachedData, localOffset, buffer, offset, toCopy)
+            return toCopy
+        }
+
+        private fun fetchWindow(startPos: Long): Boolean {
+            if (closed) return false
+            val endPos = if (totalSize > 0L) {
+                min(totalSize - 1L, startPos + chunkSize - 1L)
+            } else {
+                startPos + chunkSize - 1L
+            }
+            if (endPos < startPos) return false
+
+            val reqBuilder = Request.Builder()
+                .url(url)
+                .header("Range", "bytes=$startPos-$endPos")
+                .header("User-Agent", YoutubeDownloaderImpl.DESKTOP_USER_AGENT)
+            val host = runCatching { URI(url).host?.lowercase() }.getOrNull().orEmpty()
+            if (host.isNotEmpty()) {
+                val cookie = runCatching { CookieStore.getCookieHeaderForHost(host) }.getOrNull()
+                if (!cookie.isNullOrBlank()) {
+                    reqBuilder.header("Cookie", cookie)
+                }
+            }
+
+            val call = YoutubeDownloaderImpl.instance.mediaClient.newCall(reqBuilder.build())
+            activeCall = call
+            return try {
+                call.execute().use { resp ->
+                    if (!resp.isSuccessful && resp.code != 206) {
+                        return false
+                    }
+                    val contentRange = resp.header("Content-Range")
+                    if (!contentRange.isNullOrBlank()) {
+                        val slashIdx = contentRange.lastIndexOf('/')
+                        if (slashIdx >= 0) {
+                            val totalStr = contentRange.substring(slashIdx + 1).trim()
+                            totalStr.toLongOrNull()?.takeIf { it > 0L }?.let { totalSize = it }
+                        }
+                    } else if (resp.code == 200) {
+                        val len = resp.body?.contentLength() ?: -1L
+                        if (len > 0L) totalSize = len
+                    }
+
+                    val bodyBytes = resp.body?.bytes() ?: ByteArray(0)
+                    cachedStart = if (resp.code == 200) 0L else startPos
+                    cachedData = bodyBytes
+                    if (totalSize < 0L && bodyBytes.size < chunkSize) {
+                        totalSize = cachedStart + bodyBytes.size
+                    }
+                    true
+                }
+            } catch (_: Exception) {
+                false
+            } finally {
+                if (activeCall === call) {
+                    activeCall = null
+                }
+            }
+        }
+
+        @Synchronized
+        override fun close() {
+            closed = true
+            activeCall?.cancel()
+            activeCall = null
+            cachedData = ByteArray(0)
+            cachedStart = -1L
+        }
     }
 
     private fun emitEvent(payload: Map<String, Any?>) {

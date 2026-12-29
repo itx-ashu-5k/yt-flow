@@ -291,6 +291,7 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
     DownloadItem item,
     List<DownloadItem> allDownloads, {
     bool openExpanded = true,
+    int initialDurationMs = 0,
   }) async {
     if (item.savedUri.isEmpty ||
         (!item.isPlayableVideo && !item.isPlayableAudio)) {
@@ -338,7 +339,7 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
       isPlaying: false,
       isCompleted: false,
       positionMs: 0,
-      durationMs: 0,
+      durationMs: initialDurationMs,
     );
 
     try {
@@ -402,6 +403,9 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
         !preferredVideo.needsMuxing &&
         preferredVideo.videoUrl.startsWith('https://')) {
       return preferredVideo.videoUrl;
+    }
+    if (video.streamUrl.startsWith('https://')) {
+      return video.streamUrl;
     }
     for (final v in video.videoOptions) {
       if (!v.needsMuxing &&
@@ -479,7 +483,24 @@ class MediaPlayerNotifier extends Notifier<MediaPlayerState> {
       updatedAtMs: nowMs,
       isPrivate: false,
     );
-    return openItem(item, [item]);
+    return openItem(
+      item,
+      [item],
+      initialDurationMs: video.durationSeconds > 0
+          ? video.durationSeconds * 1000
+          : 0,
+    );
+  }
+
+  Future<void> retryCurrent() async {
+    final cur = state.currentItem;
+    if (cur == null) return;
+    await openItem(
+      cur,
+      state.queue.isNotEmpty ? state.queue : [cur],
+      openExpanded: state.displayMode != PlayerDisplayMode.mini,
+      initialDurationMs: state.durationMs,
+    );
   }
 
   Future<void> _loadAudioArtwork(String uri, int gen) async {

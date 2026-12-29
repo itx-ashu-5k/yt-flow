@@ -211,10 +211,11 @@ class MainActivity : FlutterActivity() {
             }
             "getKioskFeed" -> {
                 val kioskId = call.argument<String>("kioskId") ?: "trending"
+                val region = call.argument<String>("region")
                 activityScope.launch {
                     try {
                         val map = withContext(Dispatchers.IO) {
-                            ExtractorService.getKioskFeed(kioskId)
+                            ExtractorService.getKioskFeed(kioskId, region)
                         }
                         result.success(map)
                     } catch (e: Exception) {

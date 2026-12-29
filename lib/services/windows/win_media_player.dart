@@ -244,6 +244,12 @@ class WinMediaPlayer {
       '-loglevel',
       'error',
       if (isRemote) ...[
+        '-reconnect',
+        '1',
+        '-reconnect_streamed',
+        '1',
+        '-reconnect_delay_max',
+        '2',
         '-user_agent',
         'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0',
       ],

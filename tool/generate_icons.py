@@ -122,12 +122,12 @@ def main() -> None:
 
     light_icon, dark_icon = extract_dual_tone_icons(src_logo)
 
-    # Light & Dark PNGs for Flutter UI (preserves inner glyph contrast!)
-    fit_centered(light_icon, 1024, 0.86).save(
-        root / "assets" / "images" / "yt_flow_logo_light.png", "PNG"
+    # Light & Dark PNGs for Flutter UI (preserves inner glyph contrast at compact APK size!)
+    fit_centered(light_icon, 384, 0.86).save(
+        root / "assets" / "images" / "yt_flow_logo_light.png", "PNG", optimize=True
     )
-    fit_centered(dark_icon, 1024, 0.86).save(
-        root / "assets" / "images" / "yt_flow_logo_dark.png", "PNG"
+    fit_centered(dark_icon, 384, 0.86).save(
+        root / "assets" / "images" / "yt_flow_logo_dark.png", "PNG", optimize=True
     )
 
     # System-theme Android Splash icons (drawable vs drawable-night)

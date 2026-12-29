@@ -38,8 +38,8 @@ class WinNativeBridge {
   Future<Map<dynamic, dynamic>> getTrendingVideos() =>
       WinExtractor.getTrendingVideos();
 
-  Future<Map<dynamic, dynamic>> getKioskFeed(String kioskId) =>
-      WinExtractor.getKioskFeed(kioskId);
+  Future<Map<dynamic, dynamic>> getKioskFeed(String kioskId, {String? region}) =>
+      WinExtractor.getKioskFeed(kioskId, region: region);
 
   Future<Map<dynamic, dynamic>> setCookies(
     String raw, {

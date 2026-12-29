@@ -1836,6 +1836,13 @@ object SocialMediaExtractor {
             )
         }
 
+        val progressiveSocialUrl = when {
+            post.hdVideoUrl.isNotBlank() && !hdNeedsMux -> post.hdVideoUrl
+            post.sdVideoUrl.isNotBlank() -> post.sdVideoUrl
+            post.hdVideoUrl.isNotBlank() -> post.hdVideoUrl
+            else -> ""
+        }
+
         return mapOf(
             "kind" to "video",
             "id" to post.id,
@@ -1847,6 +1854,9 @@ object SocialMediaExtractor {
             "durationSeconds" to post.durationSeconds,
             "thumbnailUrl" to post.thumbnailUrl,
             "viewCount" to 0L,
+            "streamUrl" to progressiveSocialUrl,
+            "description" to "",
+            "relatedVideos" to emptyList<Map<String, Any?>>(),
             "videoOptions" to videoOptions,
             "audioOptions" to audioOptions,
             "audioTracks" to emptyList<Map<String, Any?>>(),

@@ -2169,13 +2169,141 @@ void main() {
         ),
         'https://example.com/audio.m4a',
       );
+
+      // Dedicated progressive streamUrl takes priority even when all videoOptions are adaptive
+      const adaptiveWithProg = AnalyzedVideo(
+        id: 'xyz789',
+        title: 'YouTube Video',
+        url: 'https://youtu.be/xyz789',
+        uploader: 'Creator',
+        durationSeconds: 120,
+        thumbnailUrl: '',
+        viewCount: 500,
+        streamUrl: 'https://example.com/360_itag18.mp4',
+        description: 'Official video description',
+        relatedVideos: [
+          MediaListEntry(
+            itemType: 'video',
+            title: 'Up Next Video',
+            url: 'https://youtu.be/next1',
+            uploader: 'Next Creator',
+            durationSeconds: 95,
+            thumbnailUrl: '',
+          ),
+        ],
+        videoOptions: [
+          VideoStreamOption(
+            resolution: 360,
+            qualityLabel: '360p',
+            format: 'MP4',
+            codec: 'avc1',
+            fps: 30,
+            bitrateBps: 600000,
+            estimatedBytes: 9000000,
+            isEstimatedSize: false,
+            needsMuxing: true,
+            videoUrl: 'https://example.com/360_video_only.mp4',
+            audioUrl: 'https://example.com/audio.m4a',
+            videoItag: 134,
+            audioItag: 140,
+          ),
+        ],
+        audioOptions: [],
+      );
+      expect(
+        MediaPlayerNotifier.resolveOnlinePlayableUrl(
+          adaptiveWithProg,
+          audioOnly: false,
+          preferredVideo: adaptiveWithProg.videoOptions.first,
+        ),
+        'https://example.com/360_itag18.mp4',
+      );
+      expect(adaptiveWithProg.description, 'Official video description');
+      expect(adaptiveWithProg.relatedVideos.single.title, 'Up Next Video');
+      expect(const AppSettings().kioskRegion, 'IN');
+    });
+
+    testWidgets('BuiltInPlayerOverlay renders stream error with Retry/Close even when textureId is allocated', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final sample = DownloadItem(
+        id: 'stream_test',
+        title: 'Online Video',
+        uploader: 'YT Flow',
+        pageUrl: 'https://youtu.be/abc123',
+        thumbnailUrl: '',
+        mediaKind: 'video',
+        format: 'MP4',
+        qualityLabel: 'Online Stream',
+        resolution: 360,
+        bitrateKbps: 0,
+        videoUrl: 'https://example.com/stream.mp4',
+        audioUrl: '',
+        needsMuxing: false,
+        needsTranscode: false,
+        videoItag: -1,
+        audioItag: -1,
+        status: DownloadStatus.completed,
+        progress: 1.0,
+        downloadedBytes: 0,
+        totalBytes: 0,
+        speedBps: 0,
+        phaseText: 'Streaming',
+        savedUri: 'https://example.com/stream.mp4',
+        displayPath: 'Online Stream',
+        mimeType: 'video/mp4',
+        errorMessage: '',
+        createdAtMs: 1,
+        updatedAtMs: 1,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            sharedPreferencesProvider.overrideWithValue(prefs),
+            downloadsProvider.overrideWith(_FakeDownloadsNotifier.new),
+            mediaPlayerProvider.overrideWith(
+              () => _SeededErrorPlayerNotifier(
+                MediaPlayerState(
+                  currentItem: sample,
+                  displayMode: PlayerDisplayMode.fullscreen,
+                  textureId: 42,
+                  errorMessage: 'Stream failed with HTTP 403.',
+                ),
+              ),
+            ),
+          ],
+          child: const YtFlowApp(
+            homeOverride: Scaffold(
+              body: Stack(children: [BuiltInPlayerOverlay()]),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Stream failed with HTTP 403.'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.text('Close'), findsOneWidget);
     });
   });
 }
 
+class _SeededErrorPlayerNotifier extends MediaPlayerNotifier {
+  final MediaPlayerState seed;
+  _SeededErrorPlayerNotifier(this.seed);
+
+  @override
+  MediaPlayerState build() => seed;
+}
+
 class _SeededSearchAnalyzerNotifier extends AnalyzerNotifier {
   @override
-  Future<void> loadKioskFeed(String kioskId, {bool resetSearchAndVideo = true}) async {}
+  Future<void> loadKioskFeed(
+    String kioskId, {
+    bool resetSearchAndVideo = true,
+    String? regionOverride,
+  }) async {}
   @override
   AnalyzerState build() {
     return const AnalyzerState(

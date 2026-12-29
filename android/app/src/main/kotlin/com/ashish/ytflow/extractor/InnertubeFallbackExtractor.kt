@@ -50,6 +50,8 @@ internal data class NormalizedMediaBundle(
     val viewCount: Long,
     val videos: List<NormalizedVideoStream>,
     val audios: List<NormalizedAudioStream>,
+    val description: String = "",
+    val relatedVideos: List<Map<String, Any?>> = emptyList(),
 )
 
 /**
@@ -345,6 +347,8 @@ internal object InnertubeFallbackExtractor {
         val durationSec = videoDetails.optString("lengthSeconds").toLongOrNull()?.coerceAtLeast(0L) ?: 0L
         val viewCount = videoDetails.optString("viewCount").toLongOrNull()?.coerceAtLeast(0L) ?: 0L
         val thumbUrl = pickBestThumbnailFromDetails(videoDetails, videoId)
+        val rawDesc = videoDetails.optString("shortDescription").trim()
+        val description = if (rawDesc.length > 4000) rawDesc.substring(0, 4000) else rawDesc
 
         val videos = mutableListOf<NormalizedVideoStream>()
         val audios = mutableListOf<NormalizedAudioStream>()
@@ -374,6 +378,7 @@ internal object InnertubeFallbackExtractor {
             viewCount = viewCount,
             videos = videos,
             audios = audios,
+            description = description,
         )
     }
 

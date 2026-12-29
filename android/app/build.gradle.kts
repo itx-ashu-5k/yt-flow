@@ -89,8 +89,10 @@ android {
                 "META-INF/androidx/**/LICENSE.txt",
                 "META-INF/LICENSE*",
                 "META-INF/NOTICE*",
+                "META-INF/*.version",
                 "org/mozilla/javascript/resources/Messages_fr.properties",
                 "org/mozilla/javascript/resources/Messages_zh_CN.properties",
+                "kotlin/**/*.kotlin_builtins",
                 "DebugProbesKt.bin",
             )
         }
